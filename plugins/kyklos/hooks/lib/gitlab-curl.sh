@@ -22,9 +22,20 @@ declare -gA _GITLAB_CURL_CACHE 2>/dev/null || true
 
 # _gitlab_curl_fill <setting-name> -> resolves the value into the cache (in THIS shell, not a subshell, so it
 # persists). Call ONLY while tracing is off.
+# In a bridge session (the launcher gave the container KYKLOS_BRIDGE_AUTH_TOKEN) no Kyklos script reads a GitLab API token:
+# the cache holds an empty value, so every "is there a token" answer is no and nothing is asked of the secret store.
+# Every GitLab read and write of such a session goes through a bridge verb, which applies the Kyklos rules with the
+# bridge's own token. The direct path stays only for a session with no bridge (a CI job holding its token in the
+# environment). This is the one place a token value is resolved; kyklos_secret has no other caller.
+# [CySec] CWE-522 Insufficiently Protected Credentials: an API-capable token stays on the host in a bridge session, so
+# the launcher can keep it there and the agent reaches GitLab only through verbs that enforce the workflow.
 _gitlab_curl_fill() {
     if [ -z "${_GITLAB_CURL_CACHE[$1]+set}" ]; then
-        _GITLAB_CURL_CACHE[$1]="$(kyklos_secret "$1")"
+        if kyklos_bridge_session; then
+            _GITLAB_CURL_CACHE[$1]=""
+        else
+            _GITLAB_CURL_CACHE[$1]="$(kyklos_secret "$1")"
+        fi
     fi
 }
 
@@ -100,6 +111,10 @@ gitlab_pick_token() {
 # bridge nor a GitLab token: it names the setting that points at the token and how to set it. A guard that cannot reach
 # GitLab refuses with it; it never passes silently. The value of a token is never named, only the setting.
 gitlab_access_missing_reason() {
+    if kyklos_bridge_session; then
+        printf '%s' "The bridge did not answer this read, and a session with a bridge reads GitLab only through the bridge (it holds no GitLab token of its own): check the bridge with the kyklos:health skill, restart it from the launcher if it is down, then try again."
+        return 0
+    fi
     printf '%s' "No bridge answered this read and no GitLab token is set for the session: set STORY_GITLAB_TOKEN_ENV (in the project's repository-model settings or the launcher's configuration) to the NAME of the environment variable that holds a GitLab API token, never the token itself, then start the session again; or let the bridge serve the project's stories."
 }
 

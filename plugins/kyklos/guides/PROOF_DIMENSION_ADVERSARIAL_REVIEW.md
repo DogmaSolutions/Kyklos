@@ -16,10 +16,15 @@ this row NOT_PERTINENT.
   requirements, conflicts with neighbouring features, tests that cannot fail, duplication, documentation drift,
   performance and security, plus the callers of what changed, other stories that touched the same files, the real
   behaviour of external systems and behaviour under load. It wrote at least one new test meant to break the change.
-- **Its report follows the template**, so every review has the same structure: a summary with the counts, the findings
+- **Its report follows the template**, so every review has the same structure: a summary with the counts, the
+  mechanisms considered (per changed check, the platform mechanism looked for and the verdict), the findings
   (each `F<n>` classified *blocker*, *major* or *minor*, with its location and fix), hygiene items, the new adversarial
   tests (each *expected to FAIL* when it reproduces a finding, or *expected to PASS*), and optionally what was checked
   without a finding.
+- **No risk item is left unchecked.** A declared risk item the newest review lists as not checked, which no earlier
+  verified round covered and the spec does not mark `(real environment: person)`, keeps the row open by name; the close
+  refuses with `review-unchecked-risk`. Past four review rounds the row ends with a warning and the findings per round
+  (the verdict does not change).
 - **No blocker or major finding is left open.** Blockers and majors are fixed and the fix is reviewed again, for at most
   **3 rounds**; whatever remains is put to a person, never silently dropped.
 - **The review on record is authentic and current**: signed by the [Bridge](COMPONENTS.md#kyklos-bridge) over exactly the posted report, and (for code
@@ -41,6 +46,8 @@ sequenceDiagram
     participant T as Issue tracker (the story)
     R->>B: advreview_mint(story, report)
     B->>B: refuse if no story number,<br/>empty, over 512 KB,<br/>off-template, or no signing key
+    B->>T: read the story's spec and notes
+    B->>B: review gate: refuse a clean claim<br/>with open items, a round without<br/>its class matrix or repeat design note
     B->>B: body = "advreview:" + story +<br/>":" + SHA-256(report)<br/>token = HMAC-SHA256(key, body)
     B->>B: keep body and token for the story<br/>(Bridge state folder, per project)
     B-->>R: token (64 hex characters)
@@ -60,7 +67,12 @@ In words:
    the line, and showing the template). A Bridge that serves several projects refuses a request that names no project
    (`PROJECT-REQUIRED`, listing them) and one for a project it does not serve (`PROJECT-NOT-SERVED`); the review verbs
    below follow the same rule. It refuses too when it has no signing key: it never answers with a hash anyone
-   could compute. Otherwise it computes the **bound body** `advreview:<project>/<story>:<SHA-256 of the report>` (with the project's numeric id) and the **token**,
+   could compute. It then asks the **review gate**, which reads the story's spec and notes and refuses a report with no
+   finding that leaves a spec item on a `Not checked` line (unless the spec marks it `(real environment: person)` or an
+   previous round, the only one that still verifies, covered it), a round 2 or later without the author's class matrix after the previous round,
+   and a round after a repeat in the same mechanism without its design note and design review (see
+   [the review gate](ADVERSARIAL_REVIEW.md#the-review-gate-what-a-round-needs-before-it-is-signed)); a story it cannot
+   read, or a Bridge without a story stack, gets no token. Otherwise it computes the **bound body** `advreview:<project>/<story>:<SHA-256 of the report>` (with the project's numeric id) and the **token**,
    the HMAC-SHA256 of that body under the [proof signing key](PROOF_DIMENSION_TEST_DISCIPLINE.md#signatures-the-key-and-when-they-are-checked), through the same proof script the other tokens use, so the
    format lives in one place. It keeps the body and the token for the story in its own state folder, per project, and
    answers with the token: 64 lowercase hexadecimal characters.
@@ -125,8 +137,11 @@ flowchart TD
   review report names the commit it reviewed (`Reviewed head: ` followed by the full 40-character commit id in
   backticks, written once; the token signs the report), that commit is a commit
   of a merge request of the story's own branch, and the remote answers that it contains a commit pushed after the review,
-  that commit counts as reviewed. A commit on top of the reviewed head is still late, and an answer the remote cannot
-  give refuses. A review without the line keeps the time rule.
+  that commit counts as reviewed. The squash commit of such a merge request counts as reviewed when the head contains the
+  request's own head; a merge commit does not (it also brings the target side and any conflict resolutions, which the
+  review never saw). A commit on top of the reviewed head is still late, and an answer the remote cannot give refuses.
+  A review without the line keeps the time rule. A line that starts with the label but goes on in words (prose about the
+  head inside a finding) is not a head line.
 - **Where the check runs.** In the Bridge, at [`proof_set`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked), when the agent ends its turn after a close, and at
   [`story_close`](WORKFLOW.md#how-the-close-checks-the-rules). The check acts on the story's own repository and project; a story in a project the Bridge does not serve
   is refused (`PROJECT-NOT-SERVED`).

@@ -63,12 +63,24 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    test names yet; the author adds or tags those tests now, so they are part of the code this review reads. A use case
    is proved only by a test that names it: a run, a pipeline or a host record never replaces that test, and the
    reviewer does not accept one in its place.
-1. **Run the review** over the story diff; write EVERY finding to a report file in the **review template** below (one
+1. **Get the brief, run the host evidence it names as missing, and hand it to the fresh reviewer unchanged.** The bridge
+   verb `advreview_brief` (`project`, `id`) answers the brief for the next round: the risk items, failure modes, use cases
+   and data changes first, each with the evidence the bridge recorded for it (a test, a host run, a tool receipt) or "no
+   recorded evidence: check it by reading or it stays open"; every earlier round with its findings, the items it checked
+   and left not checked, its repeats in the same mechanism and the class matrix and design notes posted after it; the
+   whole story diff, every file once in path order; and the instructions. Before round 1, run the host tests, builds or
+   database checks for the items the brief shows without evidence, so the reviewer, which cannot run them, gets their
+   results. A risk item the newest review leaves not checked keeps the Adversarial Review row open, by name.
+   **Run the review** over the story diff; write EVERY finding to a report file in the **review template** below (one
    finding per bullet, with its severity, file:line and why). The bridge refuses a report that does not follow it,
    before any token is minted, and its refusal names the line and repeats the template.
    ```
    ### Summary
    <n> findings (<b> blocker, <m> major, <k> minor), <h> hygiene items, <t> new adversarial tests. <free text>
+
+   ### Mechanisms considered
+   - `<check>` — looked for: <the platform mechanism that could do this job>; verdict: <used | not available, why | hand-written kept, why; captured: `<test name>`>
+     (one bullet per changed check; `- none — <why no check changed>` for a diff that changes no check)
 
    ### Findings
    - **F1** · blocker · `path/to/file.cs:42` — what is wrong, why it matters; class: <the kind of mistake>; other
@@ -86,6 +98,13 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    (optional) what was checked and found sound
    Not checked: <ids> — why (optional, one line for what you did not check)
    ```
+   - **`### Mechanisms considered` is required.** For every check or behaviour the diff changes, name the platform
+     mechanism that could do the job (an analyzer or compiler rule, the tool's own parser, the finished model, the real
+     interface) instead of hand-written code, and the verdict: `used`, `not available` with why, or `hand-written kept`
+     with why. A `hand-written kept` verdict must name, after `captured:`, the backticked test that runs the reader over
+     the real tool's captured output (how GitLab stores a note, a grammar, a naming rule); without it the bridge refuses
+     the report, and a copied grammar or naming rule with no such test is a finding. A diff that changes no check writes
+     the single line `- none — <why no check changed>`.
    - Name each spec item you checked (`R1`, `AC1`, `FAIL-HARD`, `RA-01`, ...) in `### Checked, no finding`: the review
      covers what it names, whatever words the line uses. On a documentation, analysis or ops story it also covers `UC1`
      and `FM1`; on a story with tests those stay proved by tests.
@@ -128,6 +147,19 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    - The template is enforced by the bridge (at mint and at post). A bridge older than the template mints and posts any
      report, and the helper's fallback for a bridge without `advreview_post` posts it unchecked; follow the template
      anyway, so the note reads alike once the bridge is updated.
+   - **Items the owner set aside are information only.** The brief lists, at the end of its section 1, the items whose
+     box an owner account unticked. You may say one is not satisfied, as a `minor` finding that names only that item;
+     never `blocker` or `major`. Such a finding never makes the round count as not clean and is never a reason for another
+     round (the class matrix needs no fix for it), and a clean claim may leave such an item not checked. A finding that
+     names any other item, or no item, counts as usual.
+   - **No clean claim with open items.** A report with no finding is refused at mint while it leaves a spec item the
+     review may cover (`R`, `AC`, `FAIL-`, `RA-`; every declared item on a story without tests) on a `Not checked` line,
+     unless the spec marks that item `(real environment: person)` on the item's own list entry (a mark in prose counts
+     for nothing; a check only a person can make) or an earlier verified review round covered it and no later finding
+     names it. The bridge keeps only the newest signed report, so at mint only the PREVIOUS round verifies and can lend
+     that cover. Check the item, report what is wrong as a finding, or mark it in the spec. The bridge reads the story's
+     spec and notes for this; a story it cannot read or whose spec is empty, or a bridge without a story stack, mints no
+     token (the refusal says why).
 2. **Mint the token + post the report** — do NOT hand-craft either, and never hand the report text to the author or the
    coordinator to carry. The reviewer posts its own report with two bridge verbs that take the report text as a
    parameter, so no file is needed: `advreview_mint` (`project`, `story`, `report`) has the **KyklosBridge** mint the
@@ -153,6 +185,29 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
      the fix, list per finding the occurrences found and fixed and where you searched. Only after they are fixed does
      the workflow resume — then go back to step 1 (a fresh review over the new diff). Each iteration posts its OWN
      comment.
+   - **Post the class matrix before the next round.** From round 2 on, `advreview_mint` refuses the report until a note
+     posted after the previous review (with `story_note`) holds the author's class matrix:
+     ```
+     Class matrix after review round <r>
+
+     ### Fixes
+     - F<n> · class: <the kind of mistake> · sweep: <where searched; siblings found and fixed>
+
+     ### Input classes
+     - `<check>` · <input class or boundary> · test `<test name>` · failed by: <commit id or host run id, 7 to 40 hex | mutation report link>
+     ```
+     `### Fixes` lists every finding of round `<r>` (or `- none`); `### Input classes` has at least one line per changed
+     check, including every check round `<r>`'s `### Mechanisms considered` section named (or `- none` when no check
+     changed); an indented line continues the line above. The newest such note counts; the refusal names the missing
+     finding, check or malformed line and repeats the template.
+   - **A repeat in the same mechanism is redesigned, not patched.** When a finding of round `<r>` is in the same file as
+     a finding of an earlier round and names the same spec item (or neither names one), the posted note carries a line
+     `Repeat in mechanism: F<n> repeats round <k> F<m> (`<path>`)` under its heading (for the reader; it is not part of
+     the signed report). The next mint is refused until, after that review, the author posted a note whose first line is
+     `Design note for the repeat in review round <r>`, with one bullet `- F<n> · Authoritative source: <the tool's own
+     parser, the finished model or the real interface>` per repeated finding (other lines may explain the redesign),
+     and an independent design review of it (`designreview_post`) was posted after that note. The repeats are
+     recomputed from the reports themselves, so removing the line changes nothing.
 4. **The loop stops** only when a review finds **nothing relevant to fix**, OR after **3** iterations in this story.
    If the third iteration still has residual findings, STOP and surface the residual to the user — never silently
    close. Offer the user only options the close gate can read: one more review round (fix, then a fresh review); for

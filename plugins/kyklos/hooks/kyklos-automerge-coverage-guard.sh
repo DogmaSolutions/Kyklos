@@ -268,6 +268,27 @@ _access_reason() {
     else printf '%s' "Set STORY_GITLAB_TOKEN_ENV to the NAME of the environment variable that holds a GitLab API token."; fi
 }
 
+# _ac_bridge_session -> rc 0 in a session with a bridge: GitLab is read only through bridge verbs, and every local weaker
+# answer (the trunk as last fetched, origin/HEAD, no project path) is replaced by the bridge's answer or a refusal.
+_ac_bridge_session() { [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; }
+
+# _ac_origin <repo-dir> -> the origin address without credentials, query or fragment, as data for the bridge.
+# [CySec] CWE-522: a token embedded in an origin never reaches the bridge or a log.
+_ac_origin() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^([a-z+]+://)[^/@]*@#\1#; s/[?#].*$//'; }
+
+# _ac_resolve <arguments-json> -> sets _AC_RESOLVED to the bridge's project_resolve answer (JSON) for a resolved project;
+# blocks naming the bridge's reason when it cannot answer or names no project. Called directly, never in a command
+# substitution (a block there would not stop the guard). [CySec] CWE-636: never a local guess instead.
+_ac_resolve() {
+    local text
+    . "$_AC_HERE/lib/coordination-read.sh" 2>/dev/null || true
+    text="$(coordination_read project_resolve "$1" 2>/dev/null)" \
+        || block_state "Merge BLOCKED: the bridge could not resolve the project of this merge request (project_resolve), so the guard cannot read its target's real head or default branch, and it never uses a local ref instead.$(_bridge_reason) Retry once the bridge answers."
+    printf '%s' "$text" | json_test '(.project.id // "") != ""' \
+        || block_state "Merge BLOCKED: the bridge named no project for this merge request ($(printf '%s' "$text" | jq -r '.message // "no answer"' 2>/dev/null)), so the guard cannot read its target's real head or default branch. Run it from a work tree whose origin is a project the bridge serves."
+    _AC_RESOLVED="$text"
+}
+
 # _story_bridge_check -> the target rule on the merge request a bridge call names, as the bridge's own mr_get describes
 # it (an older bridge without mr_get: the container token reads it). Blocks when it cannot be described (fail closed).
 _story_bridge_check() {
@@ -562,11 +583,16 @@ else
             || block "Merge BLOCKED: the JSON reader hooks/lib/json-answer.sh did not load (broken install), so the merge request's target cannot be read. Reinstall or repin the plugin, then arm again."
         printf '%s' "$_mrl" | json_test 'type == "array"' && _mrread=1
         _known="$(printf '%s\n%s\n' "$_known" "$(printf '%s' "$_mrl" | jq -r '.[]? | .target_branch // empty' 2>/dev/null)")"
-        if [ "$_creating" = 1 ] && [ -n "$_api" ] && [ -n "$_tok" ]; then
+        if [ "$_creating" = 1 ] && _ac_bridge_session; then
+            # The default branch as GitLab names it, through the bridge; never origin/HEAD as last fetched.
+            _ac_resolve "$(jq -cn --arg r "$(_ac_origin "$_mrr")" '{repository:$r, trunk:true}')"
+            _def="$(printf '%s' "$_AC_RESOLVED" | jq -r '.trunk.default_branch // empty' 2>/dev/null)"
+            [ -n "$_def" ] || block_state "Merge BLOCKED: the bridge did not name the default branch of this repository's project, so the guard cannot tell which trunk the new merge request lands on, and it never takes origin/HEAD as last fetched instead. Retry once the bridge answers."
+        elif [ "$_creating" = 1 ] && [ -n "$_api" ] && [ -n "$_tok" ]; then
             _def="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_oproj" 2>/dev/null | jq -r '.default_branch // empty' 2>/dev/null || true)"
         fi
     fi
-    if [ "$_creating" = 1 ] && [ -z "$_def" ]; then
+    if [ "$_creating" = 1 ] && [ -z "$_def" ] && ! _ac_bridge_session; then
         _def="$(git -C "$_mrr" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"; _def="${_def#origin/}"
     fi
     # The open merge request's target could not be read and the push neither creates the request nor names the target:
@@ -583,7 +609,14 @@ else
     # fetched before the target moved); when GitLab can be asked, its answer about the branch's real head decides.
     _target_head() {
         _tref="$1"; _rsha=""; _tbr="${1#origin/}"
-        if [ "$_tbr" != "$_tref" ] && [ -n "$_oproj" ] && [ -n "$_api" ] && [ -n "$_tok" ]; then
+        if [ "$_tbr" != "$_tref" ] && _ac_bridge_session; then
+            # The target's real head through the bridge (project_resolve's branch field); a bridge that cannot read it
+            # refuses, the local ref as last fetched never stands in.
+            _ac_resolve "$(jq -cn --arg r "$(_ac_origin "$_mrr")" --arg b "$_tbr" '{repository:$r, branch:$b}')"
+            local _bt="$_AC_RESOLVED"
+            _rsha="$(printf '%s' "$_bt" | jq -r '.branch.head // empty' 2>/dev/null)"
+            [[ "$_rsha" =~ ^[0-9a-f]{40}$ ]] || block_state "Merge BLOCKED: the bridge could not read the head of $_tbr on GitLab ($(printf '%s' "$_bt" | jq -r '.branch.error // "the branch does not exist there"' 2>/dev/null)), so the guard cannot check that the branch contains the target's current head, and it never uses the local $_tref as last fetched instead. Retry once the bridge answers."
+        elif [ "$_tbr" != "$_tref" ] && [ -n "$_oproj" ] && [ -n "$_api" ] && [ -n "$_tok" ]; then
             _rsha="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_oproj/repository/branches/$(jq -rn --arg b "$_tbr" '$b|@uri')" 2>/dev/null | jq -r '.commit.id // empty' 2>/dev/null || true)"
         fi
         if [[ "$_rsha" =~ ^[0-9a-f]{40}$ ]]; then
@@ -753,7 +786,11 @@ else
             *) _proj_id="$_url_proj" ;;
         esac
         [ -n "$_proj_id" ] || _proj_id="$(printf '%s' "${_mr_json:-}" | jq -r '.project_id // empty' 2>/dev/null || true)"
-        if [ -z "$_proj_path" ] && [ -n "$_proj_id" ] && [ -n "${_api:-}" ] && [ -n "${_tok:-}" ]; then
+        if [ -z "$_proj_path" ] && [ -n "$_proj_id" ] && _ac_bridge_session; then
+            # The path GitLab reports for the id, through the bridge; an empty path is never assumed.
+            _ac_resolve "$(jq -cn --arg p "$_proj_id" '{project:$p}')"
+            _proj_path="$(printf '%s' "$_AC_RESOLVED" | jq -r '.project.path // empty' 2>/dev/null)"
+        elif [ -z "$_proj_path" ] && [ -n "$_proj_id" ] && [ -n "${_api:-}" ] && [ -n "${_tok:-}" ]; then
             _proj_path="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_proj_id" 2>/dev/null | jq -r '.path_with_namespace // empty' 2>/dev/null || true)"
         fi
         _lc() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }

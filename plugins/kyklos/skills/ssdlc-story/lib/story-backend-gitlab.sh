@@ -191,7 +191,7 @@ backend_attach() {
     esac
     [ -n "$_GL_TOKNAME" ] && gitlab_token_present "$_GL_TOKNAME" \
         || { echo "[story] attach: the bridge has no story_upload verb and this container has no GitLab token; nothing was attached." >&2; return 1; }
-    coordination_read_fallback story-attach "the bridge has no story_upload verb"
+    coordination_read_fallback story-attach "no bridge is configured for this session"
     text="$(gitlab_request "$_GL_TOKNAME" -s --max-time 60 -F "file=@$file" "$_GL_API/projects/$_GL_PID/uploads" 2>/dev/null)" \
         || { echo "[story] attach: the upload of '$name' failed; nothing was attached." >&2; return 1; }
     printf '%s' "$text" | json_read '.markdown' || { echo "[story] attach: GitLab answered no link: ${text:0:200}" >&2; return 1; }

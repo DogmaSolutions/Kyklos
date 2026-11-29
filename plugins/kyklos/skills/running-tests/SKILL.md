@@ -93,6 +93,10 @@ says so. A long suite always runs as short shard runs, one call per shard, and a
 long run. In a tree that declares test shards, each `run_tests` call with `story` and no filter runs ONE shard (the
 next one not yet kept at the story's head) and answers `SHARDS-REMAINING` with the shards left: repeat the same call
 once per shard; the call that runs the last shard issues the token. Never pass a larger `timeoutMinutes` instead.
+Shard a long suite by declaring its test shards (`CoverageShards` in the committed run settings), and test a change by
+the scoped route by default: `test_facts` names the test projects that reach the changed lines, and `run_tests` or
+`get_coverage` with those `projects` runs only them; every test launch prints a one-line shard check (in the bridge's
+answer, or from a hook on a raw `dotnet test`) that informs and never blocks.
 
 A run ends what it started: when the run's own process has ended, the bridge ends any process it recorded for the run
 that is still alive and names it in the run's output, so no `kill_process` is needed after a run. A process it could

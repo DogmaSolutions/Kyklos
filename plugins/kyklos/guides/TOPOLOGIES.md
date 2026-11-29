@@ -14,8 +14,11 @@ A project declares **one** topology, once, with the `kyklos:ssdlc-repo-model` [s
 In every topology, a public source repository must contain **zero** AI or agent artifacts: no agent instructions, settings, backlog or agent-facing documents. A push into a public source is
 refused when anything it sends carries one.
 
-In the companion topologies the story's change lives in the nested source, so the close checks the **source** repository: the deliverable must be merged on the source's trunk on the remote, and
-no commit naming the story may be left in the source checkout. When the agent may not push the source (the source is declared read-only for the agent, or its push credential does not reach it), a
+In the companion topologies a story's change lives in the project that holds the changed files: usually the nested source, so the close checks the **source** repository (the deliverable must be
+merged on the source's trunk on the remote, and no commit naming the story may be left in the source checkout). A change made in the companion itself (a script and its test) is the
+companion's own work: cite its commit, the close judges its files by the same rule as any repository's code, and the time GitLab recorded the push that brought the commit to the
+companion's trunk dates it (the companion commits straight to its trunk, so no merge request exists to date it). The bridge checks a proof token over companion files in the companion's
+own folder, and still builds and tests in the nested source. When the agent may not push the source (the source is declared read-only for the agent, or its push credential does not reach it), a
 person pushes it, and the story cannot close before that push. See [The Kyklos Workflow](WORKFLOW.md).
 
 ## How the topology is enforced

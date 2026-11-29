@@ -49,6 +49,14 @@ Stories/                           # at the WORKSPACE ROOT
   STORY-<nnn>-<slug>/              # a real story
 ```
 
+**Item boxes, and never deleting an item past Design.** Each line that declares a spec item (R, UC, FM, AC, RA)
+starts with a task box: new stories and `story_spec_set` write `- [x] **R1** — ...` (ticked = required). Once a story is
+past Design, **never delete an item** (R, AC, UC, FM, FAIL-*, RA) from the description, even one that turned out wrong
+or out of scope: leave its line in place and post a tickable owner ask (`story ask`) proposing that the owner **untick**
+it. An untick made by an owner account sets the item aside (the close needs no evidence for it and the proof shows it as
+ignored by the owner); an untick by your own account counts for nothing and the item stays required. `story_spec_set`
+warns when its text drops a signed item, and still saves: put the line back.
+
 **Minimum structure (enforced, both backends).** Every SSDLC story — local OR GitLab — must contain these 7 items:
 Requirements · Use cases to test · Failure modes handled · Fail-open vs fail-hard · Poka-yoke · Acceptance criteria
 (Given/When/Then) · Risk assessment. The `_TEMPLATE` carries all 7 (so a tool-created story cannot lack them by

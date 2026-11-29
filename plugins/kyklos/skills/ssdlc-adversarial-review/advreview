@@ -168,7 +168,7 @@ esac
 if [ -z "$url" ]; then
 [ -n "$_tokvar" ] && gitlab_token_present "$_tokvar" \
     || _die "the bridge has no advreview_post verb and this container has no GitLab token ($([ -n "$_tokvar" ] && printf '%s is empty' "$_tokvar" || printf 'set KYKLOS_ISSUES_TOKEN_ENV or STORY_GITLAB_TOKEN_ENV in %s' "$_where")) - nothing was posted"
-coordination_read_fallback advreview "the bridge has no advreview_post verb"
+coordination_read_fallback advreview "no bridge is configured for this session"
 # The round is 1 + the story's earlier review notes, the same count the bridge makes: a note counts when it STARTS with
 # the story's hidden marker (with or without a round) and carries the review token line, so a comment quoting the marker
 # does not; CRLF line ends (a note edited in the web form) are read as LF first. Every page is read, and an unreadable page stops the post instead of guessing a round. The round is advisory:

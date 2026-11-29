@@ -67,7 +67,10 @@ end **only** when one of these holds:
 - **the agent has asked the user a real question**: one only a person can answer (an irreversible or outward-facing action, or information only they hold), asked with its full context, the references
   involved and the effect of each option. When the agent cannot go on until the person does something only they can do, it asks in one recognisable form, the
   owner-blocker question: a line that starts `Blocked on you:`, says what only the person can do and why, and ends with a question mark. The stop rule accepts that turn even when
-  a short note follows the question, and the rule on Claude Code's question tool accepts the same form with no override, or
+  a short note follows the question, and the rule on Claude Code's question tool accepts the same form with no override. Every story that such a question (or any question to you)
+  names must really be blocked on you first: it carries the `status::blocked-on-user` label with the asking note as its recorded blocker (`story block <id> --kind user --on <note link>`).
+  A story that is not makes both stop rules refuse the turn once, naming the story and that command; a status that cannot be read, or a story that still has an open task the agent can
+  work, lets the turn end with a note, or
 - **the session's [health report](#the-health-report-at-session-start) has a red result that still stands, and the agent reported it**: a check of the doctor answered "no" at this session's start, the
   Bridge's doctor still answers "no" for it, and the agent's closing message names that check without asking which work to do next. Only the doctor hook writes that result, keyed by the
   session, so the agent cannot create it; a doctor that could not run leaves none, and a green re-run clears it.

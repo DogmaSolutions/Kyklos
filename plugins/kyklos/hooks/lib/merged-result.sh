@@ -14,7 +14,9 @@
 # target-side file whose content is identical on the branch head (a merge that brings what the branch already holds)
 # never counts.
 #
-#   merged_result_build_wide <path>       rc 0 when <path> is a build-wide file
+#   merged_result_build_wide <path> [branch-files]
+#                                         rc 0 when <path> is a build-wide file for a branch that changed
+#                                         [branch-files] (newline-separated; none: a branch that changed no weights reader)
 #   merged_result_overlap <target-files> <branch-files>
 #                                         prints the overlapping paths (one per line, sorted, unique); rc 0 when there
 #                                         are none (the two sides are disjoint), rc 1 otherwise. Each argument is a
@@ -34,7 +36,12 @@
 #   bw(p)  - 1 for a file whose change can break any other file of the build: the CI definition (.gitlab-ci.yml, any
 #            *.gitlab-ci.yml, a root ci/ folder, any .gitlab/ folder), the MSBuild and NuGet configuration, project
 #            and solution files, the SDK and tool pins (global.json, dotnet-tools.json, any .config/ folder), analyzer
-#            and test-run settings, .editorconfig and .gitattributes. A CI file included from elsewhere is not seen:
+#            and test-run settings, .editorconfig and .gitattributes; the root ci/ folder's balance-only data (the
+#            Windows test shard weights, ci/windows-test-weights.tsv) is not: a stale weight only makes a shard slower,
+#            unless the branch changed a file that reads the weights (rd below; the planner, its suites, the run
+#            settings, the CI file with its shard settings, every reader ci/data-file-checks.tsv lists for them): that
+#            branch was tested against the old weights, so for it they are build-wide again (set reads=1 first).
+#            A CI file included from elsewhere is not seen:
 #            keep included CI files under ci/ or .gitlab/, or name them *.gitlab-ci.yml. MergedResult.IsBuildWide in the
 #            bridge is the same list; the case table tests/fixtures/merged-result-build-wide.tsv holds both to it.
 #   key(p) - two paths are taken for one file (a case-insensitive checkout) when their keys match: ASCII letters
@@ -42,9 +49,13 @@
 #            key): an over-match refuses, never admits. MergedResult.SameFileKey in the bridge computes the same key.
 _MERGED_RESULT_AWK_LIB='
 function key(s) { s = tolower(s); gsub(/[\200-\377]/, "", s); return s }
+function rd(p) {
+    return key(p) ~ /^(\.gitlab-ci\.yml|kyklos\.runsettings|ci\/windows-test-shards\.py|ci\/linux-test-shard\.sh|ci\/refresh-windows-test-weights\.sh|ci\/windows-test-oversize\.tsv|ci\/tests\/test-windows-shard-plan\.sh|ci\/tests\/test-windows-test-shards\.sh|ci\/tests\/test-linux-test-shard\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|bridge\/tests\/kyklosbridge\.tests\/repositorytestshardstests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
+}
 function bw(p,   l, b) {
     l = tolower(p); b = l; sub(/.*\//, "", b)
-    if (l ~ /^ci\// || l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
+    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads)) return 1
+    if (l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
     if (b ~ /^(global\.json|dotnet-tools\.json|nuget\.config|packages\.lock\.json|directory\.build\.rsp|\.editorconfig|\.gitattributes)$/) return 1
     if (b ~ /\.gitlab-ci\.ya?ml$/) return 1
     if (b ~ /\.(props|targets|sln|slnx|slnf|csproj|fsproj|vbproj|sqlproj|wixproj|vcxproj|dcproj|shproj|proj|projitems|runsettings|ruleset|globalconfig)$/) return 1
@@ -54,8 +65,13 @@ function bw(p,   l, b) {
 # A file list this long may have been cut, and is refused as undecidable (the bridge applies the same cap).
 MERGED_RESULT_MAX_FILES=1000
 
-# merged_result_build_wide <path> -> rc 0 for a build-wide file (bw above).
-merged_result_build_wide() { printf '%s\n' "$1" | LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' { exit !bw($0) }'; }
+# merged_result_build_wide <path> [branch-files] -> rc 0 for a build-wide file (bw above, for a branch that changed
+# branch-files).
+merged_result_build_wide() {
+    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
+        NR == FNR { if ($0 != "" && rd($0)) reads = 1; next }
+        { exit !bw($0) }' <(printf '%s\n' "${2:-}") <(printf '%s\n' "$1")
+}
 
 # [RiskMitigation RA-01] One decision for every enforcement point: a path both sides changed, or any build-wide path
 # the target changed while the branch changed anything, is an overlap.
@@ -69,7 +85,7 @@ merged_result_overlap() {
     # First file: the branch (its keys kept); second: the target (a path whose key the branch shares, or a build-wide
     # path, printed).
     out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { seen[key($0)] = 1; next }
+        NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; next }
         (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$branch") <(printf '%s\n' "$target") | sed '/^$/d' | LC_ALL=C sort -u)"
     [ -z "$out" ] && return 0
     printf '%s\n' "$out"

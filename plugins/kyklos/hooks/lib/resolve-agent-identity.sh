@@ -54,7 +54,7 @@ resolve_agent_identity() {
         [ "$_who_rc" = 0 ] && user="$(printf '%s' "$_who" | jq -r '.username // empty' 2>/dev/null || true)"
     fi
     if [ -z "$user" ] && [ "${_who_rc:-4}" = 4 ] && [ -n "$api" ] && [ -n "$token_env" ]; then
-        coordination_read_fallback resolve-agent-identity "the bridge has no coordination_whoami verb"
+        coordination_read_fallback resolve-agent-identity "no bridge is configured for this session"
         if gitlab_token_present "$token_env" && command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
             user="$(gitlab_curl "$token_env" -s --max-time 8 "$api/user" 2>/dev/null \
                     | jq -r '.username // empty' 2>/dev/null || true)"

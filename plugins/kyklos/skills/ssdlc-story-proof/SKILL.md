@@ -47,10 +47,18 @@ case is also shown in its real environment, that run is welcome extra evidence o
 instead of it.
 
 **A check only a person can make is an owner check.** Mark such an item in the spec with `(real environment: person)`
-(for example "no firewall prompt appears", or a screen reader reading the page). It is then covered only by a note
+on the item's own list entry (`- **UC3** — ... (real environment: person)`; a mark anywhere else, in prose, counts for
+nothing) (for example "no firewall prompt appears", or a screen reader reading the page). It is then covered only by a note
 whose first line reads `Owner check <item>: <what was observed>`, followed by the box `- [ ] I saw this`, ticked by an
 owner account as GitLab records it. An agent's own tick, a test or a review never covers it, and an owner check of an
 item not so marked adds nothing. The draft says, for each marked item still open, which note to post.
+
+**An item the owner set aside needs no evidence.** A spec item whose box an owner account unticked in the tracker
+(`- [ ] R7 ...`) stays in the spec, but no row has to cite it: the draft leaves it out, the close does not ask for it,
+and every rendering of the proof shows it on its row as `ignored by the owner`, never as proven. The untick counts only
+when the tracker's own note of it names an owner account; `proof_discipline_get` lists `Set aside` items and, for any
+other unticked item, `Unticked, still required` with the reason. The owner's untick needs no new review, test run or
+token. To drop an item yourself, never delete it: ask the owner (`story ask`) to untick it.
 
 **Every verified review round counts.** The draft reads all the story's verified review rounds, not only the newest:
 an item an earlier round checked keeps that cover unless a later round's finding names it (or an unsettled finding of a
@@ -73,7 +81,7 @@ files the cited deliverables change whose path has a `test` / `tests` folder or 
 name ends in `Test.cs` / `Tests.cs`, a partial `*Tests.<Part>.cs`, or is a `test-*.sh` suite or a Pester `*.Tests.ps1`. Several deliverables are
 unioned, and each file takes its state at the newest cited commit that touched it (newest by git ancestry, never by
 date): a file that commit deletes is no evidence, and a file whose cited commits are not on one line of history is
-named unreadable. A file that cannot be read, or lies past the 200-file read cap, is named, and the others still count. In C#, only a running test counts (a `[Test]`, `[TestCase]`, `[Fact]`, `[Theory]`,
+named unreadable. Every changed test source is read (no count cap; lock, project and data files are skipped); an unreadable one is named with why. In C#, only a running test counts (a `[Test]`, `[TestCase]`, `[Fact]`, `[Theory]`,
 `[TestMethod]`... method that is not skipped): its method name, or a string literal in `[Category]`, `[Trait]` or
 `[Property]` on the method or an enclosing class. In a shell suite, the label of a check it calls. In Pester, the name of
 an `It` block not marked `-Skip` or `-Pending`, or a `-Tag` value on it or its `Describe` / `Context`. The item must be an
@@ -90,8 +98,9 @@ request (same project, same head commit) targets, or the default branch before t
 path `group/project` alone, which drafts every commit on that project's trunk whose last paragraph carries the story's
 `Refs: #<id>` trailer. That trailer names no project, so in that project it also matches a commit for that project's
 own issue with the same number: cite the commits instead when numbers collide. A citation without a project names the
-story's own project; in a companion topology the deliverables live in the source project, so cite them with the source
-project's path (`group/project!<n>`, `group/project@<branch>`). Several deliverables: repeat `--branch` (`--branch A --branch B`) or separate them in one value;
+story's own project. In a companion topology each deliverable lives in the project that holds its changed files: cite a
+source change with the source project's path (`group/project!<n>`, `group/project@<branch>`), and a change made in the
+companion itself (its scripts and their tests) as the companion's own commit (`<commit>`). Several deliverables: repeat `--branch` (`--branch A --branch B`) or separate them in one value;
 the values are joined into one citation list, never only the last kept. A citation that resolves to nothing (a commit
 prefix that matches no commit, a branch or merge request that does not exist) is named in the draft's Completeness row,
 which stays open until it is corrected; the other citations are still read. `story close` and `story set` take ONE
@@ -204,7 +213,12 @@ judges the stored proof with every gate unchanged; the draft only fills what it 
     `P + I = N`, and the Evidence naming why each ignored candidate was ignored. It can **never** be
     `NOT_PERTINENT` on a development story: a change with no user-facing strings proves it with all three at 0,
     citing the scanner. The Kyklos close gate and the bridge's Proof Court both enforce this.
-17. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row).
+17. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row). The draft keeps the row
+    open while the newest verified review leaves a declared risk item (`RA-NN`) on a `Not checked` line that no earlier
+    verified round covered and the spec does not mark `(real environment: person)`; the row names the items, the signed
+    draft record keeps them, `proof_set` refuses a hand-written PROVEN row and the close refuses with
+    `review-unchecked-risk` until a review checks them. Past 4 review rounds the row ends with a warning and the findings
+    per round; the warning never changes the verdict.
 
 ## Why these are forcing functions, not metrics (and why security is three, not one)
 

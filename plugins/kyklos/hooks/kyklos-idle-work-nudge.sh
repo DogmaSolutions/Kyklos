@@ -108,7 +108,7 @@ _candidates() {
         local out rc
         out="$(coordination_read coordination_issues "$(jq -cn --arg p "$MYPROJ" --arg l "$1" '{scope:"project", id:$p, labels:$l}')" 2>/dev/null)"; rc=$?
         if [ "$rc" = 4 ] && [ -n "$API" ] && [ -n "$TENV" ] && gitlab_token_present "$TENV"; then
-            coordination_read_fallback idle-work-nudge "the bridge has no coordination_issues verb"
+            coordination_read_fallback idle-work-nudge "no bridge is configured for this session"
             out="$(gitlab_curl "$TENV" -s --max-time 8 "$API/projects/$MYPROJ/issues?state=opened&labels=$1&per_page=50" 2>/dev/null || echo '[]')"
         fi
         printf '%s' "$out" | json_test 'type=="array"' && printf '%s' "$out" || printf '[]'

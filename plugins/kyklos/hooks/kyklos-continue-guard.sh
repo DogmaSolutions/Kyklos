@@ -9,7 +9,10 @@
 #
 # WHAT IT DOES  -  at Stop, BLOCK the stop while open in-scope work remains, unless a VALID motivation holds:
 #   * work-complete    -  no open in-scope work item (verified against GitLab; cannot be gamed).
-#   * awaiting-user    -  the last assistant turn poses a question / used AskUserQuestion.
+#   * awaiting-user    -  the last assistant turn poses a question / used AskUserQuestion. An owner-blocker question
+#                         ("Blocked on you: ... ?") counts only when every story it names is blocked on the user
+#                         (lib/owner-block-check.sh, the one check the story-ask guard shares); otherwise the refusal
+#                         names each such story and its `story block <id> --kind user --on <note link>` command.
 # There is DELIBERATELY no agent-usable stop marker at all (neither the old silent "stop-ok" NOR a "continue-blocked"
 # reason file): ANY file the agent can touch, it will eventually abuse to self-pause - including declaring a "CI wait"
 # a blocker when it has OTHER open stories to work. So the ONLY ways to stop are the two the agent CANNOT self-author:
@@ -121,6 +124,8 @@ _cg_end_allowed() {   # end the hook with the stop allowed; the nudge, when ther
 allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" 2>/dev/null || true; _cg_end_allowed; }
 emit_block() {
     local r="$1"; [ -n "${_CG_NUDGE_TEXT:-}" ] && r="$r $_CG_NUDGE_TEXT"
+    # An owner-blocker stop that was not accepted says why, with the exact block command per story.
+    [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="$r Your 'Blocked on you:' stop was not accepted: a story it names is not blocked on the user (status::blocked-on-user with the asking note as its blocker). Block it first, then end the turn again: ${_CG_OWNER_BLOCK_PENDING}."
     r="${r//\\/\\\\}"; r="${r//\"/\\\"}"; r="$(printf '%s' "$r" | tr '\n' ' ')"
     printf '{"decision":"block","reason":"%s"}' "$r"; exit 0
 }
@@ -258,15 +263,36 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     # a sentence, a quote or code). It need not be the last sentence (a short note may follow it). The whole message is
     # checked again for a prioritization question, so the marker never turns "which next?" into a blocker. This is the allowed way to end a turn on a
     # blocker only the person can resolve, when the AskUserQuestion path would need an override marker.
+    # A block on the owner is real before the agent says so: every story the message names there must be blocked on the
+    # user (the one shared check, lib/owner-block-check.sh, the same the story-ask guard asks). A story that is not makes
+    # the stop no awaiting-user stop at all (no trailing-question fallback either); _CG_OWNER_BLOCK_PENDING names it and
+    # its block command for the refusal. A status that cannot be read, or a story with an open task that can still be
+    # worked, lets the owner-blocker stop through with a note on stderr (never a wedge; the stuck-breaker bounds repeats).
     if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text"; then
         # The whole closing message is checked for a prioritization question, so none can sit before or after the marker.
-        ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')" || return 0
+        if ! ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')"; then
+            if ! command -v owner_block_pending >/dev/null 2>&1; then
+                { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_block_pending owner_block_command; } 2>/dev/null \
+                    || { log "WARNING: the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}); the owner-blocker stop is accepted without checking that its stories are blocked on the user."; return 0; }
+            fi
+            local pending piid _pproj plink
+            pending="$(owner_block_pending "$text")"
+            [ -n "$pending" ] || return 0
+            while IFS=$'\t' read -r piid _pproj plink; do
+                [ -n "$piid" ] || continue
+                _CG_OWNER_BLOCK_PENDING="${_CG_OWNER_BLOCK_PENDING:+$_CG_OWNER_BLOCK_PENDING ; }story $piid: $(owner_block_command "$piid" "$plink")"
+            done <<<"$pending"
+            log "owner-blocker stop NOT accepted: the closing message says the owner must act, but a story it names is not blocked on the user (${_CG_OWNER_BLOCK_PENDING})."
+            printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0
+            return 1
+        fi
     fi
     printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0                                  # asked via the tool
     printf '%s' "$text" | grep -cE '\?[[:space:]"'"'"'`*)]*$' >/dev/null && return 0                          # trailing question mark
     return 1
 }
 _trans="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
+_CG_OWNER_BLOCK_PENDING=""
 if _cg_awaiting_user "$_trans"; then allow "awaiting-user (a question was posed this turn)  -  allowing this stop."; fi
 
 # (3b) a red doctor result THIS session, reported to the person -> allow. The doctor hook (SessionStart) writes, per session, the
@@ -441,7 +467,7 @@ _cg_open_stories() {   # $1 = mode
             return 0
         fi
         if [ "$rc" != 4 ] || [ -z "$api" ] || [ -z "$tenv" ] || ! gitlab_token_present "$tenv"; then _cg_err; return 0; fi
-        coordination_read_fallback continue-guard "the bridge has no coordination_issues verb"
+        coordination_read_fallback continue-guard "no bridge is configured for this session"
         case "$scope" in
             project)  u="projects/$id/issues?state=opened" ;;
             group)    u="groups/$id/issues?state=opened" ;;
@@ -524,7 +550,7 @@ _cg_self_json() {   # the caller's own GitLab identity as {id, username}, or nul
     else
         out="$(coordination_read coordination_whoami '{}' 2>/dev/null)"; rc=$?
         if [ "$rc" = 4 ] && [ -n "$api" ] && [ -n "$tenv" ] && gitlab_token_present "$tenv"; then
-            coordination_read_fallback continue-guard "the bridge has no coordination_whoami verb"
+            coordination_read_fallback continue-guard "no bridge is configured for this session"
             out="$(gitlab_curl "$tenv" -sf --max-time 12 "$api/user" 2>/dev/null)" || out=""
         elif [ "$rc" != 0 ]; then out=""; fi
     fi
@@ -742,7 +768,7 @@ _cg_issue_description() {
     fi
     out="$(coordination_read coordination_show "$(jq -cn --arg p "$proj" --arg i "$iid" '{project:$p, iid:$i}')" 2>/dev/null)"; rc=$?
     if [ "$rc" = 4 ] && [ -n "$api" ] && [ -n "$tenv" ] && gitlab_token_present "$tenv"; then
-        coordination_read_fallback continue-guard "the bridge has no coordination_show verb"
+        coordination_read_fallback continue-guard "no bridge is configured for this session"
         out="$(gitlab_curl "$tenv" -sf --max-time 12 "$api/projects/$proj/issues/$iid" 2>/dev/null)"; rc=$?
     fi
     [ "$rc" = 0 ] || { _cg_why_keep; return 1; }

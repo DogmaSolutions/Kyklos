@@ -3607,6 +3607,10 @@ proof_tool_notpertinent_finding() {
 #   keyed  (a project is named): entry "advreview-p<project>-<story>", body "advreview:<project>/<story>:<sha256(report)>"
 #   legacy (no project named):   entry "advreview-<story>",            body "advreview:<story>:<sha256(report)>"
 # The legacy form stays readable so a bridge can carry its own project's older entries over to the keyed name.
+# Every review round of a story stays verifiable: "<entry>.body" / "<entry>.token" hold the newest round, and
+# "<entry>.rounds" keeps the bound body of every round minted, one line each, so a newer round never replaces the
+# cover an earlier round gave. The token is the keyed MAC of its body, so a line of that file proves nothing by itself:
+# a presented token verifies only when the host key signs one of the stored bodies to exactly that token.
 #
 # _advreview_key PROJECT STORY -> the entry name (without its .body/.token suffix); non-zero when the story is not a
 # number or a named project is not a numeric id.
@@ -3660,9 +3664,26 @@ proof_advreview_emit() {
     tok="$(_advreview_token "$body")" && [ -n "$tok" ] \
         || { echo "proof_advreview_emit($story): no host signing key here - a review token is minted only by the bridge (run advreview, which asks it)" >&2; return 1; }
     dir="$(_proof_tool_dir)"; mkdir -p "$dir" 2>/dev/null || return 1
+    # Keep every round (once per body), so earlier tokens keep verifying: the round about to be replaced first (an entry
+    # written before rounds were kept has only it), then this one. One exception: a legacy body the bridge carried over to
+    # this keyed name verifies only through its carry mark, which only the newest entry holds; kept as a round it can never
+    # match the keyed form, so a carried legacy round stops verifying at the next keyed mint (as before rounds were kept).
+    _advreview_keep_round "$dir/$key.rounds" "$(sed -n 1p "$dir/$key.body" 2>/dev/null)"
+    _advreview_keep_round "$dir/$key.rounds" "$body"
     printf '%s\n' "$body" > "$dir/$key.body"
     printf '%s\n' "$tok"  > "$dir/$key.token"
     printf '%s\n' "$tok"
+}
+
+# _advreview_keep_round ROUNDSFILE BODY -> append BODY to ROUNDSFILE unless it is empty or already kept. The line is
+# written in one append and starts on a line of its own: a last line cut mid-write (no closing newline) is closed first,
+# so a new round never glues onto it and is never lost.
+_advreview_keep_round() {
+    local lead=""
+    [ -n "$2" ] || return 0
+    grep -qxF -- "$2" "$1" 2>/dev/null && return 0
+    if [ -s "$1" ] && [ -n "$(tail -c 1 "$1" 2>/dev/null)" ]; then lead=$'\n'; fi
+    printf '%s%s\n' "$lead" "$2" >> "$1"
 }
 
 # _advreview_carry_mac PROJECT STORY LEGACYBODY -> the host-keyed mark that the bridge carried this legacy entry over to
@@ -3674,7 +3695,7 @@ _advreview_carry_mac() { _proof_tool_hmac "$(_advreview_carry_text "$1" "$2" "$3
 _advreview_carry_text() { printf 'advreview-carry:%s/%s:%s' "$1" "$2" "$3"; }
 
 # proof_advreview_verify [--project <id>] STORY PRESENTED -> exit 0 iff PRESENTED matches the token recomputed from the
-# STORED bound body of that entry. Fail-CLOSED: no stored body, or a mismatch (a hand-typed / stale / wrong-key token),
+# STORED bound body of that entry, or of one of its earlier rounds (so every round's token stays verifiable). Fail-CLOSED: no stored body, or a mismatch (a hand-typed / stale / wrong-key token),
 # yields non-zero. A keyed entry must name its own project and story in its body, or be a legacy body the bridge carried
 # over to this project's name (its "carried:" mark verifies), so an entry copied under another project's name never
 # verifies. The gate calls this at close; a pass means a real emit happened for exactly this story's report.
@@ -3699,7 +3720,24 @@ proof_advreview_verify() {
     esac
     want="$(_advreview_token "$body")" && [ -n "$want" ] || return 1   # no key here: only the bridge can verify
     # A review signed before the last key rotation still verifies under the previous key (CWE-324 without CWE-345).
-    _proof_tool_mac_matches "$presented" "$body"
+    _proof_tool_mac_matches "$presented" "$body" && return 0
+    _advreview_earlier_round_matches "$project" "$story" "$dir/$key.rounds" "$presented"
+}
+
+# _advreview_earlier_round_matches PROJECT STORY ROUNDSFILE PRESENTED -> exit 0 iff PRESENTED is the keyed MAC of one
+# of the earlier rounds' bodies kept in ROUNDSFILE. Only a body of this entry's own form counts (the project's keyed
+# body, or the legacy body for the legacy entry), so a line copied in from another project or story never verifies, and a
+# legacy body under a keyed name needs the carry mark that only the newest entry carries.
+# [CySec] Prevents CWE-639 "Authorization Bypass Through User-Controlled Key" and enforces CWE-345 "Insufficient
+# Verification of Data Authenticity": an earlier round verifies only through the host key and only for its own story.
+_advreview_earlier_round_matches() {
+    local project="$1" story="$2" rounds="$3" presented="$4" prefix line
+    [ -f "$rounds" ] || return 1
+    if [ -n "$project" ]; then prefix="advreview:$project/$story:"; else prefix="advreview:$story:"; fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in "$prefix"*) _proof_tool_mac_matches "$presented" "$line" && return 0 ;; esac
+    done < "$rounds"
+    return 1
 }
 
 # proof_advreview_carry --project <id> -> HOST ONLY: carry every legacy entry ("advreview-<story>") over to the project's
@@ -3729,6 +3767,8 @@ proof_advreview_carry() {
             && mv -f "$dir/$key.body.tmp" "$dir/$key.body" || { rm -f "$dir/$key.body.tmp"; return 1; }
         # Retire the legacy entry: the body first (what a carry and a check look for), then its token.
         mv -f "$f" "$dir/advreview-$story.carried-p$project" && mv -f "$dir/advreview-$story.token" "$dir/advreview-$story.token.carried-p$project" || return 1
+        # The legacy entry's earlier rounds retire with it (they name no project, so they verify nowhere else).
+        [ ! -f "$dir/advreview-$story.rounds" ] || mv -f "$dir/advreview-$story.rounds" "$dir/advreview-$story.rounds.carried-p$project" || return 1
         printf 'carried %s\n' "$story"
     done
     return 0

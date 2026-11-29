@@ -52,6 +52,9 @@ trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos ins
   && guard_arm "the agent-msg guard" || exit 0
 guard_load "$_AMG_HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE var:IAD_NORMALISER_BROKEN iad_normalize_cmd iad_refuse_broken_normaliser iad_cmd_is_issue_create iad_split_segments iad_seg_is_raw_issue_write iad_seg_hits_issue_item iad_seg_hits_notes || guard_refuse
 guard_load "$_AMG_HERE/lib/script-reader.sh" script_reader_files script_reader_text || guard_refuse
+# [json-answer-required] In a session with a bridge the issue-kind lookup reads the bridge's answer through the one JSON
+# reader; without it a check would exit 127, so a broken install refuses every command by name. [CySec] CWE-636
+guard_load "$_AMG_HERE/lib/json-answer.sh" json_test || guard_refuse
 guard_load_optional "$_AMG_HERE/lib/escape-audit.sh" || true   # escape_audit: durable trail for a consumed raw-issue escape
 guard_load_optional "$_AMG_HERE/lib/gitlab-api-base.sh" || true   # gitlab_api_base: the configured GitLab API URL
 guard_load_optional "$_AMG_HERE/lib/gitlab-curl.sh" || true       # gitlab_curl: the one authenticated request path
@@ -116,9 +119,16 @@ _amg_note_target_kind() {
     # placed into the lookup URL, so the command cannot steer the authenticated request anywhere else.
     # [RiskMitigation RA-02] The token goes only to the configured API, through gitlab_curl (header on stdin, never traced).
     [[ "$proj" =~ ^[A-Za-z0-9%._-]+$ ]] && [[ "$iid" =~ ^[0-9]+$ ]] || { echo unknown; return 0; }
-    tokname="${KYKLOS_ISSUES_TOKEN_ENV:-${STORY_GITLAB_TOKEN_ENV:-}}"
-    command -v gitlab_curl >/dev/null 2>&1 && gitlab_token_present "$tokname" || { echo unknown; return 0; }
-    resp="$(gitlab_curl "$tokname" -s --max-time 5 "$api/projects/$proj/issues/$iid" 2>/dev/null)" || { echo unknown; return 0; }
+    if [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; then
+        # A session with a bridge reads the issue through coordination_show, with the bridge's own token.
+        command -v coordination_read >/dev/null 2>&1 || guard_load_optional "$_AMG_HERE/lib/coordination-read.sh" || { echo unknown; return 0; }
+        resp="$(coordination_read coordination_show "$(jq -cn --arg p "$(printf '%s' "$proj" | sed 's/%2[Ff]/\//g')" --arg i "$iid" '{project:$p, iid:$i}')" 2>/dev/null)" \
+            || { echo unknown; return 0; }
+    else
+        tokname="${KYKLOS_ISSUES_TOKEN_ENV:-${STORY_GITLAB_TOKEN_ENV:-}}"
+        command -v gitlab_curl >/dev/null 2>&1 && gitlab_token_present "$tokname" || { echo unknown; return 0; }
+        resp="$(gitlab_curl "$tokname" -s --max-time 5 "$api/projects/$proj/issues/$iid" 2>/dev/null)" || { echo unknown; return 0; }
+    fi
     printf '%s' "$resp" | jq -r '
         if (.iid // null) == null then "unknown"
         elif ((.labels // []) | index("kind::communication") or index("agent-comms")) then "coordination"

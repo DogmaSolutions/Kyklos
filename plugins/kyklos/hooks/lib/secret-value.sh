@@ -17,6 +17,14 @@
 # shellcheck source=lib/seal-rule.sh
 . "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh"   # kyklos_test_sealed: a test shell never asks the live secret store
 
+# kyklos_bridge_session -> rc 0 when this session has a bridge (the launcher gave the container KYKLOS_BRIDGE_AUTH_TOKEN).
+# The route of every GitLab request follows from it, never from probing whether a token can be read.
+kyklos_bridge_session() { [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; }
+
+# The caller this reader declares to the bridge, which records it beside each read of a watched key. A declaration by
+# the calling script, not a proof.
+KYKLOS_PLUGIN_SECRET_CALLER="kyklos-plugin"
+
 kyklos_secret() {
     local name="${1:-}" tool
     # A name is an environment-variable name; anything else could be abused through the indirection below.
@@ -29,7 +37,8 @@ kyklos_secret() {
             tool=""
         fi
         if [ -n "$tool" ] && [ -x "$tool" ]; then
-            KYKLOS_BRIDGE_SECRET_TIMEOUT_SECONDS="${KYKLOS_SECRET_TIMEOUT_SECONDS:-3}" "$tool" "$name" 2>/dev/null
+            KYKLOS_SECRET_CALLER="$KYKLOS_PLUGIN_SECRET_CALLER" \
+                KYKLOS_BRIDGE_SECRET_TIMEOUT_SECONDS="${KYKLOS_SECRET_TIMEOUT_SECONDS:-3}" "$tool" "$name" 2>/dev/null
             return 0
         fi
     fi

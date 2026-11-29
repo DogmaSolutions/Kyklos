@@ -8,8 +8,10 @@
 #          rc 0  answered
 #          rc 3  cannot check: the bridge is unreachable, GitLab failed behind it (UNREACHABLE:), or the read was refused.
 #                The caller keeps its own "cannot check" posture; it must never read this as "nothing found".
-#          rc 4  this bridge has no such verb (an older bridge, or no coordination stack): the caller MAY use its direct
-#                token path for the transition, and must announce it with coordination_read_fallback.
+#          rc 4  the session has no bridge (a CI job, no KYKLOS_BRIDGE_AUTH_TOKEN): the caller MAY use its direct token
+#                path, and must announce it with coordination_read_fallback. In a session with a bridge a missing verb is
+#                rc 3, never rc 4: plugin and bridge ship together, so it is a version mismatch to repair, never a reason
+#                to read a token in the container.
 #   coordination_read_reason
 #       -> why the last coordination_read of this hook process could not answer (the bridge's own refusal text, or
 #          "the bridge did not answer"), empty after an answer. A guard that refuses on a failed read prints it, so the
@@ -51,7 +53,12 @@ coordination_read() {
     esac
     text="$(bridge_mcp_text "$resp")"
     case "$text" in
-        "unknown tool: "*) _coordination_reason_set "this bridge has no $verb verb"; return 4 ;;
+        # [CySec] CWE-636 Not Failing Securely: a bridge without the verb is "cannot check", never the direct token path.
+        "unknown tool: "*)
+            if [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; then
+                _coordination_reason_set "this bridge has no $verb verb: its version does not match the plugin's; update the bridge from the launcher"; return 3
+            fi
+            _coordination_reason_set "this bridge has no $verb verb"; return 4 ;;
     esac
     if bridge_mcp_is_error "$resp"; then
         [ -n "$text" ] || text="$(printf '%s' "$resp" | jq -r '.error.message // "refused"' 2>/dev/null)"

@@ -80,7 +80,7 @@ IID="${_issue_ref##*/}"
 { [ -n "$PROJECT" ] && [ -n "$IID" ]; } || exit 0   # cannot identify the issue -> fail-open
 
 # READ the issue and its notes. The bridge reads them with its own token (coordination_show / coordination_notes), so
-# the container needs none. Only a bridge WITHOUT those verbs falls back to a direct token, logged on the fallback
+# the container needs none. Only a session with no bridge (a CI job) reads with a direct token, logged on the fallback
 # ledger; the direct path keeps its old rules (a missing API base blocks, no token fails open).
 . "$(dirname "${BASH_SOURCE[0]}")/lib/coordination-read.sh"   # coordination_read: the bridge answers with its own token
 _BRIDGE_READ=0
@@ -96,7 +96,7 @@ else
     printf '{"decision":"block","reason":"BLOCKED (story-close-guard): cannot verify the close of issue %s: the bridge could not read it (%s). Retry once the bridge answers, or close the story with story close <id>.%s"}' "$(kyklos_json_escape "$IID")" "$(kyklos_json_escape "${_why:-the bridge did not answer}")" "$(kyklos_help_json_suffix story-close-blocked)"
     exit 0
   fi
-  coordination_read_fallback story-close-guard "the bridge has no coordination_show verb"
+  coordination_read_fallback story-close-guard "no bridge is configured for this session"
 fi
 if [ "$_BRIDGE_READ" = 1 ]; then
   _get() {

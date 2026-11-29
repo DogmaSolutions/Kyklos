@@ -822,8 +822,27 @@ proof_advreview_row_problem() {
   # The bridge's whole answer on one line, its spaces kept: a refusal names why and what to do, so it is shown in full
   # (bounded), never squeezed or cut to a bare verdict. Only the exact answer "authentic" passes.
   verdict="$(bridge_mcp_text "$reply" | tr '\r\n\t' '   ' | sed -e 's/^ *//' -e 's/ *$//')"
-  [ "$verdict" = authentic ] \
-    || printf 'Adversarial Review Token does not VERIFY for story %s (the bridge says: %s) - re-run ssdlc-adversarial-review so the bridge mints the token; a hand-computed or stale token cannot pass.\n' "$story" "${verdict:0:600}"
+  if [ "$verdict" != authentic ]; then
+    printf 'Adversarial Review Token does not VERIFY for story %s (the bridge says: %s) - re-run ssdlc-adversarial-review so the bridge mints the token; a hand-computed or stale token cannot pass.\n' "$story" "${verdict:0:600}"
+    return 0
+  fi
+  # The bridge keeps every review round verifiable (a proof draft unites their cover), so a verifying token is not by
+  # itself the latest review: the close is judged on the NEWEST round. Asked without a token, the bridge names the newest
+  # review token it minted for the story ("... was checked (<token>)"); the presented token must be that one.
+  # FAIL-CLOSED: an answer that names no newest token refuses.
+  # [CySec] Prevents CWE-636 "Not Failing Securely": an earlier round kept verifiable never stands in for a newer one.
+  local newest
+  reply="$(bridge_mcp_call advreview_check "$(jq -cn --arg p "$project" --arg s "$story" '{story:$s} + (if $p == "" then {} else {project:$p} end)' 2>/dev/null)" 60)"; rc=$?
+  newest=""
+  if [ "$rc" -eq 0 ] && ! bridge_mcp_is_error "$reply"; then
+    verdict="$(bridge_mcp_text "$reply" | tr '\r\n\t' '   ' | sed -e 's/^ *//' -e 's/ *$//')"
+    newest="$(printf '%s' "$verdict" | sed -nE 's/.*was checked \(([A-Za-z0-9]{16,})\).*/\1/p' | head -1)"
+  fi
+  if [ -z "$newest" ]; then
+    printf 'Adversarial Review Token CANNOT be judged for story %s - the KyklosBridge did not name the newest review round it minted (rc %s; it says: %s), so whether a newer round exists is unknown. Refusing (fail-closed): re-close when the bridge answers.\n' "$story" "$rc" "${verdict:0:300}"
+  elif [ "$(printf '%s' "$newest" | tr 'A-F' 'a-f')" != "$(printf '%s' "$tok" | tr 'A-F' 'a-f')" ]; then
+    printf 'Adversarial Review Token for story %s is an EARLIER review round (%s); the newest review round the bridge minted for the story is %s. A close is judged on the newest round: settle what that round lists (fix, or review again), then present the newest round'"'"'s token (proof_draft cites it).\n' "$story" "$tok" "$newest"
+  fi
   return 0
 }
 

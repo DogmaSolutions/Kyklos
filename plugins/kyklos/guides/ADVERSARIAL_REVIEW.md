@@ -28,6 +28,12 @@ A realistic review report (the format the [Bridge](COMPONENTS.md) accepts and si
 correct for the documented failures, but a shutdown during a wait leaves the export running for up
 to 4 seconds. Verdict: findings
 
+### Mechanisms considered
+
+- `upload retry wait` — looked for: the runtime's cancellable delay; verdict: used
+- `retry options reader` — looked for: the configuration binder's own validation; verdict: not available, the
+  options are read from a command line the binder does not see
+
 ### Findings
 
 - **F1** · major · `src/Export/UploadRetry.cs:31` — the wait between attempts ignores the
@@ -47,7 +53,55 @@ to 4 seconds. Verdict: findings
 - **T2** · expected to PASS · `A_server_error_after_the_last_attempt_is_reported_once`.
 ```
 
+**Mechanisms considered** is required: for every check or behaviour the change adds or alters, the reviewer names the
+platform mechanism that could do the job (an analyzer or compiler rule, the tool's own parser, the finished model, the
+real interface) and the verdict: `used`, `not available` with why, or `hand-written kept` with why. A `hand-written kept`
+verdict names, after `captured:`, the test that runs the hand-written reader over the real tool's captured output; the
+Bridge refuses one without it, and a copied grammar or naming rule with no such test is a finding. A change with no
+check writes the single line `- none — <why no check changed>`.
+
 *Expected to FAIL* means the test reproduces a finding: it fails until the fix is made, and then keeps the fix from regressing (T1 above). *Expected to PASS* means it checks behaviour that must already work.
+
+## The brief: where each round looks
+
+Before a round, the agent asks the Bridge for the round's brief (`advreview_brief`) and hands it to the fresh reviewer
+unchanged. The brief lists, first, the story's risk items, failure modes, use cases and data changes, each with the
+evidence the Bridge recorded for it (a test that names it, a run on the host, a tool receipt), or "no recorded evidence:
+check it by reading or it stays open"; then every earlier round, with its findings, the items it checked and left not
+checked, its repeats in the same mechanism and the class matrix and design notes posted after it; then the whole change,
+every file once in path order, so the review covers it evenly rather than the newest commit first; and the instructions:
+probe every input class of every changed check, fill *Mechanisms considered*, report a copied grammar that has no test
+over the real tool's output, and check that every earlier fix closed its whole class. Evidence the reviewer cannot
+produce itself (host runs, database checks) is run by the agent before round 1. A risk item the newest review leaves on a
+`Not checked` line, which no earlier verified round covered, keeps the [Adversarial Review row](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)
+open and the close refuses, naming it.
+
+## The review gate: what a round needs before it is signed
+
+Before it signs a report, the Bridge reads the story (its spec and its notes) and refuses the token, naming the reason
+and the next step, when:
+
+- **A clean claim leaves spec items open.** A report with no finding that lists a requirement, acceptance criterion,
+  fail marker or risk item of the story on a `Not checked` line is refused, unless the spec marks that item
+  `(real environment: person)` on the item's own line (a check only a person can make; the mark counts only on the list
+  entry that declares the item, never in prose) or an earlier verified round covered it and no later finding names it.
+  The Bridge keeps only the newest signed report of a story, so at mint only the previous round verifies: a round 3
+  clean claim can lean on round 2's cover, not on round 1's.
+- **The previous round's fixes have no class matrix.** From round 2 on, the author must first post a note
+  `Class matrix after review round <r>`: per finding of that round the class of the mistake and the sweep that covered
+  its siblings, and per changed check each input class, the test that covers it and the run that made that test fail
+  (a commit or host run id, or a mutation report link). Every finding of round `<r>` and every check its *Mechanisms
+  considered* section named must appear.
+- **A finding repeats an earlier one in the same mechanism.** When a finding of the previous round points at the same
+  file as an earlier round's finding and names the same spec item (or neither names one), the round's note says so on a
+  `Repeat in mechanism:` line, and the next round needs a design note `Design note for the repeat in review round <r>`
+  naming, per repeated finding, the authoritative source the redesign reads (the tool's own parser, the finished model,
+  the real interface), and an independent design review of that note posted after it. The repeats are recomputed from
+  the reports, never read from the line.
+- **The story cannot be read.** A tracker that does not answer, a story with an empty spec, or a Bridge with no story
+  stack, signs nothing.
+
+The template check runs first, so a report off the template is refused without reading the tracker.
 
 ## How the review token is made and checked
 
@@ -63,6 +117,8 @@ sequenceDiagram
     Reviewer->>Agent: report in the template above
     Agent->>Bridge: advreview_mint: project, story and report
     Bridge->>Bridge: checks the template line<br/>by line, refuses a<br/>quick-action line
+    Bridge->>Tracker: reads the story's spec and notes
+    Bridge->>Bridge: the review gate: open items on a<br/>clean claim, class matrix,<br/>repeat design note
     Bridge-->>Agent: token = HMAC-SHA256 of<br/>"advreview:project/story:SHA-256<br/>of the report", signing key
     Agent->>Bridge: advreview_post: project, story,<br/>report and token
     Bridge->>Tracker: posts the round note with the<br/>report and its token, as the<br/>Bridge's account
@@ -89,6 +145,13 @@ sequenceDiagram
 - **How the signature is computed.** The Bridge hashes the report text with SHA-256 and signs the text `advreview:<project>/<story>:<that hash>`, where `<project>` is the project's numeric id.
   Changing one character of the report, or presenting the token on another story or another project, gives a different value. The computation lives in the plugin's proof script
   (`plugins/kyklos/hooks/lib/proof-tool-gate.sh`), which the Bridge runs, so the format exists in one place.
+- **Every round stays verifiable.** The Bridge keeps the signed text of every round it minted for a story, so a newer round never makes an earlier round's token stop verifying: the draft
+  reads the cover of every verified round together, and a narrow follow-up round does not take away what a fuller earlier round covered. A round whose token the Bridge cannot verify (minted by
+  another Bridge, or before every round was kept) covers nothing, and the open row names that round and the Bridge's answer. One case is not kept: a review carried over from the
+  older store layout, which named no project, verifies only until the next round is minted for that story (as before every round was kept).
+- **The close is judged on the newest round.** Because every round's token verifies, a verifying token alone does not show that it is the latest review. The close and the proof check
+  therefore also require that the token in the Adversarial Review row belongs to the story's newest review round (each round dated by the first note that carries its token). A row
+  left on an earlier round is refused, naming the newer round and whether it lists findings: settle what that round lists, then let the draft cite the newest round's token.
 - **When it is checked.** When the proof is written ([`proof_set`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) and the proof check), at the close, and by the [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) that re-grades a story closed in the session. The close also checks the
   timing of rule 4 of [the workflow](WORKFLOW.md#rule-4-the-review-saw-the-finished-code): for a development story, the review must be newer than the moment the remote received the last change of
   the code coverage measures.

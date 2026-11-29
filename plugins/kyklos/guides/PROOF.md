@@ -65,7 +65,10 @@ The table below lists, for every dimension, the **metrics** its row must carry, 
 | [i18n](PROOF_DIMENSION_I18N.md)                                   | candidates, promoted and ignored texts (promoted + ignored = candidates)                                                  |     ✅      |                                                        –                                                        |    –     |       –       |
 | [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)       | the rounds run, the open blocker and major findings (must be 0), the review note; the review is the control relied on against a deliberately hostile change ([what Kyklos assumes about the agent](PROOF_AGENT_ASSUMPTIONS.md)) |     ✅      |                                                       ✅                                                        |    ✅    |      ✅       |
 
-Adversarial Review is in every kind's set and the agent can never waive it. As for every row, only a person can override it, and the override is recorded. Why the review, and not signing alone, is
+Adversarial Review is in every kind's set and the agent can never waive it. The draft keeps it open while the newest
+review left a risk item of the story on a `Not checked` line that no earlier verified round covered (the close then
+refuses, naming the items), and past four review rounds it ends with a warning that lists the findings per round, so a
+review loop that does not converge is seen early; the warning never changes the verdict. As for every row, only a person can override it, and the override is recorded. Why the review, and not signing alone, is
 what Kyklos relies on against an agent acting deliberately against you is explained in [What Kyklos assumes about the agent](PROOF_AGENT_ASSUMPTIONS.md).
 
 **What makes the table trustworthy:** the mechanical rows cannot be filled by typing. Their evidence (the content ledger facts and the tokens of Test Discipline, the tool tokens, the
@@ -105,8 +108,24 @@ values in force:
 * [x] **Test Discipline**
   * Max CRAP Score: 50
   * Min Coverage: 85%
+  * Min Changed-Line Coverage: 100%
 * [x] **Documentation**
 ```
+
+Test Discipline has two coverage lines, each judging one figure:
+
+- **`Min Coverage`** is the floor of the Test Discipline row's own figure (the story-line figure of its coverage
+  measurement).
+- **`Min Changed-Line Coverage`** is the floor of the story's changed executable lines: the share of them that a passing
+  test ran, as the [content ledger](PROOF_DIMENSION_TEST_DISCIPLINE.md#the-content-ledger-what-the-bridge-records-after-every-passing-run)
+  shows it. A new story is written with the project's default, the Bridge setting `Agile:Proof:ChangedLineCoveragePercent`
+  (default `100`). The value written is the floor in force, also when it is the default: it is never read as absent.
+
+A story written before the `Min Changed-Line Coverage` line existed has no such line and keeps the reading it had: every
+changed line must run, unless the owner changed its `Min Coverage` line, which then applies to the changed lines too.
+The close's verdict, the drafted Test Discipline row and `proof_discipline_get` name the floor applied to the changed lines
+and why, for example `floor 100 % (the story's Min Changed-Line Coverage line)`. When the section cannot be read, every
+changed line is required and the verdict says why.
 
 Under Test Discipline the owner may add the line `  * No-Drop Check: off`: the story is then not judged by the no-drop
 rule (no file it touches may lose coverage it had at the trunk commit the story started from). Without the line the check
@@ -172,6 +191,27 @@ story's notes: it opens with a short text saying what it is, with a link to this
 - **Nobody needs to act on it.** Do not edit it or delete it. To change the section, edit it in the story's header, as described
   above. A note that only looks like the copy, or an old copy posted again, is ignored: only a copy that carries the Bridge's
   signature for this story counts, and when several do, the newest one counts.
+
+- **The spec item ids, once the story is past design:** when the story enters Implementation, the copy also records the
+  set of item ids the description declares then (requirements, use cases, failure modes, acceptance criteria, risk items,
+  fail-open choices), never their text. Ids added later are never added to that set, so whoever added one can remove it
+  again. An id leaves the set only through an edit by an owner account; an id whose token is gone from the whole description
+  after edits by other accounts only stays owed, and the close names it with its fix. A story moved back to Design drops the
+  set, and it is recorded again at the next entry to Implementation. Whatever the Bridge cannot judge for certain is reported
+  and never blocks; see
+  [Troubleshooting](TROUBLESHOOTING.md#story-close-blocked-signed-spec-items-no-longer-declared).
+
+- **Items the owner set aside:** each line that declares an item may open with a task box (`- [x] R7 ...`); new stories
+  and `story_spec_set` write a ticked box on every new item line. Ticked, or no box at all, the item is required. When an
+  owner account unticks the box in the tracker, the item stays in the spec, the close requires no evidence for it, and every
+  rendering of the proof shows it on its row as `ignored by the owner`, with who unticked it and when, never as proven. The
+  untick counts only when the tracker's own note of it (`marked the checklist item ... as incomplete`) names an owner
+  account; an untick by any other account, a box changed together with its text, no owner account configured, or a
+  description history that cannot be read leaves the item required and is reported, never refused. The adversarial review
+  treats a set-aside item as information only: a finding that names only such items is never blocker or major, never a
+  reason for another round, and does not stop a clean claim; a finding on any other item counts as usual. The owner's
+  untick needs no new review, test run or token. Once a story is past Design, an item is never deleted to drop it: put
+  the line back and ask the owner to untick it (`story_spec_set` warns when its text drops a signed item, and still saves).
 
 **How the signature works.**
 

@@ -156,7 +156,12 @@ if [ "$_pushes" = 1 ] && mr_push_creates "$CMD_REAL" && ! mr_push_creates_armed 
     if [ "$_repo" != "__UNDECIDABLE__" ]; then
         mr_repo_no_ci_verified "$_repo" "$_dest"; _nc=$?
         [ "$_nc" = 0 ] && note "[kyklos] mr-hands-off: the merge request for '$_dest' is created unarmed. $NO_CI_NEXT"
-        if [ "$_nc" = 2 ] && mr_repo_has_no_ci "$_repo" "$_dest"; then
+        # A session with a bridge: an unknown CI state or a bridge that could not answer is refused with the bridge's
+        # reason and its fix (the access to grant or the route to take), never by a guess from the local tree.
+        if mr_bridge_session && { [ "$_nc" = 2 ] || [ "${MR_CI_VERDICT:-}" = unknown ]; }; then
+            block "Merge request create REFUSED: this push creates the merge request for '$_dest' UNARMED, and whether its project runs CI is not known, so the no-CI exception cannot be granted: ${MR_NO_CI_WHY} Or create it armed in the same push: git push -o merge_request.create $ARM_HINT origin $_dest"
+        fi
+        if [ "$_nc" = 2 ] && ! mr_bridge_session && mr_repo_has_no_ci "$_repo" "$_dest"; then
             block "Merge request create REFUSED: this push creates the merge request for '$_dest' UNARMED, and the repository shows no pipeline file, but whether its project runs CI could not be asked of GitLab, so the no-CI exception cannot be granted: ${MR_NO_CI_WHY} Or create it armed in the same push: git push -o merge_request.create $ARM_HINT origin $_dest"
         fi
     fi

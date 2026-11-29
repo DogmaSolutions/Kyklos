@@ -889,7 +889,7 @@ Every setting a project configuration can hold, as the Launcher's configuration 
 | Setting | What it is for, and what it changes | Default |
 |---|---|---|
 | `KYKLOS_STATE_DIR` | Per-session hook state directory, kept off the repository tree so it never triggers file watchers. | `/tmp/kyklos-state` |
-| `KYKLOS_CLAUDEMD_STALE_MINUTES` | Minutes before a recently-read CLAUDE.md marker goes stale and the re-read is re-required. | `45` |
+| `KYKLOS_CLAUDEMD_STALE_MINUTES` | Minutes before a full read of the rules (the project's own CLAUDE.md, and the managed policy where the machine has one) goes stale and the re-read is required again. | `45` |
 | `KYKLOS_SESSION_WINDOW_SECONDS` | How long a CLAUDE.md read stays 'recent' for the session-continuation guard. | `64800` |
 | `KYKLOS_SHOWN_TABLE_WINDOW_CHARS` | Look-back window for the proof-table-rendered check. | `24000` |
 | `KYKLOS_PROOF_TOOL_GATE` | Toggles the proof tool-gate verification the hooks run (1 on, 0 off). The bridge reads the same name differently: when its value names an existing file, the bridge runs that proof tool instead of the one it carries, which the launcher never sets. |  |

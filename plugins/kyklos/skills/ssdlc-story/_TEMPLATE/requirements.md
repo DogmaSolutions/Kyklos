@@ -12,16 +12,16 @@ As a **<role>**, I want **<capability>**, so that **<benefit>**.
 <!-- Capture the user's verbatim request here too when it exists — the exact words are the ground truth. -->
 
 ## Requirements
-- **R1** — <requirement>
-- **R2** — <requirement>
+- [x] **R1** — <requirement>
+- [x] **R2** — <requirement>
 
 ## Use cases to test
-- **UC1** — <the concrete usage/path a test will exercise (the happy path + the meaningful variants)>
-- **UC2** — <…>
+- [x] **UC1** — <the concrete usage/path a test will exercise (the happy path + the meaningful variants)>
+- [x] **UC2** — <…>
 
 ## Failure modes handled
-- **FM1** — <how it can fail (bad input, missing dependency, race, crash) and what the code does about it>
-- **FM2** — <…>
+- [x] **FM1** — <how it can fail (bad input, missing dependency, race, crash) and what the code does about it>
+- [x] **FM2** — <…>
 
 ## Fail-open vs fail-hard
 - <for each failure mode: does it fail-OPEN (degrade/allow, never wedge) or fail-HARD (block loud)? State which, and WHY that choice is correct here. No silent fail-open unless explicitly justified.>
@@ -36,8 +36,8 @@ As a **<role>**, I want **<capability>**, so that **<benefit>**.
 - <what stops an agent bypassing it, or building its own private copy of it.>
 
 ## Acceptance criteria (Given / When / Then)
-- **AC1** — Given <context>, when <action>, then <observable, checkable outcome>.
-- **AC2** — Given <context>, when <action>, then <outcome>.
+- [x] **AC1** — Given <context>, when <action>, then <observable, checkable outcome>.
+- [x] **AC2** — Given <context>, when <action>, then <outcome>.
 
 > Each AC must be *checkable* — ideally by a named automated test or a concrete observation, not a vibe.
 

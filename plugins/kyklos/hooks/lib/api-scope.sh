@@ -10,12 +10,18 @@
 #
 #   api_scope_names                 -> candidate names, one per line (bridge-served names + *TOKEN* variables)
 #   api_scope_probe <name> <api>    -> one line: "<name> api-capable <scopes>" | "<name> ok <scopes>" |
-#                                      "<name> not-readable" | "<name> not-checked <reason>"
+#                                      "<name> not-readable" | "<name> not-checked <reason>" |
+#                                      "<name> bridge-held <where its scopes are>" | "<name> container-held <reason>"
+#                                      In a session with a bridge no token is read: a served name is bridge-held (the
+#                                      bridge doctor's tokens.served-scopes check reads its scopes on the host), and a
+#                                      GitLab-named variable in the container's environment is container-held (a
+#                                      warning: its value sits in the container, unchecked); only names are looked at.
 #   api_scope_state                 -> the state the launcher told the container (KYKLOS_CONTAINER_API_TOKEN_STATE:
 #                                      none | host-only | allowed; unset = allowed); rc 2 and a message for any other
 #   api_scope_report <api>          -> one probe line per candidate name
-#   api_scope_verdict <state> <report> -> rc 0 fine | 1 warning (api-capable token readable, serve/transition) |
-#                                      2 error (api-capable token readable while host-only)
+#   api_scope_verdict <state> <report> -> rc 0 fine | 1 warning (api-capable token readable, not host-only; a
+#                                      GitLab-named token held in the container of a bridge session; the dead direct-CI
+#                                      switch set in a bridge session) | 2 error (api-capable token readable while host-only)
 
 . "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh"
 # shellcheck source=/dev/null
@@ -38,6 +44,15 @@ api_scope_probe() {
         *GITLAB*|*Gitlab*|*gitlab*) ;;
         *) printf '%s not-checked not a GitLab token name\n' "$name"; return 0 ;;
     esac
+    if kyklos_bridge_session; then
+        # [CySec] CWE-522: a session with a bridge never reads a GitLab token to learn its scopes; names only.
+        if grep -qxF -- "$name" <<<"$(compgen -e)"; then
+            printf '%s container-held unchecked: its value is held in the container environment, where the bridge cannot check it; keep it on the host (served by the bridge) instead\n' "$name"
+        else
+            printf '%s bridge-held held on the host by the bridge; its scopes are in the bridge doctor (check tokens.served-scopes, run kyklos:health)\n' "$name"
+        fi
+        return 0
+    fi
     if ! gitlab_token_present "$name"; then
         printf '%s not-readable\n' "$name"; return 0
     fi
@@ -78,11 +93,18 @@ api_scope_report() {
     while IFS= read -r n; do
         [ -n "$n" ] && api_scope_probe "$n" "$api"
     done < <(api_scope_names)
+    # The old direct-CI switch does nothing in a session with a bridge (lib/ci-access.sh): say so, so it gets removed.
+    if kyklos_bridge_session && [ "${KYKLOS_CI_DIRECT_TOKEN:-0}" = 1 ]; then
+        printf 'KYKLOS_CI_DIRECT_TOKEN dead-switch has no effect in a bridge session; remove it\n'
+    fi
 }
 
 api_scope_verdict() {
     local state="$1" report="$2"
-    printf '%s\n' "$report" | grep -c ' api-capable ' >/dev/null || return 0
-    [ "$state" = host-only ] && return 2
-    return 1
+    if printf '%s\n' "$report" | grep -c ' api-capable ' >/dev/null; then
+        [ "$state" = host-only ] && return 2
+        return 1
+    fi
+    printf '%s\n' "$report" | grep -cE ' (container-held|dead-switch) ' >/dev/null && return 1
+    return 0
 }

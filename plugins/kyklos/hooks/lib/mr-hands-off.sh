@@ -396,10 +396,97 @@ mr_row_for_number() {
 # gitlab-curl.sh sourced; without them it answers rc 1.
 mr_gitlab_access() {
     MR_GITLAB_API=""; MR_GITLAB_TOKEN_NAME=""
+    # A session with a bridge asks GitLab only through the bridge (project_ci, mr_get, ...), never with a token of its own.
+    if mr_bridge_session; then
+        MR_GITLAB_API="$MR_BRIDGE_ROUTE"
+        command -v bridge_mcp_endpoint >/dev/null 2>&1 && bridge_mcp_endpoint >/dev/null 2>&1
+        return $?
+    fi
     command -v gitlab_api_base >/dev/null 2>&1 && command -v gitlab_pick_token >/dev/null 2>&1 || return 1
     MR_GITLAB_API="$(gitlab_api_base STORY_GITLAB_API 2>/dev/null)" || MR_GITLAB_API=""
     gitlab_pick_token MR_GITLAB_TOKEN_NAME "${KYKLOS_STORY_TOKEN_ENV:-}" "${STORY_GITLAB_TOKEN_ENV:-}" "${KYKLOS_ISSUES_TOKEN_ENV:-}" GITLAB_TOKEN KYKLOS_ISSUES_TOKEN
     [ -n "$MR_GITLAB_API" ] && [ -n "$MR_GITLAB_TOKEN_NAME" ]
+}
+
+# The route value MR_GITLAB_API holds in a session with a bridge (no API address and no token are used there).
+MR_BRIDGE_ROUTE="bridge"
+
+# mr_bridge_session -> rc 0 when this session has a bridge (the launcher gave it KYKLOS_BRIDGE_AUTH_TOKEN): every CI
+# answer then comes from the bridge's project_ci verb, and nothing falls back to a token or to the local tree.
+mr_bridge_session() { [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; }
+
+# mr_bridge_project_ci <project> <repository> <ref> -> asks the bridge's project_ci verb (project by id or path, or the
+# repository's origin address; at least one) whether the project runs CI for <ref>. Sets MR_CI_VERDICT (ci, no-ci or
+# unknown) and MR_CI_REASON; rc 0 only for no-ci, rc 1 for ci or unknown (unknown counts as CI), rc 3 when the bridge did
+# not answer (MR_CI_REASON then holds why, with the fix).
+# [CySec] CWE-636 Not Failing Securely: only the bridge's confirmed no-ci lifts the "merges itself" rule.
+mr_bridge_project_ci() {
+    local proj="${1:-}" repo="${2:-}" ref="${3:-}" args text rc
+    MR_CI_VERDICT=unknown; MR_CI_REASON=""
+    command -v coordination_read >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" 2>/dev/null
+    proj="$(printf '%s' "$proj" | sed 's/%2[Ff]/\//g')"
+    args="$(jq -cn --arg p "$proj" --arg r "$repo" --arg ref "$ref" \
+        '{ref:$ref} + (if $p == "" then {} else {project:$p} end) + (if $r == "" then {} else {repository:$r} end)')"
+    text="$(coordination_read project_ci "$args" 2>/dev/null)"; rc=$?
+    if [ "$rc" != 0 ]; then
+        MR_CI_REASON="$(mr_project_ci_refusal "$(coordination_read_reason 2>/dev/null)")"
+        return 3
+    fi
+    MR_CI_VERDICT="$(printf '%s' "$text" | jq -r '.verdict // "unknown"' 2>/dev/null)"
+    MR_CI_REASON="$(printf '%s' "$text" | jq -r '.reason // ""' 2>/dev/null)"
+    case "$MR_CI_VERDICT" in
+        no-ci) return 0 ;;
+        ci) return 1 ;;
+        *) MR_CI_VERDICT=unknown; MR_CI_REASON="$(mr_project_ci_refusal "$MR_CI_REASON")"; return 1 ;;
+    esac
+}
+
+# mr_project_ci_refusal <reason> -> the bridge's reason with its fix: what access to grant or which route to take, so an
+# unknown CI state is never a dead end.
+mr_project_ci_refusal() {
+    local why="${1:-the bridge did not answer}"
+    case "$why" in
+        *PROJECT-NOT-SERVED*|*PROJECT-NOT-JUDGEABLE*|*"not on"*|*"not served"*)
+            printf '%s' "the bridge could not judge this repository's CI ($why): this guard judges CI only for projects the bridge serves on the configured GitLab; merge through that project's own process, or create the merge request armed." ;;
+        *401*|*403*|*404*|*Forbidden*|*Unauthorized*|*"Not Found"*|*"does not exist"*)
+            printf '%s' "the CI state could not be read ($why): the bridge's token needs read access to the project (and the ref must exist on GitLab), or merge through the merge request as usual, armed." ;;
+        *) printf '%s' "the CI state could not be read ($why); it counts as CI. Check the bridge (kyklos:health) and retry, or create the merge request armed." ;;
+    esac
+}
+
+# mr_bridge_ref_for <repo-dir> <ref> -> sets MR_BRIDGE_REF to the ref the bridge can judge: <ref> when the origin holds
+# that branch, else the origin's default branch (a branch not pushed yet does not exist on GitLab), and MR_REF_LOCAL_CHECK=1
+# when the default branch stands in, so the caller also requires the local tree at <ref> to hold no pipeline file. Called
+# directly, never in a command substitution (its variables would be lost there).
+mr_bridge_ref_for() {
+    local r="$1" ref="$2" def
+    MR_REF_LOCAL_CHECK=0
+    case "$ref" in HEAD|'') ref="$(git -C "$r" rev-parse --abbrev-ref HEAD 2>/dev/null)" ;; esac
+    if [ -n "$ref" ] && git -C "$r" rev-parse -q --verify "refs/remotes/origin/$ref" >/dev/null 2>&1; then
+        MR_BRIDGE_REF="$ref"; return 0
+    fi
+    MR_REF_LOCAL_CHECK=1
+    def="$(git -C "$r" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"; def="${def#origin/}"
+    MR_BRIDGE_REF="${def:-${ref}}"
+}
+
+# _mr_repo_bridge_no_ci <repo-dir> <ref> -> the bridge's verdict for the repository at <repo-dir>: rc 0 no-ci, rc 1 ci or
+# unknown, rc 2 the bridge could not be asked about it (no origin, or no answer; MR_NO_CI_WHY says why and how to fix).
+_mr_repo_bridge_no_ci() {
+    local r="$1" ref="$2" addr rc
+    addr="$(ci_access_repository_address "$r" 2>/dev/null)" \
+        || { MR_NO_CI_WHY="the repository has no origin, so the bridge cannot tell which project's CI to judge: add the origin (git -C '$r' remote add origin <address>)"; return 2; }
+    mr_bridge_ref_for "$r" "$ref"
+    mr_bridge_project_ci "" "$addr" "$MR_BRIDGE_REF"; rc=$?
+    MR_NO_CI_WHY="$MR_CI_REASON"
+    case "$rc" in
+        0) if [ "$MR_REF_LOCAL_CHECK" = 1 ] && git -C "$r" cat-file -e "$ref:.gitlab-ci.yml" 2>/dev/null; then
+               MR_NO_CI_WHY="the branch adds a pipeline file that GitLab has not seen yet"; return 1
+           fi
+           return 0 ;;
+        3) return 2 ;;
+        *) return 1 ;;
+    esac
 }
 
 # mr_origin_project_path <repo-dir> [api-base] -> the URL-encoded "group/sub/project" path of the repository's origin
@@ -439,6 +526,8 @@ mr_repo_has_no_ci() {
     [ -n "$r" ] || return 1
     git -C "$r" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || ref=HEAD
     git -C "$r" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || return 1
+    # A session with a bridge has no local fallback: only the bridge's confirmed no-ci counts.
+    if mr_bridge_session; then _mr_repo_bridge_no_ci "$r" "${2:-HEAD}"; [ $? = 0 ]; return $?; fi
     if command -v gitlab_curl >/dev/null 2>&1 && mr_gitlab_access && proj="$(mr_origin_project_path "$r" "$MR_GITLAB_API")"; then
         path="$(mr_project_pipeline_file "$MR_GITLAB_API" "$MR_GITLAB_TOKEN_NAME" "$proj")"; rc=$?
         case "$rc" in 0) ;; 3) return 0 ;; *) return 1 ;; esac
@@ -458,6 +547,7 @@ mr_repo_no_ci_verified() {
     [ -n "$r" ] || { MR_NO_CI_WHY="no repository"; return 2; }
     git -C "$r" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || ref=HEAD
     git -C "$r" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 || return 1
+    if mr_bridge_session; then _mr_repo_bridge_no_ci "$r" "${2:-HEAD}"; return $?; fi
     if ! command -v gitlab_curl >/dev/null 2>&1 || ! mr_gitlab_access; then
         MR_NO_CI_WHY="$(gitlab_access_missing_reason 2>/dev/null || printf 'no GitLab token setting')"; return 2
     fi
@@ -493,6 +583,10 @@ mr_project_pipeline_file() {
 # .gitlab-ci.yml) absent on <ref>. A configuration held elsewhere (file@group/project, a URL) counts as CI.
 mr_project_has_no_ci() {
     local api="$1" tok="$2" proj="$3" ref="$4" path code rc
+    if mr_bridge_session; then
+        [ -n "$proj" ] && [ -n "$ref" ] || return 1
+        mr_bridge_project_ci "$proj" "" "$ref"; return $?
+    fi
     path="$(mr_project_pipeline_file "$api" "$tok" "$proj")"; rc=$?
     case "$rc" in 0) ;; 3) return 0 ;; *) return 1 ;; esac
     [ -n "$ref" ] || return 1

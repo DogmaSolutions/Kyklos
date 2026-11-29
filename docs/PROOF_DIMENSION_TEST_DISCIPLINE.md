@@ -77,7 +77,12 @@ the tests that cover the gap lines, never the whole suite again. The Bridge's GU
 Lines the coverage tool leaves out on purpose (code marked with an exclusion attribute, generated files, migrations,
 files the repository excludes by pattern) are listed with their reason, never silently counted as covered. A C# file that
 holds no executable code at all (only interfaces, enums, constants and the like) is decided by a syntax walk of its
-content: its lines are not executable, not gaps. A file whose current version no run has loaded yet (no fact for its
+content: its lines are not executable, not gaps. The same holds for a file whose types consist only of members the compiler
+generates, such as a positional record (`public sealed record Point(int X, int Y);`), a record struct or a record with an
+empty body: the coverage report of the Bridge's runs leaves such a file out, and no test can make its generated members
+count, so its lines are not executable even when the build's debug symbols or a CI report name a line of it. A real line of
+code beside such a type (a method of another type in the same file) still counts, and a file left out of the report for any
+other reason (for example a project no test loads) still has every changed line counted as a gap. A file whose current version no run has loaded yet (no fact for its
 content) has every changed line counted as a gap; the *Coverage facts* page says "no run has loaded this version of the
 file" on its lines, and marks its loading line busy while it reads.
 
@@ -296,7 +301,7 @@ Tests that are not marked `Explicit` count exactly as before: their name or tags
 
 | Metric | Rule |
 |--------|------|
-| `Story lines (ledger)` or `Story lines (receipt)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires every changed line (100 %) unless the owner lowered the story's `Min Coverage` in its [Proof Discipline](PROOF.md#the-owners-proof-discipline); the row's own figure must reach that floor too. |
+| `Story lines (ledger)` or `Story lines (receipt)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; the row's own figure must reach `Min Coverage`. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner lowered its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
 | `CRAP (max)` | required when the change touches C#; the highest [CRAP score](WORKFLOW.md#glossary) of the changed methods, at or under the project's `CRAP_THRESHOLD` (set in [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) or the [Launcher](COMPONENTS.md#kyklos-launcher) configuration) and under the story's `Max CRAP Score` when the owner set one. A method the project accepted in its `crap-triage.txt` ledger, with a reason, does not fail the run's gate. |
 | `Receipt` | for shell scripts (and for C# under the token opt-out): a link to the attached `coverage-receipt-*` archive, exactly the one the token records. |
 | `Mutation` | the mutation statement: the score and level of the run when one was required, or `Mutation: not required (no security-sensitive code changed)`. A run is required only when a line the branch changed in production code lies within ten lines of a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) security annotation; `mutation-due.sh check` answers which case applies. A project that suspends mutation testing says so instead. |
@@ -349,6 +354,19 @@ on each computer: [Working as a team](TEAMS.md).
 
 ## Practical examples
 
+**The two coverage lines of the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline)**, as a new story is written:
+
+```markdown
+* [x] **Test Discipline**
+  * Max CRAP Score: 35
+  * Min Coverage: 95%
+  * Min Changed-Line Coverage: 100%
+```
+
+`Min Changed-Line Coverage` judges the changed executable lines (the content ledger's verdict, which names it:
+`floor 100 % (the story's Min Changed-Line Coverage line)`); `Min Coverage` judges the row's own figure. Only the owner's
+edit changes either line.
+
 **PROVEN (C#, [content ledger](#the-content-ledger-what-the-bridge-records-after-every-passing-run)).**
 
 | Quality Dimension | Verdict | Evidence | Metrics |
@@ -388,7 +406,7 @@ close (`tool-not-pertinent`), except on an ops story. Documentation and analysis
 Only people can relax this row, and every relaxation is shown in the row with who decided it and when (see
 [Overrides](WORKFLOW.md#overrides) for the full list):
 
-- **The owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline)** for this one story: lower `Min Coverage`, set a `Max CRAP Score`, or untick Test
+- **The owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline)** for this one story: lower `Min Changed-Line Coverage` (the changed lines) or `Min Coverage` (the row's own figure), set a `Max CRAP Score`, or untick Test
   Discipline. A floor lowered below the last measured figure satisfies the row at once, as long as the code is still the
   code that was measured. See [The Proof Table](PROOF.md#the-owners-proof-discipline).
 - **The owner's [`proof-override`](WORKFLOW.md#the-owners-proof-override-label) label** on the story waives the proof gates of the close; it must name the open item that

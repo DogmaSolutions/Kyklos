@@ -11,7 +11,7 @@ Two rules apply everywhere:
 
 **First step for any problem: run the doctor.** The doctor checks the configuration actively (it reaches the addresses, tries the tokens, resolves the project numbers) and says what will and will not work. The agent runs it with the `health` skill (`/kyklos:health`), a person with the **Check** button of the Launcher or the **Health** tab of the Bridge. Many of the symptoms below are listed in its report with the same fix. Every finding that needs you says, in plain words, what is wrong and why it matters, then lists numbered steps to fix it, each one action that names where to do it (the configuration, the tab, the field and the button of the Launcher), ending with pressing **Check** again.
 
-Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Commit blocked](#commit-blocked) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
+Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Commit blocked](#commit-blocked) · [Blocked: the rules have not been re-read](#blocked-the-rules-have-not-been-re-read) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
 
 ## Push refused
 
@@ -106,6 +106,28 @@ Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full
 
 Other close refusals name their own cause: a commit citing the story that is not yet on the trunk (merge it first), a deliverable not on the remote (push it), or `cannot verify the close` (the Bridge or tracker did not answer: retry; `BLOCKED (story-close-guard): ... JSON reader ... did not load` is a [broken install](#broken-install)). A gap in a measured row (coverage below the floor) is settled by tests; an override is the owner's decision.
 
+## Story close blocked: signed spec items no longer declared
+
+**You see:** a close or `proof_validate` finding under `proof-discipline` that reads `the signed spec items R2 are gone from the whole description and it was edited since the signed copy only by agent, none of them an owner account (Agile:Acceptance:OwnerAccounts, ...). Fix in one step: ...`
+
+**Cause:** when a story enters Implementation, the [Bridge](COMPONENTS.md#kyklos-bridge) signs the set of spec item ids its description declares then (requirements, use cases, failure modes, acceptance criteria, risk items, fail-open choices), next to [the signed copy of its Proof Discipline section](PROOF.md#the-bridges-signed-copy-of-the-section). Ids added later are never signed, so they can always be removed again. A signed id leaves the set only through an edit by an owner account (the Bridge setting `Agile:Acceptance:OwnerAccounts`; names match in any letter case). Here a signed id is gone from the whole description and every description edit since the copy was made by another account, so the proof still owes it. Only the id itself counts: rewording, reordering, ticking items or reshaping a heading changes nothing while the id is still written somewhere in the description.
+
+**Fix (agent):** declare the item again in its section, then prove it as usual.
+
+**Fix (owner):** if the item should go, untick its box in the tracker (the item stays in the spec, shown as ignored by the owner), or remove it from the description yourself; either edit is the one that counts, and neither needs a new review, test run or token.
+
+**An unticked item still required:** `proof_discipline_get` shows `Unticked, still required: R7 ...` with the reason (unticked by an account that is not an owner, no tracker note of the untick, or the owner accounts not configured). Tick it again, or ask the owner to untick it in the tracker.
+
+**When the Bridge cannot tell** whether or by whom an id was removed (no owner account configured, the description history unreadable, no edit after the copy, a blank description read, or an id the readers no longer see as declared but still written in the description), or the copy was signed by another version of the Bridge's item reader, the close is not refused: `proof_discipline_get` shows the line under `Spec items not checked`. A story moved back to Design or earlier is not judged at all.
+
+**Switch the refusal off at once, without a release** (for example if it ever blocks a story wrongly): in the project's Bridge settings file `projects/<project name>/appsettings.Production.json` in the Launcher's settings folder, set
+
+```json
+{ "Agile": { "Proof": { "RefuseUnownedItemRemoval": false } } }
+```
+
+and launch the project again. The removal is then only reported, never refused. Remove the line to turn the refusal back on.
+
 ## Proof draft refused
 
 **You see:** `proof_draft refused: this bridge has no evidence reader, so no row can be drafted. Nothing was changed.`, or `proof_draft refused: the evidence of story N could not be read: ... Run proof_draft on a bridge that serves project P as its own project, keeps its tokens and can read its tracker. Nothing was changed.`
@@ -125,7 +147,7 @@ Other close refusals name their own cause: a commit citing the story that is not
 | The answer says | What it means | Fix |
 |---|---|---|
 | `unauthentic: the token is not shaped like a review token` | the cited value is not 64 lowercase hexadecimal characters | cite the `Token=` value the review printed |
-| `unauthentic: the token is not the newest review token ...` | a newer review replaced it, or it was minted elsewhere | cite the newest review's token |
+| `unauthentic: the token matches none of the review rounds this bridge keeps ...` | it was minted elsewhere, or its round was replaced before the Bridge kept every round | cite the token of a round the Bridge keeps (the answer names the newest), or run the review again |
 | `unauthentic: ... no longer verifies under the signing key in use or the previous key` | the signing key was changed more than once since, or replaced without keeping the old key as the previous key | run the review again; next time keep the old key as the previous key (the Launcher's key actions do) |
 | `no-token: this bridge holds no review of ...` | the review was minted by another Bridge (another workstation, another token folder), or its entry was removed | run the review again on this Bridge, or share one key between workstations (see [Secrets](SECRETS.md#the-proof-signing-key-where-it-comes-from)) |
 | `no-token: ... minted in the token store used before the products were renamed` | an old review that was not carried to the current store | restart the Bridge (it carries those tokens once at its start), as the answer says |
@@ -151,6 +173,18 @@ Other close refusals name their own cause: a commit citing the story that is not
 | `no AI attribution` | the message or author names an AI | remove the line; the author stays the configured git identity (no override exists) |
 | `the story this work's branch names is NOT a ready story` | work started before the story was adopted and written | adopt and author it first (`story adopt <id> ...`) |
 | `BLOCKED (story-before-coding): a KyklosBridge build/run_tests without a ready in-progress story` | a build or test run through the Bridge before any story is adopted and in progress | adopt and author the story first; for a deliberate build that belongs to no story, the message prints the one-shot override (the person decides) |
+
+## Blocked: the rules have not been re-read
+
+**You see:** `BLOCKED (session-continuation guard): the rules have not been read in full recently (...). Read in full, with no offset or limit that leaves part of the file out: ...`, or a block that asks to restore the task context or to read `AI_TOOLS.md`.
+
+**Cause:** Claude Code loads the rules into the context when a session starts, but in a long session the agent pays less attention to text it read long ago. So the session-continuation guard asks for the rules to be read again in a fresh container and then every 45 minutes (`KYKLOS_CLAUDEMD_STALE_MINUTES`). The block names each file that is due, by its full path:
+- the **project's own `CLAUDE.md`**, at the project root;
+- the **managed policy**, Claude Code's organisation-wide `CLAUDE.md` at its standard path (`/etc/claude-code/CLAUDE.md` on Linux and WSL, `/Library/Application Support/ClaudeCode/CLAUDE.md` on macOS, `C:\Program Files\ClaudeCode\CLAUDE.md` on Windows). It is due only where the machine has one.
+
+A read counts only when it covers the **whole file** of **exactly that path**. A read with an `offset` past the first line, or a `limit` short of the last line, does not count. Neither does a read of another file named `CLAUDE.md` (a sub-folder's, a copy elsewhere). The Read tool shows 2000 lines when no limit is given, so a longer file needs a `limit` of at least its line count; the block says so, with the number. A whole read of the managed policy is approved by the plugin itself, so it never asks the person for permission. That approval covers only a whole read of that one path.
+
+**Fix (agent):** read each file named in the block with the Read tool, without `offset` or `limit` (or with a `limit` that reaches the last line), then retry. The block also lists the `docs/` files the project's `CLAUDE.md` links to: re-reading the one that covers the current step is advised, never required. For the task-context block, follow its text (under the GitLab story backend, `story refresh` satisfies it).
 
 ## Bridge unreachable
 

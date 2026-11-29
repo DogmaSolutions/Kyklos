@@ -143,7 +143,10 @@ single owner means one canonical rule, one escape path, and one state directory 
 
 - **Session continuation — canonical file set.** `kyklos-session-continuation-guard.sh` is the ONE gate that
   requires start-of-session context. It clears when the agent has read, this session:
-  1. **`CLAUDE.md`** (always), and
+  1. **the rules, each read in full** (always): the project's own `CLAUDE.md` at the project root and, where the
+     machine has one, the managed policy (Claude Code's organisation-wide `CLAUDE.md` at its standard path). A read
+     with an `offset` or `limit` that leaves part of the file out, or of another file named `CLAUDE.md`, does not
+     count; the block lists the `docs/` files the project's `CLAUDE.md` links to, as advice only, and
   2. **task context** — under the GitLab story backend this is satisfied by interrogating the source of truth
      directly (`story list|show|refresh|check`, or a direct issues-API read); the local `Stories/BACKLOG.md`
      mirror is only a projection and reading it is the fallback, and

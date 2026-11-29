@@ -19,13 +19,18 @@ fi
 . "$(dirname "${BASH_SOURCE[0]}")/api-scope.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/gitlab-api-base.sh"
 state="$(api_scope_state)" || exit 2
-api="$(gitlab_api_base 2>/dev/null)" || { echo "verdict: cannot check (no GitLab API base is configured)"; exit 3; }
+# A session with a bridge reads no token, so it needs no API base: the names are judged, the bridge doctor holds the scopes.
+api="$(gitlab_api_base 2>/dev/null)" || kyklos_bridge_session || { echo "verdict: cannot check (no GitLab API base is configured)"; exit 3; }
 report="$(api_scope_report "$api")"
 [ -n "$report" ] && printf '%s\n' "$report"
 api_scope_verdict "$state" "$report"; rc=$?
 case "$rc" in
     0) echo "verdict: fine ($state)" ;;
-    1) echo "verdict: warning ($state): the agent can read a token that can call the GitLab API" ;;
+    1) if printf '%s\n' "$report" | grep -c ' api-capable ' >/dev/null; then
+           echo "verdict: warning ($state): the agent can read a token that can call the GitLab API"
+       else
+           echo "verdict: warning ($state): a GitLab token is held in the container where the bridge cannot check it, or a switch is set that has no effect in a bridge session"
+       fi ;;
     2) echo "verdict: error ($state): the project is host-only, yet the agent can read a token that can call the GitLab API" ;;
 esac
 exit "$rc"

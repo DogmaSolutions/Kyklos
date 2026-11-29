@@ -29,9 +29,24 @@
 # stop_hook_active: that flag is set whenever ANY Stop hook continued the agent (the continue-guard does so on every
 # stop with open work), so honouring it would skip this check on most autonomous turns.
 #
+# A BLOCK ON THE OWNER IS REAL BEFORE THE AGENT SAYS SO: when every asked item has its note, each STORY the closing
+# message asks the owner about, or names in the owner-blocker form, must also be blocked on the user (the
+# status::blocked-on-user label with a note on that story as its recorded blocker, the record `story block <id> --kind
+# user --on <note link>` writes). A story that is not is refused, named with that exact command. The judgement is the
+# one shared check lib/owner-block-check.sh, which the continue guard also asks before it accepts an owner-blocker stop;
+# it reads the status through the bridge. Never a wedge: a status that cannot be read, or a story that still has an
+# open task that can be worked, lets the stop through with a note on stderr, and the repeat limit below applies.
+#
 # Off-switch (greppable): KYKLOS_STORY_ASK_CHECK=off (environment or .claude/standards.env). Wired in hooks.json
 # under "Stop".
+# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
+# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
+if ! command -v json_test >/dev/null 2>&1; then
+    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+    exit 0
+fi
 set +e -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -198,22 +213,46 @@ while IFS=$'\t' read -r iid qp; do
     [ "$found" -eq 1 ] && continue
     UNPOSTED="${UNPOSTED:+$UNPOSTED, }$iid"
 done <<<"$ASKED"
-[ -n "$UNPOSTED" ] || clean_stop
-
-# Repeat limit: the same refusal is given at most STORY_ASK_GUARD_REPEAT_LIMIT times in a row in this session.
-mkdir -p "$STATE_DIR" 2>/dev/null || true
-last_sig=""; count=0
-[ -r "$COUNT_FILE" ] && read -r last_sig count < "$COUNT_FILE" 2>/dev/null
-SIG="$(printf '%s' "$UNPOSTED" | tr -d ' ')"
-if [ "$SIG" = "$last_sig" ]; then count=$((count + 1)); else count=1; fi
-if [ "$count" -gt "$STORY_ASK_GUARD_REPEAT_LIMIT" ]; then
-    rm -f -- "$COUNT_FILE" 2>/dev/null
-    printf '[kyklos] story-ask guard: LET THROUGH after %s identical refusals: the closing message still asks the owner about %s with no note posted on it this session. The question is NOT on the story; post it there (story ask <id> --file <file>) as soon as you can.\n' "$STORY_ASK_GUARD_REPEAT_LIMIT" "$UNPOSTED" >&2
+# refuse_or_let_through <signature> <let-through note> <reason>: the repeat limit. The same refusal (the same signature)
+# is given at most STORY_ASK_GUARD_REPEAT_LIMIT times in a row in this session; the next identical stop is let through
+# with the note on stderr.
+refuse_or_let_through() {
+    local sig="$1" note="$2" reason="$3" last_sig="" count=0
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    [ -r "$COUNT_FILE" ] && read -r last_sig count < "$COUNT_FILE" 2>/dev/null
+    if [ "$sig" = "$last_sig" ]; then count=$((count + 1)); else count=1; fi
+    if [ "$count" -gt "$STORY_ASK_GUARD_REPEAT_LIMIT" ]; then
+        rm -f -- "$COUNT_FILE" 2>/dev/null
+        printf '[kyklos] story-ask guard: LET THROUGH after %s identical refusals: %s\n' "$STORY_ASK_GUARD_REPEAT_LIMIT" "$note" >&2
+        exit 0
+    fi
+    printf '%s %s\n' "$sig" "$count" > "$COUNT_FILE" 2>/dev/null
+    reason="$(kyklos_json_escape "$reason")"
+    printf '{"decision":"block","reason":"%s"}' "$reason"
     exit 0
-fi
-printf '%s %s\n' "$SIG" "$count" > "$COUNT_FILE" 2>/dev/null
+}
 
-reason="BLOCKED (story-ask guard): your closing message asks the owner about story or issue ${UNPOSTED}, but no note asking it was posted on that item in this session. A question for the owner about a story is asked ON the story, so it is recorded next to the work and the owner is notified. Write the question (context, references, why it is theirs, each option with its effect, one tickable box per option) into a file with your editor tool, run: story ask <id> --file <that file>, and in the closing message point to the note link it prints (for a coordination issue: agent-msg reply <iid> \"<body>\"). Then block the story on the answer: story block <id> --kind user --on <the link> --reason $'<what blocks it>\nsearched: <what you looked at>'. If the closing message only reports and asks nothing, rephrase it without the question. Off-switch: KYKLOS_STORY_ASK_CHECK=off."
-reason="$(kyklos_json_escape "$reason")"
-printf '{"decision":"block","reason":"%s"}' "$reason"
-exit 0
+if [ -n "$UNPOSTED" ]; then
+    refuse_or_let_through "$(printf '%s' "$UNPOSTED" | tr -d ' ')" \
+        "the closing message still asks the owner about $UNPOSTED with no note posted on it this session. The question is NOT on the story; post it there (story ask <id> --file <file>) as soon as you can." \
+        "BLOCKED (story-ask guard): your closing message asks the owner about story or issue ${UNPOSTED}, but no note asking it was posted on that item in this session. A question for the owner about a story is asked ON the story, so it is recorded next to the work and the owner is notified. Write the question (context, references, why it is theirs, each option with its effect, one tickable box per option) into a file with your editor tool, run: story ask <id> --file <that file>, and in the closing message point to the note link it prints (for a coordination issue: agent-msg reply <iid> \"<body>\"). Then block the story on the answer: story block <id> --kind user --on <the link> --reason $'<what blocks it>\nsearched: <what you looked at>'. If the closing message only reports and asks nothing, rephrase it without the question. Off-switch: KYKLOS_STORY_ASK_CHECK=off."
+fi
+
+# Every asked item has its note: each asked STORY must also be blocked on the user. The one shared check
+# (lib/owner-block-check.sh, read through the bridge) judges it; the note links of this session's posts help it name the
+# exact command.
+# shellcheck source=lib/owner-block-check.sh
+. "$HERE/lib/require-lib.sh" 2>/dev/null || cannot_tell "the library loader lib/require-lib.sh did not load"
+require_lib "$HERE/lib/owner-block-check.sh" owner_block_pending owner_block_command 2>/dev/null \
+    || cannot_tell "the shared owner-block check did not load: ${REQUIRE_LIB_PROBLEM:-unknown reason}"
+PENDING="$(owner_block_pending "$CLOSING" "${ANSWERS:-}")"
+[ -n "$PENDING" ] || clean_stop
+ITEMS=""; COMMANDS=""
+while IFS=$'\t' read -r piid _pproj plink; do
+    [ -n "$piid" ] || continue
+    ITEMS="${ITEMS:+$ITEMS, }$piid"
+    COMMANDS="${COMMANDS:+$COMMANDS ; }$(owner_block_command "$piid" "$plink")"
+done <<<"$PENDING"
+refuse_or_let_through "blocked-on-user:$(printf '%s' "$ITEMS" | tr -d ' ')" \
+    "the closing message says story $ITEMS waits on the owner, but it is not blocked on the user. Block it (story block <id> --kind user --on <note link>) as soon as you can." \
+    "BLOCKED (story-ask guard): your closing message says the owner must act on story ${ITEMS}, but that story is not blocked on the user (the label ${OWNER_BLOCK_STATUS_LABEL} with the asking note as its recorded blocker), so the tracker shows it as work in progress and nobody sees that it waits on the owner. Block each one on its asking note now: ${COMMANDS}. Then end the turn again. If the story still has work you can do, do that instead of saying it is blocked on the owner. Off-switch: KYKLOS_STORY_ASK_CHECK=off."

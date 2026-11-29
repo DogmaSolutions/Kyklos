@@ -46,7 +46,7 @@ label_events() {   # $1=project_id $2=iid
     [ "$rc" = 4 ] || { printf ''; return 0; }
     local api="${KYKLOS_ISSUES_API:-}" tenv="${KYKLOS_ISSUES_TOKEN_ENV:-}"
     { [ -n "$api" ] && [ -n "$tenv" ] && command -v curl >/dev/null 2>&1; } || { printf ''; return 0; }
-    coordination_read_fallback label-events "the bridge has no coordination_label_events verb"
+    coordination_read_fallback label-events "no bridge is configured for this session"
     gitlab_token_present "$tenv" || { printf ''; return 0; }
     # Every page (the shared reader): the label's latest event may sit after the first 100. Any page that cannot be
     # read, or a history past the page cap, is "unknown" (empty), so the authorship check fails closed.

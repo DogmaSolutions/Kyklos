@@ -67,7 +67,12 @@ _ci_access_tokenv()  { printf '%s' "${KYKLOS_CI_TOKEN_ENV:-}"; }
 # back to a direct token ONLY when it explicitly opts IN. The resting state is bridge-only, so a project container
 # that loses its token (once project containers no longer hold a token) keeps working through the bridge and can NEVER silently revert
 # to a token it should no longer hold.
-ci_access_direct_declared() { [ "${KYKLOS_CI_DIRECT_TOKEN:-0}" = "1" ]; }
+# In a bridge session the switch has no effect: the session reads GitLab only through the bridge verbs, and the
+# session-start report warns that the switch is set and does nothing there.
+ci_access_direct_declared() {
+    [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ] && return 1
+    [ "${KYKLOS_CI_DIRECT_TOKEN:-0}" = "1" ]
+}
 
 # ci_access_bridge_declared — a bridge endpoint is CONFIGURED for this container (regardless of whether the server
 # is answering right now). This is how we tell "this container verifies through the bridge, which is momentarily

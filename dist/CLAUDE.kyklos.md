@@ -194,8 +194,10 @@ sanitised their content is.
 <!-- kyklos:rule topologies.pricomprisou -->
 - **Private companion, private source — `PriComPriSou`**: the same companion layout, but the nested source (one or
   more repositories) is **private**; the companion still holds all the AI/agent tooling.
-  In both companion topologies a story lives in the companion while its deliverables live in the source project, so
-  they are cited with the source project's path (`group/project!<n>`, `group/project@<branch>`), never as a bare `!<n>`.
+  In both companion topologies a story lives in the companion, and its deliverables live in the project that holds the
+  changed files: a source change is cited with the source project's path (`group/project!<n>`, `group/project@<branch>`),
+  never as a bare `!<n>`; a change made in the companion itself (a script, a test) is cited as the companion's own commit
+  (`<commit>`), its trunk commits dated by the push that brought them there.
 <!-- kyklos:rule topologies.prisoupubart -->
 - **Private-source, public-artifact — `PriSouPubArt`**: the source stays **private** (there is NO nested public
   source clone to keep AI-artifact-free); instead the pipeline **publishes a public artifact** (e.g. a package) as
@@ -385,7 +387,9 @@ project; it never repeats these steps.
 4. **Author the spec.** Write in the story's description the requirements, the use cases to test, the failure modes,
    the acceptance criteria, the risk assessment (skill `ssdlc-risk-assessment`) and the target environment, where the
    change must be proven (`story requirements`, then `story structure` to check it). A bulk or irreversible change is
-   listed in the spec and approved there. A change of plan is written into the description, not only into a note.
+   listed in the spec and approved there. A change of plan is written into the description, not only into a note. Once
+   the story is past Design, never delete an item (R, AC, UC, FM, FAIL-*, RA) from the description: to drop one, leave its
+   line in place and post a tickable owner ask (`story ask`) proposing that the owner untick it.
 5. **Move the phases and keep the story true.** `story phase <id> <Phase>` (`story_phase`) in order: Requirements,
    Design, Implementation, Testing, Deployment, Review. Keep a `## Tasks` checklist in the description (`[x]` done,
    with the commit or run; `[!]` blocked, with the reason; `[ ]` to do) and update it at every step. Block a story only
@@ -402,7 +406,11 @@ project; it never repeats these steps.
    test where the bridge is the declared build channel (`BUILD_EXECUTION=bridge`); if the bridge is unreachable, stop
    and tell the owner. Paths you give the bridge are host paths. One run at a time; a long run goes to the background
    and is polled about once a minute (`get_status`, `get_job_result`). A long suite always runs as short shard runs, one
-   call per shard, and a time limit is never raised to fit a long run. A missing prerequisite (a package feed, a service) is reported, never
+   call per shard, and a time limit is never raised to fit a long run. Shard a long suite by declaring its test shards
+   (`CoverageShards` in the committed run settings), and test a change by the scoped route by default: `test_facts` names
+   the test projects that reach the changed lines, and `run_tests` or `get_coverage` with those `projects` runs only
+   them; every test launch prints a one-line shard check (in the bridge's answer, or from a hook on a raw `dotnet test`)
+   that informs and never blocks. A missing prerequisite (a package feed, a service) is reported, never
    retried in a loop. Tests use throwaway data, never production data; a user-interface change gets a browser test that
    asserts what the page shows. Commit only after a green run. Report each leftover process by name and process id
    (`list_processes`), saying whether it is alive; a process of another project is reported, not waited for, and its
@@ -453,7 +461,10 @@ project; it never repeats these steps.
     "Search before you ask" (Response style), never pasted into the conversation. When you cannot go on until the person does
     something only they can do, end your turn with the owner-blocker question: a line that starts `Blocked on you:`,
     says what only they can do and why, and ends with the question mark. The stop guard accepts that stop with open
-    work, and the question guard accepts it in `AskUserQuestion` with no override.
+    work, and the question guard accepts it in `AskUserQuestion` with no override. A story such a stop (or an ask to
+    the owner) names must first be blocked on the asking note (`story block <id> --kind user --on <note link>`): the
+    stop is refused, naming each story that is not and the command, unless its status cannot be read or it still has
+    an open task you can work.
 13. **Work with other agents.** Coordinate through the skill `ssdlc-agent-msg`; read the inbox each cycle. Forks and
     subagents follow the section "Parallel work" above, and overlapping stories merge one at a time.
 14. **When a configuration check reports a problem.** Read the finding, fix the named setting or file (never silence

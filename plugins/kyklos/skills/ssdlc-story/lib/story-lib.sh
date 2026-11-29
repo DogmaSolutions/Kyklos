@@ -763,13 +763,13 @@ $STORY_SPEC_MARKER
 As a **<FILL: role>**, I want **<FILL: capability>**, so that **<FILL: benefit>**.
 
 ## Requirements
-- **R1** — <FILL: requirement>
+- [x] **R1** — <FILL: requirement>
 
 ## Use cases to test — and how (2a)
-- **UC1** — <FILL: case> -> <FILL: how it is tested>
+- [x] **UC1** — <FILL: case> -> <FILL: how it is tested>
 
 ## Failure modes handled — and how (2b)
-- **FM1** — <FILL: failure mode> -> <FILL: how it is handled>
+- [x] **FM1** — <FILL: failure mode> -> <FILL: how it is handled>
 
 ## Fail-open vs fail-hard (2c)
 - **FAIL-HARD:** <FILL: cases that must block>
@@ -798,7 +798,7 @@ EOF
   esac
   cat <<EOF
 ## Acceptance criteria (Given / When / Then)
-- **AC1** — Given <FILL: context>, when <FILL: action>, then <FILL: observable outcome>.
+- [x] **AC1** — Given <FILL: context>, when <FILL: action>, then <FILL: observable outcome>.
 
 ## Out of scope / non-goals
 - <FILL: what this story deliberately does NOT do>
