@@ -28,6 +28,28 @@ _PTG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_PTG_LIB_DIR/git-cmd-detect.sh" 2>/dev/null || true   # story_num_from_branch: the one branch-to-story parser
 . "$_PTG_LIB_DIR/refs-footer.sh" 2>/dev/null || true       # refs_footer_*, REFS_FOOTER_AWK: the one definition of what a commit footer cites
 
+# The next-step texts of every Test Discipline refusal that sends the agent to measure coverage; a refusal names the
+# route that can clear it. proof_tool_coverage_next_step is the ledger route, for a refusal the content ledger can settle:
+# test_facts lists the test projects to measure next, get_coverage runs only those, and the loop ends when test_facts
+# shows no GAP (never a bare get_coverage, which measures every test project of a large solution to cover a few changed
+# lines). proof_tool_coverage_story_run_step is for a refusal read from a token (or a receipt, or a test tree's run):
+# only a run bound to the story makes one, so a run without a story never clears it. The guard sources this file, so one
+# copy serves the hooks; the bridge embeds the file but calls no function from it, and keeps the same wording for its own
+# refusals in CoverageNextStep (C#), which a bridge test compares with these functions byte for byte.
+# Usage: proof_tool_coverage_next_step <story> [<projects the caller already knows>]
+proof_tool_coverage_next_step() {
+    local story="$1" projects="${2:-}" which="those test projects"
+    [ -n "$projects" ] && which="${projects}"
+    printf 'Measure only what the change needs: ask test_facts for story %s, which lists the test projects to measure under \047test projects to measure next\047; then run the bridge get_coverage WITHOUT story and with projects set to %s (a filter alone still builds and starts every test project), until test_facts for story %s shows no GAP at that commit. Never run the whole solution unless test_facts leaves no project to choose.' "$story" "$which" "$story"
+}
+
+# Usage: proof_tool_coverage_story_run_step <story> [<test tree>]
+proof_tool_coverage_story_run_step() {
+    local story="$1" tree="${2:-}" at=""
+    [ -n "$tree" ] && at=" and tree=${tree}"
+    printf 'A Test Discipline token, a coverage receipt and a test tree\047s run come only from a coverage run bound to story %s, never from a run without story: run the bridge get_coverage with story=%s%s over the whole suite (projects is refused together with story, because such a run measures the whole suite).' "$story" "$story" "$at"
+}
+
 # _proof_tool_footer_own REPO -> the project path the footers of REPO's commits are judged against (refs_footer_own_project:
 # the repository's settings or its origin), nothing when unknown or when the footer library did not load.
 _proof_tool_footer_own() { command -v refs_footer_own_project >/dev/null 2>&1 && refs_footer_own_project "${1:-.}"; return 0; }
@@ -1775,9 +1797,9 @@ proof_tool_verify() {
     if _proof_tool_shared_dir >/dev/null && [ "${PROOF_TOOL_HOST_CHECK:-0}" != 1 ]; then
         # [RiskMitigation RA-01] fail closed: no marker can be made -> refuse; an earlier token -> refuse.
         local _start
-        _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state} (measure coverage again)"; return 1; }
+        _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state}. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
         if [ "$tokfile" -ot "$_start" ]; then
-            PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session (measure coverage again)"; return 1
+            PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session. $(proof_tool_coverage_story_run_step "$story")"; return 1
         fi
     fi
     stored="$(cat "$tokfile" 2>/dev/null)"
@@ -2217,7 +2239,7 @@ proof_tool_bridge_seal() {
     fi
     text="$(bridge_mcp_text "$reply" | tr -d '\r' | head -1)"
     [ "$text" = authentic ] && return 0
-    PROOF_TOOL_SEAL_REASON="the bridge's signature check answered '${text:-nothing}' for story ${story}: the token is not one the bridge minted under the host key over these files; measure coverage again with the bridge get_coverage"
+    PROOF_TOOL_SEAL_REASON="the bridge's signature check answered '${text:-nothing}' for story ${story}: the token is not one the bridge minted under the host key over these files. $(proof_tool_coverage_story_run_step "$story")"
     return 1
 }
 
@@ -2797,8 +2819,8 @@ proof_tool_story_own_files() {
     while read -r c; do
         [ -n "$c" ] || continue
         if ! git -C "$repo" merge-base --is-ancestor "$c" "$head" 2>/dev/null; then
-            printf 'story %s: the measured tree (HEAD %s) does not contain its own commit %s on %s, whose files belong to the story'"'"'s change; measure coverage on a tree that contains it (the trunk head).\n' \
-                "$key" "${head:0:8}" "${c:0:8}" "$ref" >&2
+            printf 'story %s: the measured tree (HEAD %s) does not contain its own commit %s on %s, whose files belong to the story'"'"'s change; measure coverage on a tree that contains it (the trunk head). %s\n' \
+                "$key" "${head:0:8}" "${c:0:8}" "$ref" "$(proof_tool_coverage_story_run_step "$key")" >&2
             return 1
         fi
         p="$(git -C "$repo" rev-parse --verify -q "$c^" 2>/dev/null)" || p="$(git -C "$repo" hash-object -t tree /dev/null)"
@@ -2885,8 +2907,8 @@ _proof_tool_holds_latest_place() {
     latest="$(proof_tool_story_latest_place "$1" "$2")" || return 0
     head="$(git -C "$1" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)"
     if [ -z "$head" ] || ! git -C "$1" merge-base --is-ancestor "${latest%% *}" "$head" 2>/dev/null; then
-        printf 'story %s was last merged at %s, which the measured tree (HEAD %s) does not contain; the close judges the story there, so measure coverage on a tree that contains that merge (the trunk head, or a work tree on that commit).\n' \
-            "$(_proof_tool_story_key "$2")" "$(git -C "$1" rev-parse --short "${latest%% *}" 2>/dev/null)" "${head:0:8}" >&2
+        printf 'story %s was last merged at %s, which the measured tree (HEAD %s) does not contain; the close judges the story there, so measure coverage on a tree that contains that merge (the trunk head, or a work tree on that commit). %s\n' \
+            "$(_proof_tool_story_key "$2")" "$(git -C "$1" rev-parse --short "${latest%% *}" 2>/dev/null)" "${head:0:8}" "$(proof_tool_coverage_story_run_step "$(_proof_tool_story_key "$2")")" >&2
         return 1
     fi
 }
@@ -3116,7 +3138,7 @@ proof_tool_verify_at() {
         fi
         case "$h" in
             "$_PTG_CHANGE_PREFIX"*)
-                [ "$base" != "-" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story was merged without a merge commit, so its own change to ${f} cannot be isolated; measure coverage on the merged result"; return 1; }
+                [ "$base" != "-" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story was merged without a merge commit, so its own change to ${f} cannot be isolated; measure coverage on the merged result. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
                 want="$_PTG_CHANGE_PREFIX$(_proof_tool_patch_id "$top" "$base" "$res" "$rel")"
                 [ "$want" = "$h" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story's own change to ${f} at ${res:0:8} differs from the one measured"; return 1; } ;;
             *)
@@ -3314,7 +3336,7 @@ proof_tool_close_finding() {
     # [CySec] Prevents CWE-345 and CWE-636: only the exact receipt-only shape counts as "no C# token"; any other token,
     # a hand-made or truncated one included, is judged as a C# claim and refused unless it holds.
     if [ -f "$tokfile" ] && ! _proof_tool_receipt_only "$(cat "$tokfile" 2>/dev/null)"; then ctok=1; fi
-    how="Measure coverage again on the story's own commits: before the merge, on its branch head; after the merge, on the merged result (a work tree on the merge commit or the trunk head), with the bridge get_coverage or run_tests (story=$key, tree=<that work tree>). The only other way is the owner's override."
+    how="Measure coverage again on the story's own commits: before the merge, on its branch head; after the merge, on the merged result (a work tree on the merge commit or the trunk head), passing that work tree as tree. $(proof_tool_coverage_story_run_step "$key") The only other way is the owner's override."
     if [ "$ctok" = 1 ] && [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
         printf 'Test Discipline is PROVEN with a coverage token, but %s is a shallow clone (or git cannot tell), so the places story %s landed cannot all be found. Fetch the full history (git fetch --unshallow origin) and close again.\n' "$repo" "$key"
         return 0

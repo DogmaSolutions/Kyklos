@@ -233,7 +233,9 @@ _mode_hint() { # $1=TYPE-label $2=mode $3=parent-trunk $4=var-name $5=extra(mr-a
   # seen in practice). An EXPLICIT local/push is still a deliberate contradiction and stays REJECTED.
   local _m="$2"
   if _cg_ci_driven; then
-    kyklos_rule_word_in "$KYKLOS_RULE_MR_CLOSE_MODES" "$_m" && _m="__merge_request__"
+    # Missing rulebook data (answered as "closes through the pipeline" above): say so by name, never guess a mode.
+    [ -n "${KYKLOS_RULE_MR_CLOSE_MODES:-}" ] || { printf '%s close-mode cannot be judged: the rulebook data is missing; reinstall the plugin. ' "$1"; return; }
+    kyklos_rule_word_in "${KYKLOS_RULE_MR_CLOSE_MODES:-}" "$_m" && _m="__merge_request__"
     case "$_m" in
       __merge_request__) _m="$2" ;;
       "") _m="mr-automerge"

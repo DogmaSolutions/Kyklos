@@ -970,17 +970,17 @@ for _r in "${_repos[@]}"; do
     [ "${#_prod[@]}" -gt 0 ] || [ -n "$LEDGER_ANSWERED" ] || continue
     # A token reads the checked-out files: for another head than the checkout only the ledger can settle the arm.
     if [ "$_judged" != "$_here" ]; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and the content ledger does not settle it for story ${_story} at the armed head ${_judged:0:12}. Ledger: ${LEDGER_REASON}. Measure the tests that run the changed lines with the bridge: get_coverage without story and with projects (the test projects test_facts names under 'test projects to measure next'; a filter alone still builds and starts every test project), until test_facts for story ${_story} shows no GAP at that commit, or check out the branch ${_arm_branch:-of the merge request} to use a Test Discipline token. A plain push without auto-merge is still allowed." && continue
+        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and the content ledger does not settle it for story ${_story} at the armed head ${_judged:0:12}. Ledger: ${LEDGER_REASON}. $(proof_tool_coverage_next_step "$_story") Or check out the branch ${_arm_branch:-of the merge request} to use a Test Discipline token. A plain push without auto-merge is still allowed." && continue
     fi
     # The token's entries are read under the root the token names (proof_tool_token_root, the rule the Stop gate uses):
     # its .base sidecar, else this repository. Entries are then compared with this repository's changed files, so a root
     # that is a subfolder of the repository (a solution below its top) is mapped back; a root outside it matches nothing.
     _tr="$(proof_tool_token_root "$DIM" "$_story" "$_r")"
     if proof_tool_verify "$DIM" "$_tr" "$_story" && ! proof_tool_verify_sealed "$DIM" "$_tr" "$_story" arm; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} has the right content, but ${PROOF_TOOL_SEAL_REASON}. A plain push without auto-merge is still allowed." && continue
+        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} has the right content, but ${PROOF_TOOL_SEAL_REASON} Or let the content ledger settle it: $(proof_tool_coverage_next_step "$_story") A plain push without auto-merge is still allowed." && continue
     fi
     if ! proof_tool_verify "$DIM" "$_tr" "$_story"; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and neither the content ledger nor a token settles it for story ${_story}. Ledger: ${LEDGER_REASON}. The usual way: run the bridge get_coverage WITHOUT story and with projects (the test projects test_facts for story ${_story} names under 'test projects to measure next'; a filter alone still builds and starts every test project) over the tests that run the changed lines (runs add up), until test_facts for story ${_story} shows no GAP at this commit; then arm again. The old way still works: a valid Test Discipline token from get_coverage with story=${_story} over the whole suite (missing here, or a recorded file changed since it was measured). A plain push without auto-merge is still allowed." && continue
+        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and neither the content ledger nor a token settles it for story ${_story}. Ledger: ${LEDGER_REASON}. The usual way: $(proof_tool_coverage_next_step "$_story") Runs add up; then arm again. The old way still works: a valid Test Discipline token (missing here, or a recorded file changed since it was measured). $(proof_tool_coverage_story_run_step "$_story") A plain push without auto-merge is still allowed." && continue
     fi
     # Each recorded entry, resolved under the token's root (an absolute one as it is), is compared as a path relative to
     # this repository; an entry outside it matches none of this repository's files.
@@ -996,7 +996,7 @@ for _r in "${_repos[@]}"; do
     done
     if [ "${#_missing[@]}" -gt 0 ]; then
         _ml="$(printf '%s, ' "${_missing[@]}")"; _ml="${_ml%, }"
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} does not cover these changed C# files: ${_ml}. get_coverage records a changed file with no executable code (an interface, an enum) by itself, so each file listed here has code the measured run did not cover: add or extend a test that exercises it, re-run the bridge get_coverage (story=${_story}, with tree=<this repository> when it is not the bridge's solution root), then arm auto-merge. A plain push without auto-merge is still allowed." && continue
+        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} does not cover these changed C# files: ${_ml}. get_coverage records a changed file with no executable code (an interface, an enum) by itself, so each file listed here has code the measured run did not cover: add or extend a test that exercises it. $(proof_tool_coverage_next_step "$_story") Pass tree=<this repository> when it is not the bridge's solution root, then arm auto-merge. A plain push without auto-merge is still allowed." && continue
     fi
 done
 case "${#_ref_repo[@]}" in

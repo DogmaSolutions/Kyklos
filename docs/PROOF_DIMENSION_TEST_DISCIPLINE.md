@@ -385,8 +385,12 @@ edit changes either line.
 |---|---|---|---|
 | Test Discipline | ❌ UNPROVEN | OPEN (proof_draft): the Test Discipline check does not hold (the host answered: `gaps: Parser.cs:41-44`). | – |
 
-The fix: run [`test_facts`](#the-answer-for-a-story-test_facts) to see the gap lines and the tests that cover the rest, add or run the test that reaches lines
-41 to 44 ([`run_tests`](#how-tests-run-on-the-host) with the `story`, or `get_coverage` with `projects`, the test projects `test_facts` names under "test projects to measure next", or with a filter), then draft the proof again. If those lines
+The fix: run [`test_facts`](#the-answer-for-a-story-test_facts) to see the gap lines and the tests that cover the rest, add the test that reaches lines
+41 to 44 if none does, then run [`get_coverage`](#how-tests-run-on-the-host) without a story and with `projects` set to the test projects `test_facts` names under
+"test projects to measure next" (a filter alone still builds and starts every test project). Runs add up: repeat until
+`test_facts` shows no gap at that commit, then draft the proof again. Where a refusal reads a Test Discipline token, a
+coverage receipt or a test tree's run instead of the ledger, only a run bound to the story makes one: `get_coverage` with
+the `story`, over the whole suite (`projects` is refused together with a story). If those lines
 genuinely cannot run in a test (for example code for another operating system), the owner may accept the gap; the agent
 cannot.
 

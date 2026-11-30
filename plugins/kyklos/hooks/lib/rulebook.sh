@@ -10,7 +10,11 @@
 #   kyklos_topology_row <topology>  -> "<shape> <workflow> <source-folder|->" on stdout; rc 1 for an unknown topology
 # Missing data fails closed: a hook that sources this file without the generated file stops with a message naming it.
 
+# Pure helper, defined before the data check so a caller that survives a missing rulebook never meets an undefined function.
+kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+
 _kyklos_rulebook_data="$(dirname "${BASH_SOURCE[0]}")/rulebook.generated.sh"
+# [RiskMitigation RA-01] a missing rulebook stops the caller by name; a guard never goes inert on missing data.
 if [ -r "$_kyklos_rulebook_data" ]; then
     # shellcheck source=/dev/null
     . "$_kyklos_rulebook_data"
@@ -19,7 +23,6 @@ else
     return 2 2>/dev/null || exit 2
 fi
 
-kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
 kyklos_push_possible() {
     local name

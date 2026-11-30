@@ -343,6 +343,16 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/kyklos-ask-first-guard.sh\" post"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Monitor|Agent|Task|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/kyklos-wake-sources.sh\" register",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
@@ -461,6 +471,11 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/kyklos-operating-mode-surface.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/kyklos-wake-sources.sh\" prompt",
             "timeout": 15
           }
         ]

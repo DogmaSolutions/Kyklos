@@ -33,8 +33,20 @@
 #   * default ("finish what you STARTED")  -  OPT-IN via CONTINUE_GUARD_DIRECTIVE=off: block only if an in-progress
 #                              story you started (story + status::doing) is open. Narrow; a marker file overrides back to directive.
 #
-# LIVE-WORKER HOLD: while a background command or background agent is live, status::doing items are owned by it and
-# the agent is blocked only once per NEW actionable item (see the hold section below).
+# LIVE-WORKER HOLD: while a background command or background agent is live AND a guaranteed wake (a bounded Monitor) is
+# live, status::doing items are owned by it and the agent is blocked only once per NEW actionable item (see the hold
+# section below); with no bounded Monitor the hold never lets a stop through.
+#
+# QUIET WAIT: a stop with open work passes (one short line) while a GUARANTEED wake the agent started (a Monitor whose
+# timeout is at most WAKE_CAP_MINUTES) is VERIFIABLY alive now; a background command or a helper agent alone never lets
+# a stop through (neither is bound to wake the agent by a deadline). The PostToolUse hook kyklos-wake-sources.sh records each source (a background command, a Monitor, a background
+# helper agent) from the harness payload; lib/wake-sources.sh judges it at every stop. Fail-safes, all default-on with
+# no switch but CONTINUE_GUARD=off: F1 liveness is checked, never trusted (process alive with the same start time, a
+# Monitor before its timeout, an agent's output changed within WAKE_AGENT_WINDOW_MINUTES); F2 ceilings (end plus
+# WAKE_END_MARGIN_SECONDS, WAKE_CAP_MINUTES since start or progress); F3 a source that ended without notifying the agent
+# is named once (here, or at the next prompt); F4 a free-stop budget (CONTINUE_GUARD_FREE_STOPS, CONTINUE_GUARD_FREE_MINUTES)
+# ends in one "re-verify your waits" block; F5 any doubt about the registry blocks as before. A block whose open set and
+# wake state are unchanged since the last block is the short form.
 #
 # STUCK-BREAKER (mandatory safety, so the guard can never WEDGE the agent): if the open in-scope story SET is
 # unchanged across K consecutive blocked stops (CONTINUE_GUARD_STUCK_TURNS, default 3), RELEASE the stop and
@@ -74,9 +86,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/session-health.sh"   # kyklos_doctor_record_path: this session's red doctor record (the doctor hook writes it)
 . "$HERE/lib/coordination-read.sh"   # coordination_read: the bridge reads the issue lists (no container token)
 . "$HERE/lib/gitlab-curl.sh"   # gitlab_curl / gitlab_token_present: the token never leaves the helper
+. "$HERE/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
 . "$HERE/lib/json-answer.sh"   # json_read: an empty or cut answer is never a readable one
 . "$HERE/lib/own-lane.sh"   # own_lane_verdict: the Own Lane rule, shared with the story tool
 . "$HERE/lib/gitlab-paged.sh"   # gitlab_paged_walk: the one rule for reading a whole list
+. "$HERE/lib/wake-sources.sh" 2>/dev/null   # wake_evaluate: Quiet Wait's wake-source registry (missing = fail closed, F5)
 
 STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; mkdir -p "$STATE_DIR" 2>/dev/null || true
 # Why a bridge read failed, kept across the subshells the reads run in (one line per failure), so a "could not verify"
@@ -108,6 +122,8 @@ DIRECTIVE="$STATE_DIR/continue-directive"
 SIG_FILE="$STATE_DIR/continue-guard.sig"
 CNT_FILE="$STATE_DIR/continue-guard.count"
 WORK_FILE="$STATE_DIR/continue-guard.work"   # cumulative tool_use count at the last stop (progress fingerprint)
+WAKE_SIG_FILE="$STATE_DIR/continue-guard.wake-sig"   # the wake-state signature at the last block (no identical repeat)
+FREE_FILE="$STATE_DIR/continue-guard.free-stops"     # the run of stops let through on a wait: "<count> <since> <fingerprint>"
 
 log() { printf '[kyklos] continue-guard: %s\n' "$1" >&2; }
 # ALLOW resets the stuck-breaker streak (this stop is legitimate, not part of a spin).
@@ -121,13 +137,59 @@ _cg_end_allowed() {   # end the hook with the stop allowed; the nudge, when ther
     fi
     exit 0
 }
-allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" 2>/dev/null || true; _cg_end_allowed; }
-emit_block() {
+allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" "$FREE_FILE" 2>/dev/null || true; _cg_end_allowed; }
+# _cg_block_json <reason> -> prints the block decision (rc of the write) without ending the hook; emit_block ends it.
+_cg_block_json() {
+    rm -f "$FREE_FILE" 2>/dev/null || true   # a block ends a run of stops let through on a wait (F4)
     local r="$1"; [ -n "${_CG_NUDGE_TEXT:-}" ] && r="$r $_CG_NUDGE_TEXT"
     # An owner-blocker stop that was not accepted says why, with the exact block command per story.
     [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="$r Your 'Blocked on you:' stop was not accepted: a story it names is not blocked on the user (status::blocked-on-user with the asking note as its blocker). Block it first, then end the turn again: ${_CG_OWNER_BLOCK_PENDING}."
-    r="${r//\\/\\\\}"; r="${r//\"/\\\"}"; r="$(printf '%s' "$r" | tr '\n' ' ')"
-    printf '{"decision":"block","reason":"%s"}' "$r"; exit 0
+    r="$(kyklos_json_escape "$(printf '%s' "$r" | tr '\n' ' ')")"   # a reason stays one line; the shared escaper covers the rest
+    printf '{"decision":"block","reason":"%s"}' "$r"
+}
+emit_block() { _cg_block_json "$1"; exit 0; }
+
+# FREE-STOP BUDGET (F4, Quiet Wait). Every stop let through on a wait (Quiet Wait, and both branches of the live-worker
+# hold) counts; the run resets only on a new tool call or a new prompt from the person in the transcript. After
+# CONTINUE_GUARD_FREE_STOPS (default 10) such stops, or CONTINUE_GUARD_FREE_MINUTES (default 90) since the run began,
+# with no wake event, ONE stop is blocked with a "re-verify your waits" instruction and the run starts again.
+# A notification turn alone is NOT a wake event here: every stop that follows a let-through stop was started by a
+# notification or a prompt, so counting notifications would reset the run at every stop and leave the budget inert. A
+# watch that wakes the agent only for it to reply and stop again is exactly the run this budget bounds.
+# No clock means fail closed (F5): the stop is blocked with the same instruction.
+# _cg_wake_fingerprint -> "<tool calls>:<prompts from the person>" read from the transcript.
+_cg_wake_fingerprint() {
+    local t="${_trans:-}" calls=0 prompts=0
+    if [ -n "$t" ] && [ -f "$t" ]; then
+        calls="$(grep -c '"type":"tool_use"' "$t" 2>/dev/null)"
+        prompts="$(grep '"type":"user"' "$t" 2>/dev/null | grep -v '"tool_use_id"' | grep -v '"origin":{"kind":"task-notification"' | grep -vc '"isMeta":true')"
+    fi
+    printf '%s:%s' "$(wake_int "$calls" 0)" "$(wake_int "$prompts" 0)"
+}
+# _cg_free_stop_or_block <sources> -> returns when this stop may pass on the wait; blocks (and ends the hook) when the
+# budget is spent.
+_cg_free_stop_or_block() {
+    local srcs="$1" max mins now fp count=0 since prevfp
+    max="$(wake_int "${CONTINUE_GUARD_FREE_STOPS:-}" 10)"; [ "$max" -ge 1 ] || max=1
+    mins="$(wake_int "${CONTINUE_GUARD_FREE_MINUTES:-}" 90)"; [ "$mins" -ge 1 ] || mins=1
+    local reverify="BLOCKED (continue-guard, Quiet Wait): re-verify your waits. Stops have been let through while you waited on [${srcs}] with no new tool call and no prompt from the person"
+    if ! command -v wake_now >/dev/null 2>&1 || ! now="$(wake_now 2>/dev/null)"; then
+        emit_block "$reverify (the clock could not be read, so the wait budget cannot be judged). For each wait, check that it is still running and will notify you (its process, its output file, its pipeline), re-arm or stop the ones you no longer need, and go on with the ${_count} open item(s) [${_sig}] meanwhile."
+    fi
+    fp="$(_cg_wake_fingerprint)"
+    if [ -f "$FREE_FILE" ] && [ ! -L "$FREE_FILE" ]; then
+        read -r count since prevfp < "$FREE_FILE" 2>/dev/null
+        count="$(wake_int "${count:-}" 0)"; since="$(wake_int "${since:-}" "$now")"
+    fi
+    if [ "${prevfp:-}" != "$fp" ]; then count=0; since="$now"; fi
+    count=$((count + 1))
+    if [ "$count" -gt "$max" ] || [ $((now - since)) -ge $((mins * 60)) ]; then
+        emit_block "$reverify ($((count - 1)) stop(s) over $(((now - since) / 60)) minute(s); the budget is ${max} stops or ${mins} minutes). For each wait, check that it is still running and will notify you (its process, its output file, its pipeline), re-arm or stop the ones you no longer need, and go on with the ${_count} open item(s) [${_sig}] meanwhile."
+    fi
+    # A budget that cannot be recorded cannot be enforced: fail closed (F5).
+    printf '%s %s %s\n' "$count" "$since" "$fp" > "$FREE_FILE" 2>/dev/null \
+        || emit_block "$reverify (the wait budget could not be recorded in ${FREE_FILE}). Check each wait, and go on with the ${_count} open item(s) [${_sig}] meanwhile."
+    return 0
 }
 
 # Bridge-health override: the KyklosBridge MCP is this container's build/test hands. If it is CONFIGURED but
@@ -797,7 +859,7 @@ _cg_issue_description() {
 # while it still ran (the coordinator was then re-run at every stop, holding the person's messages behind the Stop
 # hook). Its bound is CONTINUE_GUARD_AGENT_TTL_MINUTES (default 480), a ceiling for an agent that died without a
 # notification (a session restarted around it), never the normal end of a running one.
-# CONTINUE_GUARD_TEST_NOW (epoch seconds) pins "now" for tests.
+# CONTINUE_GUARD_TEST_NOW (epoch seconds) pins "now" for tests, only in a sealed test shell.
 _cg_live_watch() {
     local t="${1:-}" win="${CONTINUE_GUARD_WATCH_WINDOW:-4000000}" ttl="${CONTINUE_GUARD_WATCH_TTL_MINUTES:-30}" now cutoff
     local attl="${CONTINUE_GUARD_AGENT_TTL_MINUTES:-480}" acutoff
@@ -805,7 +867,10 @@ _cg_live_watch() {
     case "$win" in ''|*[!0-9]*) win=4000000 ;; esac
     case "$ttl" in ''|*[!0-9]*) ttl=30 ;; esac
     case "$attl" in ''|*[!0-9]*) attl=480 ;; esac
-    now="${CONTINUE_GUARD_TEST_NOW:-$(date -u +%s 2>/dev/null)}"
+    # The clock seam acts only in a sealed test shell (lib/seal-rule.sh): a value left in a live session would freeze it.
+    command -v kyklos_test_seam >/dev/null 2>&1 || . "$HERE/lib/seal-rule.sh" 2>/dev/null
+    now="$(command -v kyklos_test_seam >/dev/null 2>&1 && kyklos_test_seam continue-guard CONTINUE_GUARD_TEST_NOW)"
+    [ -n "$now" ] || now="$(date -u +%s 2>/dev/null)"
     case "$now" in ''|*[!0-9]*) return 0 ;; esac
     cutoff="$(date -u -d "@$((now - ttl * 60))" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" || return 0
     acutoff="$(date -u -d "@$((now - attl * 60))" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" || return 0
@@ -996,6 +1061,53 @@ _cg_stale_nudge
 _count="$(printf '%s\n' $_open | grep -c .)"
 _sig="$(printf '%s\n' $_open | sort | tr '\n' ' ' | sed 's/ *$//')"
 
+# QUIET WAIT (default-on; off only with CONTINUE_GUARD=off). The wake sources the agent started (lib/wake-sources.sh,
+# recorded by the PostToolUse hook kyklos-wake-sources.sh) are judged NOW, never trusted from the record (F1, F2):
+#   _QW_ALIVE  - "kind:id" of every source verifiably alive (it lets the stop through below, within the budget F4);
+#   _QW_GONE   - ids that ended, died or expired (an ended record is dropped, a dead one kept and flagged once alarmed;
+#                the live-worker hold no longer counts any of them);
+#   _QW_ALARM  - the F3 alarm naming each source that died or expired without its end notification;
+#   _QW_WAKE   - the alive sources that are GUARANTEED wakes (lib/wake-sources.sh: a Monitor whose timeout is at most
+#                the cap). Only these let a stop through: a background command (it may hang and never exit) or a
+#                helper agent (its notice has no deadline) never does alone. With a bounded Monitor armed, the silent
+#                death or hang of any other source is caught at the stop that Monitor triggers;
+#   _QW_STATE  - the wake-state signature (the alive set, or "error"), part of the no-identical-repeat check.
+# Any doubt (unreadable registry, malformed record, no clock) is F5: no source is alive, the stop is judged as before,
+# and the unreadable registry is moved aside so later registrations start clean.
+# [CySec] CWE-636 (Not Failing Securely): an unverifiable wait never opens the gate.
+_QW_ALIVE=""; _QW_WAKE=""; _QW_GONE=""; _QW_ALARM=""; _QW_STATE="none"; _qw_note=""
+_qw_session="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"
+if command -v wake_evaluate >/dev/null 2>&1; then
+    _qw_eval="$(wake_evaluate "$_qw_session" "$_trans")"; _qw_rc=$?
+else
+    _qw_eval=""; _qw_rc=2
+fi
+if [ "$_qw_rc" = 2 ]; then
+    _QW_STATE="error"
+    log "QUIET WAIT: the wake-source registry could not be judged (unreadable, malformed, or the library or clock is missing); no wait counts as alive this stop (fail closed)."
+    command -v wake_quarantine >/dev/null 2>&1 && wake_quarantine
+else
+    _QW_ALIVE="$(printf '%s\n' "$_qw_eval" | awk -F'\t' '$1 == "alive" { printf "%s%s:%s", (n++ ? " " : ""), $2, $3 }')"
+    _QW_GONE="$(printf '%s\n' "$_qw_eval" | awk -F'\t' '$1 == "ended" || $1 == "dead" || $1 == "expired" { printf "%s%s", (n++ ? " " : ""), $3 }')"
+    _QW_WAKE="$(printf '%s\n' "$_qw_eval" | awk -F'\t' '$1 == "alive" && $5 == "1" { printf "%s%s:%s", (n++ ? " " : ""), $2, $3 }')"
+    [ -n "$_QW_ALIVE" ] && _QW_STATE="$_QW_ALIVE"
+    _QW_ALARM="$(wake_settle "$_qw_session" "$_qw_eval")"   # ended records dropped; new deaths flagged after the alarm is out
+    if [ -n "$_QW_ALIVE" ] && [ -z "$_QW_WAKE" ]; then
+        _qw_note=" Note: your live wait(s) [${_QW_ALIVE}] are not a guaranteed wake (a background command that hangs never exits, and a helper agent's notice has no deadline), so they do not let you stop; to wait quietly, also arm a Monitor with a timeout of at most ${WAKE_CAP_MINUTES:-60} minutes (for example one that watches that command or its output)."
+        log "QUIET WAIT: live source(s) [${_QW_ALIVE}] but none is a guaranteed wake (a Monitor with a timeout of at most the cap); not a quiet stop."
+    fi
+fi
+# F3: a source that died or expired without notifying the agent is named before anything else, once (its record was
+# just flagged as alarmed), even when another source is still alive: the agent must never believe a dead watch is alive.
+# The alarm is written out first and the sources are flagged only when that write succeeded (F8): an alarm lost on the
+# way is given again at the next stop or prompt.
+if [ -n "$_QW_ALARM" ]; then
+    if _cg_block_json "BLOCKED (continue-guard, Quiet Wait): ${_QW_ALARM} You stopped with ${_count} open in-scope work item(s) [${_sig}]: read that result, then go on with the work, or arm a new watch if you still need to wait."; then
+        wake_mark_new_alarms "$_qw_session" "$_qw_eval"
+    fi
+    exit 0
+fi
+
 # LIVE-WORKER HOLD (default-on; CONTINUE_GUARD_WATCH_HOLD=off to disable). When the transcript shows LIVE background
 # workers (a background command or a background agent, see _cg_live_watch), the harness RE-INVOKES this agent the
 # moment any of them finishes, so forcing extra turns only burns tokens. Two evidence-gated relaxations:
@@ -1011,7 +1123,18 @@ case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
   off) : ;;
   *)
     _live="$(_cg_live_watch "$_trans")"
-    if [ -n "$_live" ] && [ -n "$_open" ]; then
+    # F1 for the hold too: a worker whose wake-source record was just judged ended, dead or expired is not live,
+    # whatever the transcript last said about it.
+    if [ -n "$_live" ] && [ -n "$_QW_GONE" ]; then
+        _live="$(for _w in $_live; do case " $_QW_GONE " in *" $_w "*) : ;; *) printf '%s ' "$_w" ;; esac; done | sed 's/ *$//')"
+    fi
+    # The hold obeys the Quiet Wait rule: a transcript worker (a background command, a helper agent) is not bound to wake
+    # the agent by a deadline, so the hold lets a stop through only while a GUARANTEED wake (a bounded Monitor) is live.
+    if [ -n "$_live" ] && [ -n "$_open" ] && [ -z "$_QW_WAKE" ]; then
+        log "LIVE-WORKER HOLD: live worker(s) [$_live] but no guaranteed wake (a Monitor with a timeout of at most the cap); not held."
+        [ -n "$_qw_note" ] || _qw_note=" Note: your live worker(s) [${_live}] are not a guaranteed wake (a background command that hangs never exits, and a helper agent's notice has no deadline), so they do not let you stop; to wait quietly, also arm a Monitor with a timeout of at most ${WAKE_CAP_MINUTES:-60} minutes (for example one that watches that command or its output)."
+    fi
+    if [ -n "$_live" ] && [ -n "$_open" ] && [ -n "$_QW_WAKE" ]; then
         _actionable=""; _owned=""
         for _iss in $_open; do
             case " ${_CG_ACTIVE:-} " in *" $_iss "*) _owned="$_owned $_iss" ;; *) _actionable="$_actionable $_iss" ;; esac
@@ -1020,7 +1143,11 @@ case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
         [ -n "$_owned" ] && log "live worker(s) [$_live] own the status::doing item(s):$_owned - not counted as actionable."
         if [ -z "$_actionable" ]; then
             rm -f "$LAST_TOLD_FILE" 2>/dev/null || true
-            allow "WATCH-ARMED HOLD: all open work [$_sig] is owned by live workers ($_live), parked or blocked - a finishing worker re-invokes the agent; allowing this stop. Waiting on the agents: $_live.$(_cg_waiting_note)"
+            _cg_free_stop_or_block "$_live"
+            # Not allow(): that resets the free-stop budget, which every let-through stop on a wait must count (F4).
+            log "WATCH-ARMED HOLD: all open work [$_sig] is owned by live workers ($_live), parked or blocked - a finishing worker re-invokes the agent; allowing this stop. Waiting on the agents: $_live.$(_cg_waiting_note)"
+            rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" 2>/dev/null || true
+            _cg_end_allowed
         fi
         _told="$(cat "$LAST_TOLD_FILE" 2>/dev/null || true)"
         _new=""
@@ -1028,6 +1155,7 @@ case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
             case " $_told " in *" $_iss "*) : ;; *) _new="$_new $_iss" ;; esac
         done
         if [ -n "$_told" ] && [ -z "$_new" ]; then
+            _cg_free_stop_or_block "$_live"
             log "LIVE-WORKER HOLD: no new actionable work since the last block (actionable [$_actionable]); live workers ($_live) re-invoke the agent - allowing this stop. Waiting on the agents: $_live.$(_cg_waiting_note)"
             _cg_end_allowed
         fi
@@ -1040,6 +1168,16 @@ case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
     fi
     ;;
 esac
+
+# QUIET WAIT: open work, but at least one GUARANTEED wake the agent started is verifiably alive NOW (F1, F2): a bounded
+# Monitor, whose event, end or expiry notice the harness delivers by the cap at the latest, so the stop passes with one
+# short line, within the free-stop budget (F4).
+if [ -n "$_QW_WAKE" ]; then
+    _cg_free_stop_or_block "$_QW_ALIVE"
+    log "QUIET WAIT: ${_count} open item(s) [${_sig}], waiting on live wake source(s) [${_QW_ALIVE}] (verified now; guaranteed wake: ${_QW_WAKE}); allowing this stop."
+    rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" 2>/dev/null || true
+    _cg_end_allowed
+fi
 
 # (5) stuck-breaker: unchanged open set across K blocked stops -> release + surface.
 K="${CONTINUE_GUARD_STUCK_TURNS:-3}"; case "$K" in ''|*[!0-9]*) K=3 ;; esac; [ "$K" -lt 1 ] && K=1
@@ -1081,10 +1219,12 @@ fi
 # repeats as a ONE-LINE reminder. The DECISION is identical (still a block) — only the verbosity shrinks. An allow
 # or a stuck-breaker release deletes the signature file, so the next block after any reset is full again; an
 # unreadable state file reads as a changed set (fail-verbose).
-if [ -n "$_prev" ] && [ "$_sig" = "$_prev" ]; then
+_prevwake="$(cat "$WAKE_SIG_FILE" 2>/dev/null || echo)"
+printf '%s' "$_QW_STATE" > "$WAKE_SIG_FILE" 2>/dev/null || true
+if [ -n "$_prev" ] && [ "$_sig" = "$_prev" ] && [ "$_QW_STATE" = "$_prevwake" ]; then
     _plural="s"; [ "$_count" = 1 ] && _plural=""
     _ns_short=""; [ -n "${_CG_NONSTORY:-}" ] && _ns_short=" (non-story to triage: ${_CG_NONSTORY})"
-    emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short} — the set is unchanged; keep working it (full doctrine in this set's first block; stuck-breaker ${_cnt}/${K}).${_cg_slow_note}"
+    emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short} — the set is unchanged; keep working it (full doctrine in this set's first block; stuck-breaker ${_cnt}/${K}).${_cg_slow_note}${_qw_note}"
 fi
 if [ "$_mode" = directive ]; then _why="a standing continue-directive (any open scope item is fair game  -  keep rolling)"; else _why="an in-progress story you started (story + status::doing) still open"; fi
 _plural="s"; [ "$_count" = 1 ] && _plural=""
@@ -1093,4 +1233,4 @@ _ns_hint=""
 if [ -n "${_CG_NONSTORY:-}" ]; then
     _ns_hint=" NON-STORY issue(s) among them [${_CG_NONSTORY}]: an open issue with no story label is STILL work — TRIAGE each: adopt it into the lifecycle ('story adopt <iid> --type <t> --epic <E0N>', with '--kind analysis|documentation' for a lightweight research/docs item), ROUTE it to its owner ('agent-msg route <iid> --to <agent>'), PARK it (the parked label), or CLOSE it with a disposition label (wontfix/duplicate/invalid). Silence is not an option: an unlabeled issue never goes invisible again."
 fi
-emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status) and keep the turn alive  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (the ask-user guard also accepts that form in AskUserQuestion, with no override). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'. (stuck-breaker ${_cnt}/${K}: it auto-releases only if the open set is unchanged AND you make NO tool calls for ${K} stops — doing real work resets it, so this is not an escape.)${_cg_slow_note}"
+emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status); while that watch is verifiably running, your stop then passes quietly (Quiet Wait)  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (the ask-user guard also accepts that form in AskUserQuestion, with no override). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'. (stuck-breaker ${_cnt}/${K}: it auto-releases only if the open set is unchanged AND you make NO tool calls for ${K} stops — doing real work resets it, so this is not an escape.)${_cg_slow_note}${_qw_note}"

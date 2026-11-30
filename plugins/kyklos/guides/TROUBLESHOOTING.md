@@ -164,6 +164,24 @@ and launch the project again. The removal is then only reported, never refused. 
 
 **Fix (agent):** do what the next step says. A refusal that also ends with a `Help:` line leads to its section of this guide.
 
+## Stop blocked: a wait ended without notifying you
+
+**Message:** `BLOCKED (continue-guard, Quiet Wait): Your background command <id> (...) ended without notifying you; check its result now.` (or "watch" for a Monitor, "helper agent" for a background agent).
+
+**Why:** a background command, Monitor or helper agent you started was recorded as a wake source, and at this stop its check failed: its process is gone, its time limit passed, or its output stopped changing. Its end notification never reached you, so nothing would have woken you.
+
+**What to do:** read its output file (named in the message) or the pipeline it watched, act on the result, and go on with the open work; arm a new watch only if you still need to wait. The message is shown once per source.
+
+**Waiting on a background command or a helper agent only:** neither lets a stop through alone, through Quiet Wait or through the live-worker exception (a command that hangs never exits, and a helper's notice has no deadline); the block ends with a note naming them. To wait quietly, also arm a Monitor with an explicit time limit of at most `WAKE_CAP_MINUTES` (default 60), not a persistent one, for example one that watches the command or its output; its notice wakes you even if the command hangs or the helper dies without one.
+
+## Stop blocked: re-verify your waits
+
+**Message:** `BLOCKED (continue-guard, Quiet Wait): re-verify your waits. ...`
+
+**Why:** several stops in a row were let through because a wait was running, with no new tool call and no prompt from the person in between (the budget: `CONTINUE_GUARD_FREE_STOPS`, default 10, or `CONTINUE_GUARD_FREE_MINUTES`, default 90). The same message appears when the guard's clock or state folder cannot be read.
+
+**What to do:** check that each wait is still running and will notify you, stop or re-arm the ones you no longer need, and work an open item meanwhile. The next stop is judged afresh.
+
 ## Commit blocked
 
 | You see | Cause | Fix (agent) |
