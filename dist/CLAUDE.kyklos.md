@@ -274,7 +274,9 @@ test framework, etc.) stay in the project's own conventions, not here.
 - **Prove the merged result.** The close evidence comes from the merged result: the default branch with the story
   merged, or the story branch merged with the default branch's current head, not the story branch alone. When another
   story changed the same files in the meantime, the merge is reviewed for the interaction (both behaviours kept,
-  semantic conflicts that merged cleanly), and the suites of both stories run on the merged result.
+  semantic conflicts that merged cleanly), and the suites of both stories run on the merged result. A merge that
+  changes no file (merging the default branch's current head into the story branch yields byte for byte the tree the
+  story's runs tested) needs no new run.
 <!-- kyklos:rule testing.tests-can-fail hook=kyklos-test-quality-guard off=none -->
 - A test only counts if it can **FAIL** when the behaviour breaks; coverage is a floor, trust is the goal —
   see the `measuring-test-coverage` skill (the `kyklos-test-quality-guard` hook blocks regression-hiding tests).
@@ -285,7 +287,8 @@ test framework, etc.) stay in the project's own conventions, not here.
   `Mutation: not required (mutation testing suspended for this project)`.
 <!-- kyklos:rule testing.mutation-where-it-matters -->
 - **Mutation testing only where it matters.** During development a story needs a mutation run **only when it changes
-  security-sensitive code**: a line the branch changed in production source lies within ten lines of a `[CySec]` annotation comment. Then it
+  security-sensitive code**: a line the branch changed in production source lies within ten lines of a `[CySec]` annotation comment,
+  or when the story's Proof Discipline asks a Mutation Level. Then it
   runs ONCE, right before the push that opens or updates the merge request (or before the story close), never after
   every commit or fix, and stays valid while no source file changed since the commit it measured. Any other story
   needs no run: its Test Discipline row states `Mutation: not required (no security-sensitive code changed)`, and
@@ -400,7 +403,10 @@ project; it never repeats these steps.
    `feature/story-<n>-<slug>` off the integration branch. Commit after every change with a Conventional Commits subject
    and a `Refs: #<n>` footer, docs in the same commit. Before changing something others consume (a shared CI template,
    a shared library), list its consumers and check the change for each. Push the branch after each commit where your
-   push setting allows it (step 10): the container is volatile.
+   push setting allows it (step 10): the container is volatile. Never skip the repository's checks: no `--no-verify`
+   on a commit or a push. The author is the one the project configured; when git cannot store it in the container
+   (a mount that refuses `git config`), give that same author on each commit (`git -c user.name="<name>" -c
+   user.email="<e-mail>" commit ...`), never a made-up one; when no author is configured, ask.
 7. **Test through the bridge, after every edit.** Build the whole solution and run the related tests with `build` and
    `run_tests` (skill `running-tests`; `get_failures` and `get_logs` on a red run). Never run a bare `dotnet` build or
    test where the bridge is the declared build channel (`BUILD_EXECUTION=bridge`); if the bridge is unreachable, stop
@@ -411,8 +417,10 @@ project; it never repeats these steps.
    the test projects that reach the changed lines, and `run_tests` or `get_coverage` with those `projects` runs only
    them; every test launch prints a one-line shard check (in the bridge's answer, or from a hook on a raw `dotnet test`)
    that informs and never blocks. A missing prerequisite (a package feed, a service) is reported, never
-   retried in a loop. Tests use throwaway data, never production data; a user-interface change gets a browser test that
-   asserts what the page shows. Commit only after a green run. Report each leftover process by name and process id
+   retried in a loop. Tests use throwaway data, never production data; every user-interface fix gets its own browser
+   test that finds elements by role, label or text and asserts what the page shows, and a user-interface change is
+   tested element by scenario, with a forced failure for every path that writes data (skill `running-tests`,
+   "User-interface tests"). Commit only after a green run. Report each leftover process by name and process id
    (`list_processes`), saying whether it is alive; a process of another project is reported, not waited for, and its
    command line is never read out.
 8. **Measure coverage.** `get_coverage`, or `run_tests` with the story, following the skill `measuring-test-coverage`.
@@ -432,12 +440,17 @@ project; it never repeats these steps.
       merge every other branch locally and delete it.
     - With `KYKLOS_CI_MONITOR=1` you push only your own current `feature/*` or `hotfix/*` branch, never with force,
       and open its merge request armed in the same push (`-o merge_request.create -o
-      merge_request.merge_when_pipeline_succeeds`, or `mr_create` then `mr_auto_merge`). Never merge it by hand.
+      merge_request.merge_when_pipeline_succeeds`, or `mr_create` then `mr_auto_merge`). When the branch is already
+      on the remote with nothing new to push, git sends nothing and the options are lost: open and arm the merge
+      request with `mr_create` then `mr_auto_merge`. Never merge it by hand.
       Stories that touch the same files are armed one at a time. Watch the pipeline about once a minute
       (`ci_pipeline_get`, `ci_jobs_list`, `ci_job_log`); after a change of the CI definition, check it with `ci_lint`.
     - Companion topology: the companion is trunk-based bookkeeping, committed straight to its trunk; with
       `KYKLOS_CI_MONITOR=1` you push that trunk yourself after each meaningful commit (the Launcher wires the push
       credential for the companion and the source). The nested source follows its own workflow, as above.
+    - Push with the credential the Launcher wired. Where a repository has none and its token is served by the bridge,
+      hand the token to git inside the one push command through an inline credential helper (skill
+      `using-the-bridge`, "Secrets"); never put it in the remote address or a stored git setting.
     - Trunks of a GitFlow repository, `release/*`, `support/*`, tags and force pushes are never yours. Only the
       push-authorised session your organisation names (`KYKLOS_ALLOW_PUSH=1`), or a `push-override` label the owner
       applies on the story, allows more.

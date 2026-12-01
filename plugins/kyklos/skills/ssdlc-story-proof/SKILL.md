@@ -164,7 +164,12 @@ judges the stored proof with every gate unchanged; the draft only fills what it 
     - **Mutation score** — the **Stryker** family (Stryker.NET / StrykerJS / Stryker4s) mutates the code and checks the
       tests *kill* the mutant; surviving mutants expose vacuous tests. Whether a mutation run is required, and what
       the row then states, is decided by `mutation-due.sh check` (see [`measuring-test-coverage`]). When a run is
-      made, cite its score and the level it used.
+      made, cite its score and the level it used. **A story whose Proof Discipline asks a `Mutation Level`** (read it with
+      `proof_discipline_get`) needs a run at that level or higher whatever `mutation-due.sh` says: run the tool (for
+      .NET `get_mutation level=<level>`), then attach the report with `mutation_attach id=<story> level=<level>
+      content=<report JSON in base64>`. The close reads only the signed receipt note it posts (refusals
+      `MUTATION-NONE`, `MUTATION-LEVEL`, `MUTATION-UNVERIFIED`, `MUTATION-SCORE`, `MUTATION-CANNOT-TELL` name the next
+      step); the score is judged only when the owner wrote a `Min Mutation Score` line.
 12. **Non-Duplication** — the story introduces no duplicated constants or logic, and resolves duplication its
     work exposes. Tooling is language-specific, so the agent **adopts or creates** a project-appropriate
     duplication detector as the mechanical pre-filter, then triages candidates **semantically** (coincidental

@@ -83,8 +83,20 @@ empty body: the coverage report of the Bridge's runs leaves such a file out, and
 count, so its lines are not executable even when the build's debug symbols or a CI report name a line of it. A real line of
 code beside such a type (a method of another type in the same file) still counts, and a file left out of the report for any
 other reason (for example a project no test loads) still has every changed line counted as a gap. A file whose current version no run has loaded yet (no fact for its
-content) has every changed line counted as a gap; the *Coverage facts* page says "no run has loaded this version of the
-file" on its lines, and marks its loading line busy while it reads.
+content) has every changed line counted as a gap, unless the working tree holds a build of exactly that version: then
+only the lines the build's portable PDB compiled to code (its sequence points, the lines a coverage run can list) are
+gaps, and the other changed lines are not executable. A build counts only when the checksum its PDB recorded equals the
+file's bytes, the file in the tree is the version the story head holds, and the assembly beside the PDB records (in its
+own `AssemblyConfiguration` attribute, never its folder name) the build configuration the bridge's runs build and
+measure (the bridge's `--configuration`, `Release` by default): another configuration compiles other symbols and
+optimises otherwise, so its PDB can hold fewer lines than a run lists. Every target framework the file's project builds
+(as its last restore lists them in `obj/project.assets.json`) must have such a build, and a line leaves the gaps only when
+none of them compiles it. Only the project that holds the file in its own folder decides, through builds of its own
+assembly; a file another project also compiles (a linked or shared source file) keeps its changed lines as gaps. A PDB or assembly that cannot be read leaves its file's lines gaps. The bridge reads only the
+document table of each PDB under the tree's `bin` folders, and reads further only a PDB that names one of the files; it
+reads at most 10000 PDB files and for at most 20 seconds, and past either bound no build decides and every changed line
+stays a gap. The *Coverage facts* page says "no run has loaded this version of the file" on its lines, and marks its loading line busy
+while it reads.
 
 ### Signatures, the key, and when they are checked
 
@@ -141,7 +153,8 @@ Shell scripts are measured with bashcov, which runs inside the agent's container
 different, equally sealed path:
 
 1. The agent runs the suites with bashcov and calls `story attach-coverage`, which hands the coverage report to the [Bridge](COMPONENTS.md#kyklos-bridge)
-   verb `coverage_receipt`.
+   verb `coverage_receipt`. When CI measures the scripts with bashcov, [`coverage_receipt_ci`](#coverage-measured-in-ci-coverage_receipt_ci)
+   takes the reports from the pipeline instead.
 2. The Bridge reads the story's changed scripts and their text itself, from the tree it serves (never from what the agent
    claims), builds the **coverage receipt** (a summary, the changed files' line-by-line coverage and the compressed report
    set), posts it as **one comment on the story**, and records the archive's SHA-256 fingerprint, the comment's id and the
@@ -191,9 +204,11 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
   test assemblies that passed. Files are found by name inside the archive, never by a path the caller types.
 - **What is refused, by name:** a pipeline still running (wait for it), one that did not pass or ran another commit; an
   archive that cannot be downloaded (expired or removed); a file named as a report that is not readable Cobertura; a job
-  that should have left a report and did not (it declared a Cobertura report to the CI system, reported a coverage
-  figure, belongs to a parallel set whose other jobs left one, or the host's CI coverage settings list it); a pipeline
-  with no report at all; and the host's caps on archive size, file size and report count. A refused pipeline adds nothing.
+  that should have left a report and did not (it declared a Cobertura report to the CI system, belongs to a parallel set
+  whose other jobs left one, or the host's CI coverage settings list it); a pipeline with no report at all; and the host's
+  caps on archive size, file size and report count. A refused pipeline adds nothing. A job that only reported a coverage
+  figure and left no report (a gate job that reads the merged report other jobs made and prints its figure) refuses
+  nothing: it is named in the answer, and the reports the other jobs left are judged.
 - **On a Bridge whose close reads the content ledger (the default):** the reports become ledger facts of the story's
   changed files, a line counting as run when any report ran it. Each fact is keyed by the file's content at the
   pipeline's commit, names the source files of the tests the JUnit results show passed (so it expires when one of them
@@ -216,7 +231,17 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
   Each result (a pipeline folded in, or refused for good) is also one comment on the story, never twice for the same
   pipeline; a pipeline still running gets no comment. The *Coverage facts* page names each run's source (*on this bridge*,
   or *in CI* with the pipeline and its jobs) and can show one source only.
-- Changed shell scripts still need their own shell receipt (`story attach-coverage`).
+- **Changed shell scripts:** when the story changes shell scripts, the same verb also builds their shell receipt from the
+  pipeline's bashcov reports, through the same steps as `story attach-coverage`: the scripts and their text come from the
+  Bridge's own tree, a line counts as run when any report ran it, and the receipt is posted on the story and recorded in
+  its token. The outcome says so in its own line and field (`Shell receipt: recorded: ...` or `Shell receipt: refused: ...`,
+  `shellReceipt`), apart from the proof token's; a pipeline whose reports name none of the changed scripts is refused for
+  them, and a run measured with `story attach-coverage` still counts as before. The token keeps one shell receipt, so a
+  pipeline's receipt never replaces one already recorded with a higher figure (more changed lines run) for the same
+  commit: it is refused, the refusal names the commit the recorded receipt measured, and the recorded one stays, because
+  CI evidence only adds. A recorded receipt measured at another commit no longer measures the tree's head and never
+  blocks (an abbreviated commit, at least seven characters, is compared by prefix). One whose commit cannot be told (its
+  receipt comment names none or too short a one, was deleted or could not be read) is kept, and the refusal says why.
 
 ### What the close applies to this row
 
@@ -297,6 +322,44 @@ Tests that are not marked `Explicit` count exactly as before: their name or tags
   itself, never the machine's process list or "any free port". A test that passes only on an idle machine is a defect, in
   the test or in the code.
 
+### The Mutation Level
+
+When the owner sets a `Mutation Level` in the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline), the story
+closes only once a mutation report at that level or higher is attached to it. The proof is kept simple on purpose:
+
+1. **Run the project's mutation tool at the level**, or higher: for .NET, `get_mutation level=<level>` (the Bridge saves the
+   report under `.kyklos/mutation/<run id>`); for JavaScript, TypeScript or Scala, the project's own Stryker tool.
+2. **Optionally upload the report** with `story_upload` and keep its link.
+3. **Attach it** with `mutation_attach id=<story> level=<level> content=<the report, base64>` (plus `link`, `exitCode`,
+   `commit`, `runId` when known). The Bridge reads the report by its summary (the common mutation-testing-elements JSON:
+   killed or timed-out mutants count as detected; survived and uncovered ones do not; mutants that did not compile, failed
+   at run time or were ignored count nowhere) and posts one signed **mutation receipt** note on the story. A report that
+   cannot be read, is empty or holds no testable mutant posts nothing.
+
+**The rule** (the same for the close and the proof check):
+
+- Nothing is required when the story has no level or `none`, when Test Discipline is unticked, when the story is not a
+  development story, when mutation testing is suspended for the project (`KYKLOS_MUTATION_SUSPENDED=1`), or when the change
+  is known to touch no production source a mutation tool can mutate (C#, JavaScript, TypeScript, Scala, test files
+  excepted). The answer names the reason. The change judged is the cited deliverables' files together with the files of
+  the story's own commits (those carrying its `Refs:` trailer), so a narrow citation never hides code the story changed;
+  the proof check, which cites no deliverable, judges the commits alone. A change is exempt only when both sources were
+  read in full and neither holds mutable source; when either could not be read, it may hide code, and the level stays in
+  force unless what was read already shows code (then a report is required anyway).
+- Otherwise one receipt that the Bridge's key verifies for this story, of a produced report at the level or higher, is
+  enough.
+- With a `Min Mutation Score` line, that receipt's score must also reach the floor.
+
+**The refusals**, each with its next step: `MUTATION-NONE` (no receipt), `MUTATION-LEVEL` (receipts only below the level),
+`MUTATION-UNVERIFIED` (a receipt note this Bridge cannot verify, such as one written by hand or signed with another key),
+`MUTATION-SCORE` (below the `Min Mutation Score`), and `MUTATION-CANNOT-TELL` (the notes could not be read, the signing key
+is missing, or the receipt has a newer format: this is not a verdict, retry or update the Bridge).
+
+**What is never checked:** the score when no floor is set; which commit the report measured (merging the trunk or a later
+commit never invalidates a receipt); which project the run mutated, or whether it covered every changed file; the tool's
+exit code (a report produced with a non-zero exit, usually the tool's own threshold, counts, and the answer notes it); the
+proof row's text and links (the gate reads the signed note alone); the uploaded bytes after posting.
+
 ## Metrics enforced
 
 | Metric | Rule |
@@ -304,7 +367,7 @@ Tests that are not marked `Explicit` count exactly as before: their name or tags
 | `Story lines (ledger)` or `Story lines (receipt)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; the row's own figure must reach `Min Coverage`. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner lowered its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
 | `CRAP (max)` | required when the change touches C#; the highest [CRAP score](WORKFLOW.md#glossary) of the changed methods, at or under the project's `CRAP_THRESHOLD` (set in [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) or the [Launcher](COMPONENTS.md#kyklos-launcher) configuration) and under the story's `Max CRAP Score` when the owner set one. A method the project accepted in its `crap-triage.txt` ledger, with a reason, does not fail the run's gate. |
 | `Receipt` | for shell scripts (and for C# under the token opt-out): a link to the attached `coverage-receipt-*` archive, exactly the one the token records. |
-| `Mutation` | the mutation statement: the score and level of the run when one was required, or `Mutation: not required (no security-sensitive code changed)`. A run is required only when a line the branch changed in production code lies within ten lines of a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) security annotation; `mutation-due.sh check` answers which case applies. A project that suspends mutation testing says so instead. |
+| `Mutation` | the mutation statement: the score and level of the run when one was required, or `Mutation: not required (no security-sensitive code changed)`. A run is required only when a line the branch changed in production code lies within ten lines of a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) security annotation; `mutation-due.sh check` answers which case applies. A story whose Proof Discipline asks a `Mutation Level` needs an attached report at that level whatever the code says ([The Mutation Level](#the-mutation-level)). A project that suspends mutation testing says so instead. |
 | `Repeat under load (<file>)` | for each changed test file that depends on timing, threads, processes, the network, file locks or a browser: the pass count, for example `5/5`. A failing or near-limit repeat means 20 runs and a fix, never a retry. |
 | one metric per specification item the row proves | as for every row: the item's key and the test that proves it. |
 

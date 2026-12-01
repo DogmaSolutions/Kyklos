@@ -132,6 +132,30 @@ rule (no file it touches may lose coverage it had at the trunk commit the story 
 is on. A new story starts with the project's default, the Bridge setting `Agile:Proof:NoDropCheck` (default `true`); with
 the default `false` the section is written with the `off` line. Setting it off is a relaxation, so only the owner can make it.
 
+Under Test Discipline the owner may also set a **`Mutation Level`** (and, optionally, a **`Min Mutation Score`**):
+
+```markdown
+* [x] **Test Discipline**
+  * Max CRAP Score: 50
+  * Min Coverage: 85%
+  * Mutation Level: standard
+  * Min Mutation Score: 60%
+```
+
+- The level is one of `none`, `basic`, `standard`, `advanced`, `complete`, in any case, with the synonyms `off`/`no`
+  (none), `low` (basic), `medium`/`default` (standard), `high` (advanced) and `full`/`max`/`all` (complete). A higher level
+  asks for more. With a level other than `none`, the story closes only once a mutation report at that level or higher is
+  attached to it (see [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md#the-mutation-level)).
+- A new story gets the line only while mutation testing is on for the project (`KYKLOS_MUTATION_SUSPENDED` is not `1`), with
+  the project's default, the setting `KYKLOS_PROOF_MUTATION_LEVEL` (empty means `none`). While mutation testing is suspended
+  for the project, the line asks for nothing.
+- `Min Mutation Score` is judged only when the line is present; without it the score is shown, never judged.
+- Both lines are optional for ever: a story without them, every story written before they existed included, asks for no
+  mutation report. An unreadable value (`basci`) is named and changes nothing. Raising the level tightens; lowering it is
+  a relaxation only the owner can make, like a lower coverage floor.
+- A Bridge older than these lines reads them as unreadable lines: it names them and refuses nothing. Update the Bridge
+  before using them.
+
 The section belongs to the owner of the project, and it applies to that one story. Unticking a dimension disables it, ticking one
 requires it, and writing a number changes a threshold, relaxed or tightened. The [Bridge](COMPONENTS.md#kyklos-bridge) alone reads it. An agent can read it and
 ask for a change, and cannot change it: an edit by the agent's own account is no change, and the section is restored.

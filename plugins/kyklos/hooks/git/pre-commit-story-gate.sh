@@ -13,7 +13,8 @@
 # FAIL-OPEN (allow the commit) on EVERY uncertainty (RA-2) — a mis-firing commit gate must never wedge a repo:
 #   * KYKLOS_COMMIT_GATE=off / 0 / false / no        -> disabled (H4: bootstrap/infra repos, a repo-owner decision)
 #   * no Stories/ machinery, no `story` tool, no jq/bash oracle, or an AMBIGUOUS oracle result
-#   * `git commit --no-verify` bypasses ALL pre-commit hooks (a git built-in; the documented H3 hole)
+#   * git's own skip-the-hooks switch bypasses ALL pre-commit hooks (a git built-in this hook cannot see); an agent
+#     never uses it, it is the repository owner's break-glass only, so the refusal below never offers it
 # It BLOCKS (exit 1) only when readiness is CONFIDENTLY not-ready: no in-progress story, or an unfilled/incomplete one.
 set +e -uo pipefail
 
@@ -49,7 +50,7 @@ block() {
   printf '\n[kyklos] COMMIT BLOCKED (coding-chokepoint, commit waist): %s\n' "$1" >&2
   printf 'SSDLC requires an authored, in-progress story BEFORE code is committed. Open/adopt + fully author a story\n' >&2
   printf '(story new <kebab-slug> --title "<title>" --type <t> --kind <k> --severity <critical|high|medium|low> --epic <E0N>  |  story adopt <id>  -> In-progress), then commit.\n' >&2
-  printf 'Deliberate exceptions (documented): KYKLOS_COMMIT_GATE=off for a bootstrap/infra repo, or `git commit --no-verify`.\n' >&2
+  printf 'Deliberate exception (documented): KYKLOS_COMMIT_GATE=off for a bootstrap/infra repo, a repository-owner decision.\n' >&2
   exit 1
 }
 

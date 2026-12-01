@@ -143,6 +143,20 @@ GitLab through `gitlab_curl NAME <curl args>` (`hooks/lib/gitlab-curl.sh`), whic
 tracing off while the value is in scope and sends the header on stdin; the test suite refuses a token header on a
 curl command line and a secret copied into a variable.
 
+A push uses the credential the Launcher wired for the repository. Where a repository has none and its token is
+served by the bridge, give the token to git inside the one push command through an inline credential helper: the
+empty helper first switches off any helper git would otherwise ask, and the single quotes keep the value out of the
+command line, because git's own shell reads it only when it asks for the password (`oauth2` is GitLab's conventional
+user name for a token over HTTPS, not an account name):
+
+```bash
+git -c credential.helper= \
+    -c credential.helper='!f() { test "$1" = get && printf "username=oauth2\npassword=%s\n" "$(bridge-secret NAME)"; }; f' \
+    push origin <branch>
+```
+
+Never write the token into the remote address, a stored git setting or a credential file.
+
 ## No bridge
 
 When `claude mcp list` does not show `KyklosBridge`, `dotnet test` and `dotnet build` run in the container only when

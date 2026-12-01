@@ -171,6 +171,10 @@ whether a test **fails** — a **surviving mutant** is a line that is covered bu
 - **Check first:** `mutation-due.sh check` (below) answers `NOT REQUIRED` when this project opted out of mutation
   testing in its launcher configuration (the managed policy's Testing section); then do not run it. Mutation runs by
   default everywhere else.
+- **A story's own Mutation Level:** when `proof_discipline_get` shows a `Mutation Level` other than `none`, the story
+  needs one report at that level or higher whatever `mutation-due.sh` says. Run the tool at the level, then attach its
+  mutation-testing-elements JSON report with `mutation_attach` (`level`, `content` in base64, optional `link` from
+  `story_upload`); one attached report is enough, whatever later commits or trunk merges follow.
 - In CI, mutation is a CI-template job; the CI templates' README (`mutation.yml`) says when it runs.
 - Read the **mutation score** as the trust signal and triage surviving mutants; coverage stays the **floor**, the
   mutation score is the **trust**. Cite the score alongside coverage in the Test Discipline row, with the commit

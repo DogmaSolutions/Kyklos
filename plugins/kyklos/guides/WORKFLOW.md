@@ -124,7 +124,7 @@ Two consequences:
 Where the repository has a pipeline, the agent never merges by hand:
 
 - the merge request is created **armed** ("merge when the pipeline succeeds"), and the server merges it once the pipeline is green; a hand merge of an armed, merged or closed request is refused;
-- arming is refused unless the branch already contains the trunk's current head, or the trunk's new commits touch none of the branch's files and no build-wide file (the CI definition, build and
+- arming is refused unless the branch already contains the trunk's current head, merging the trunk's current head into it changes no file (the tree rule: no new pipeline is needed then), or the trunk's new commits touch none of the branch's files and no build-wide file (the CI definition, build and
   package configuration, project and solution files, tool versions). A trunk file the branch already holds with the same content does not count, and a build-wide file the branch changed itself
   was tested by its own pipeline. A merge request pipeline tests the branch, not the branch merged into today's trunk, so this rule makes sure that what the pipeline tested is what lands;
 - arming is also refused when the change touches production C# code that no fresh [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) token covers. When arming is refused for one of these reasons, the merge request is created
@@ -543,7 +543,7 @@ agent's reach, and each use is shown at launch or logged.
 | `KYKLOS_BRIDGE_REQUIRE_AUTH` | on | `0`: the Bridge starts without its local authentication token instead of refusing | never in a shared setup |
 | `KYKLOS_ALLOW_UNPERSISTED_HMAC` | off | the Bridge runs with a temporary [proof signing key](PROOF_DIMENSION_TEST_DISCIPLINE.md#signatures-the-key-and-when-they-are-checked) when the credential store cannot keep one (tokens do not survive a restart) | a machine whose credential store is broken, briefly |
 | `KYKLOS_SSDLC_MODE` | on for a GitLab story project that names its story token (`STORY_GITLAB_TOKEN_ENV`), off otherwise | `off` runs no story stack at all | a project that does not use stories |
-| [`KYKLOS_MUTATION_SUSPENDED`](#greppable-opt-out-switches) | `0` | `1` suspends [mutation testing](#glossary) for the project (set `MUTATION_SUSPENDED=true` in CI too); the proof states it | a project whose stack has no mutation tool yet |
+| [`KYKLOS_MUTATION_SUSPENDED`](#greppable-opt-out-switches) | `0` | `1` suspends [mutation testing](#glossary) for the project (set `MUTATION_SUSPENDED=true` in CI too); the proof states it, new stories carry no `Mutation Level` line and an existing one asks for nothing | a project whose stack has no mutation tool yet |
 | `KYKLOS_OWN_NAMES` | empty | lets the project's own product names into its own nested source (every clone in its sources folder: the folder `KYKLOS_SOURCE_DIR` names, a clone inside it, or a clone beside it), which the border check would otherwise refuse | a project whose public source must name its own product |
 | [Corporate policy](POLICY_LEVELS.md#writing-a-corporate-policy) `kyklos:replace` / `kyklos:remove` | none | replaces or removes the **text** of a Kyklos rule; the rule that enforces it stays on (see [Policy levels](POLICY_LEVELS.md)) | an organisation whose process differs, with a written reason |
 

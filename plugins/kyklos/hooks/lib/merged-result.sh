@@ -3,6 +3,8 @@
 # Source it; it defines functions only.
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/branch-trunk.sh"   # branch_trunk_kind / branch_trunk_integration
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh"  # kyklos_control_off: the one switch reader
 #
 # GitLab CE has no merged-results pipelines: a merge request pipeline tests the branch head, not the merge into the
 # current target. A branch that contains the target's current head lands exactly what its pipeline tested. A branch
@@ -22,7 +24,8 @@
 #                                         are none (the two sides are disjoint), rc 1 otherwise. Each argument is a
 #                                         newline-separated list of paths relative to the repository root.
 #   merged_result_git_verdict <repo> <target-commit> [head]
-#                                         rc 0 when <head> (default HEAD) contains <target-commit>, or the files the
+#                                         rc 0 when <head> (default HEAD) contains <target-commit>, or its merge with
+#                                         <target-commit> yields exactly its own tree (the tree rule), or the files the
 #                                         target changed since the fork point that still differ on <head> are disjoint
 #                                         from the branch's;
 #                                         rc 1 on overlap (prints the overlapping paths); rc 2 when it cannot be
@@ -41,6 +44,11 @@
 #            unless the branch changed a file that reads the weights (rd below; the planner, its suites, the run
 #            settings, the CI file with its shard settings, every reader ci/data-file-checks.tsv lists for them): that
 #            branch was tested against the old weights, so for it they are build-wide again (set reads=1 first).
+#            Nor is a root ci/ data file exactly one script reads (the public publish's owner list,
+#            ci/public-face-owners.txt; MergedResult.OneReaderDataFiles), unless the branch changed a file naming it (ro
+#            below: its reader, the CI files, its suites, this rule; set readso=1 first). The table
+#            tests/fixtures/merged-result-one-reader.tsv pins the list to the one reader the CI check
+#            (ci/data-file-checks.py check, D5) counts.
 #            A CI file included from elsewhere is not seen:
 #            keep included CI files under ci/ or .gitlab/, or name them *.gitlab-ci.yml. MergedResult.IsBuildWide in the
 #            bridge is the same list; the case table tests/fixtures/merged-result-build-wide.tsv holds both to it.
@@ -52,9 +60,12 @@ function key(s) { s = tolower(s); gsub(/[\200-\377]/, "", s); return s }
 function rd(p) {
     return key(p) ~ /^(\.gitlab-ci\.yml|kyklos\.runsettings|ci\/windows-test-shards\.py|ci\/linux-test-shard\.sh|ci\/refresh-windows-test-weights\.sh|ci\/windows-test-oversize\.tsv|ci\/tests\/test-windows-shard-plan\.sh|ci\/tests\/test-windows-test-shards\.sh|ci\/tests\/test-linux-test-shard\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|bridge\/tests\/kyklosbridge\.tests\/repositorytestshardstests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
 }
+function ro(p) {
+    return key(p) ~ /^(\.gitlab-ci\.yml|\.gitlab\/ci\/export-control\.yml|ci\/check-break-glass\.sh|ci\/publish-public-marketplace\.sh|ci\/publish-public-release\.sh|ci\/check-minor-version-bump\.sh|ci\/publish-bridge-nuget-org\.sh|ci\/tests\/test-break-glass\.sh|ci\/tests\/test-publish-public-marketplace\.sh|ci\/tests\/test-publish-public-release\.sh|ci\/tests\/test-publish-bridge-nuget-org\.sh|ci\/tests\/test-publish-adversarial-round2\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh|plugins\/kyklos\/tests\/test-no-skip-checks-offer\.sh)$/
+}
 function bw(p,   l, b) {
     l = tolower(p); b = l; sub(/.*\//, "", b)
-    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads)) return 1
+    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/public-face-owners.txt" || readso)) return 1
     if (l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
     if (b ~ /^(global\.json|dotnet-tools\.json|nuget\.config|packages\.lock\.json|directory\.build\.rsp|\.editorconfig|\.gitattributes)$/) return 1
     if (b ~ /\.gitlab-ci\.ya?ml$/) return 1
@@ -69,7 +80,7 @@ MERGED_RESULT_MAX_FILES=1000
 # branch-files).
 merged_result_build_wide() {
     LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { if ($0 != "" && rd($0)) reads = 1; next }
+        NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && ro($0)) readso = 1; next }
         { exit !bw($0) }' <(printf '%s\n' "${2:-}") <(printf '%s\n' "$1")
 }
 
@@ -85,7 +96,7 @@ merged_result_overlap() {
     # First file: the branch (its keys kept); second: the target (a path whose key the branch shares, or a build-wide
     # path, printed).
     out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; next }
+        NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (ro($0)) readso = 1; next }
         (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$branch") <(printf '%s\n' "$target") | sed '/^$/d' | LC_ALL=C sort -u)"
     [ -z "$out" ] && return 0
     printf '%s\n' "$out"
@@ -93,33 +104,128 @@ merged_result_overlap() {
 }
 
 # merged_result_git_verdict <repo> <target-commit> [head] -> rc 0 admit, 1 overlap (prints paths), 2 undecidable.
+# A branch behind its target is admitted first by the tree rule (merged_result_tree_check: its merge with the target
+# yields exactly its own tree), else by the file rule (merged_result_decide); a refusal names, on its last line, why the
+# tree rule did not admit it.
 # [RiskMitigation RA-02] Every read that fails is undecidable, never admitted (fail closed).
 merged_result_git_verdict() {
-    local r="$1" target="$2" head="${3:-HEAD}" mb tfiles bfiles dfiles
+    local r="$1" target="$2" head="${3:-HEAD}" mb tfiles="" bfiles="" dfiles="" fail="" tree out rc
     git -C "$r" cat-file -e "$target^{commit}" 2>/dev/null \
         || { printf 'the target head %s is not in this clone (fetch it: git fetch origin)\n' "${target:0:8}"; return 2; }
     git -C "$r" rev-parse --verify -q "$head^{commit}" >/dev/null 2>&1 || { printf 'the branch head %s cannot be read\n' "$head"; return 2; }
     git -C "$r" merge-base --is-ancestor "$target" "$head" 2>/dev/null && return 0
-    mb="$(git -C "$r" merge-base "$target" "$head" 2>/dev/null)" \
-        || { printf 'the branch and its target share no history in this clone (a shallow clone? git fetch --unshallow)\n'; return 2; }
-    tfiles="$(_merged_result_names "$r" "$mb" "$target")" || { printf 'the files the target changed cannot be listed%s\n' "$tfiles"; return 2; }
-    bfiles="$(_merged_result_names "$r" "$mb" "$head")" || { printf 'the files the branch changed cannot be listed%s\n' "$bfiles"; return 2; }
-    # Behind with no file listed for the target is a contradiction the rule does not guess about.
-    [ -n "$tfiles" ] || { printf 'the target is ahead of the branch but no file it changed was listed\n'; return 2; }
-    # A branch behind its target that changes nothing has nothing tested to land; an empty list is not a pass either.
-    [ -n "$bfiles" ] || { printf 'no file the branch changed was listed\n'; return 2; }
-    # The files whose content differs between the branch head and the target head (a straight diff, no fork point).
-    dfiles="$(_merged_result_names "$r" "$head" "$target")" || { printf 'the files that differ between the branch and its target cannot be listed%s\n' "$dfiles"; return 2; }
+    tree="$(merged_result_tree_check "$r" "$target" "$head")"
+    if mb="$(git -C "$r" merge-base "$target" "$head" 2>/dev/null)"; then
+        tfiles="$(_merged_result_names "$r" "$mb" "$target")" || fail="the files the target changed cannot be listed$tfiles"
+        [ -n "$fail" ] || bfiles="$(_merged_result_names "$r" "$mb" "$head")" || fail="the files the branch changed cannot be listed$bfiles"
+        # The files whose content differs between the branch head and the target head (a straight diff, no fork point).
+        [ -n "$fail" ] || dfiles="$(_merged_result_names "$r" "$head" "$target")" || fail="the files that differ between the branch and its target cannot be listed$dfiles"
+    else
+        fail='the branch and its target share no history in this clone (a shallow clone? git fetch --unshallow)'
+    fi
+    out="$(merged_result_decide 1 "${tree%%$'\t'*}" "${tree#*$'\t'}" "$fail" "$tfiles" "$bfiles" "$dfiles")"; rc=$?
+    [ "$rc" -eq 0 ] || printf '%s\n' "$out"
+    return "$rc"
+}
+
+# merged_result_decide <behind> <tree-state> <tree-reason> <read-failure> <target-files> <branch-files> <differing-files>
+#   -> the decision of merged_result_git_verdict over its inputs (MergedResult.Judge in the bridge): rc 0 admits and
+#   prints the rule (not-behind, tree-identical, disjoint-files), rc 1 prints the overlapping paths, rc 2 prints why it
+#   cannot be decided; unless the tree rule admitted it, a last line says why the tree rule did not. <tree-state> and
+#   <tree-reason> are merged_result_tree_answer's; a non-empty <read-failure> means the file lists could not be read.
+merged_result_decide() {
+    local behind="$1" state="$2" why="$3" fail="$4" tfiles="$5" bfiles="$6" dfiles="$7" note out rc
+    [ "$behind" -gt 0 ] 2>/dev/null || { printf 'not-behind\n'; return 0; }
+    # [CySec] CWE-841 "Improper Enforcement of Behavioral Workflow": a branch behind its target lands without a new
+    # pipeline only when the merge yields byte for byte the tree its pipeline tested. [RiskMitigation RA-01]
+    [ "$state" = identical ] && { printf 'tree-identical\n'; return 0; }
+    note="(the tree rule did not admit it: $why)"
+    [ -z "$fail" ] || { printf '%s\n%s\n' "$fail" "$note"; return 2; }
     if [ "$(printf '%s\n' "$tfiles" | wc -l)" -ge "$MERGED_RESULT_MAX_FILES" ] || [ "$(printf '%s\n' "$bfiles" | wc -l)" -ge "$MERGED_RESULT_MAX_FILES" ] \
        || [ "$(printf '%s\n' "$dfiles" | wc -l)" -ge "$MERGED_RESULT_MAX_FILES" ]; then
-        printf 'a file list reached %s entries, too many to compare here\n' "$MERGED_RESULT_MAX_FILES"; return 2
+        printf 'a file list reached %s entries, too many to compare here\n%s\n' "$MERGED_RESULT_MAX_FILES" "$note"; return 2
     fi
+    # Behind with no file listed for the target is a contradiction the rule does not guess about.
+    [ -n "$tfiles" ] || { printf 'the target is ahead of the branch but no file it changed was listed\n%s\n' "$note"; return 2; }
+    # A branch behind its target that changes nothing has nothing tested to land; an empty list is not a pass either.
+    [ -n "$bfiles" ] || { printf 'no file the branch changed was listed\n%s\n' "$note"; return 2; }
     # A target-side file the branch head already holds identically changes nothing on the merge: it never counts.
     tfiles="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
         NR == FNR { if ($0 != "") differs[key($0)] = 1; next }
         $0 != "" && (key($0) in differs) { print }' <(printf '%s\n' "$dfiles") <(printf '%s\n' "$tfiles"))"
-    [ -n "$tfiles" ] || return 0
-    merged_result_overlap "$tfiles" "$bfiles"
+    out="$(merged_result_overlap "$tfiles" "$bfiles")"; rc=$?
+    if [ "$rc" -eq 0 ]; then printf 'disjoint-files\n%s\n' "$note"; else printf '%s\n%s\n' "$out" "$note"; fi
+    return "$rc"
+}
+
+# merged_result_tree_check <repo> <target-commit> <head> -> prints "<state><TAB><reason>" (merged_result_tree_answer)
+#   for git merge-tree --write-tree <head> <target-commit> over the objects of <repo>, bounded by
+#   MERGED_RESULT_TREE_SECONDS (default 60). KYKLOS_MERGED_TREE_RULE=0 (or off, false, no) switches the tree rule off.
+#   The merge never runs under the clone's own attribute sources (its .gitattributes, info/attributes,
+#   core.attributesFile, the user's and the system's git configuration, which can name a merge driver that turns a
+#   conflict clean): it runs in a throwaway bare repository that borrows the clone's objects (an alternate) and whose
+#   own info/attributes holds "* merge=text -filter", which outranks every .gitattributes, with the user's and the
+#   system's configuration left out; the merged tree is written there, never into the clone. This is the same override
+#   the bridge's mirror merges under. Any step that fails is "unavailable" (the file rule then decides).
+# [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": no merge attribute or driver from any
+# source the clone or its user configures can make a merge look tree-identical.
+merged_result_tree_check() {
+    local r="$1" target="$2" head="$3" out rc merged branch tc hc common objects
+    # The one switch reader; when it did not load, the call fails and the rule stays on (the Launcher's default).
+    kyklos_control_off "${KYKLOS_MERGED_TREE_RULE:-}" && { merged_result_tree_answer off '' ''; return 0; }
+    tc="$(git -C "$r" rev-parse -q --verify "$target^{commit}" 2>/dev/null)" && hc="$(git -C "$r" rev-parse -q --verify "$head^{commit}" 2>/dev/null)" \
+        || { merged_result_tree_answer missing '' ''; return 0; }
+    common="$(git -C "$r" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [ -n "$common" ] \
+        || { printf 'unavailable\tthe git folder of the clone cannot be read\n'; return 0; }
+    objects="$common/objects"
+    [ -d "$objects" ] || { printf 'unavailable\tthe object folder of the clone cannot be found\n'; return 0; }
+    out="$(_merged_result_isolated_merge "$objects" "$hc" "$tc")"; rc=$?
+    [ "$rc" -eq 125 ] && { printf 'unavailable\tthe scratch repository for the merge cannot be prepared\n'; return 0; }
+    [ "$rc" -eq 124 ] && rc=timeout
+    merged="$(printf '%s\n' "$out" | head -1)"
+    branch="$(git -C "$r" rev-parse -q --verify "$hc^{tree}" 2>/dev/null)"
+    merged_result_tree_answer "$rc" "$merged" "$branch"
+}
+
+# _merged_result_isolated_merge <objects> <head> <target> -> git merge-tree --write-tree's output and exit code, run in a
+#   new bare repository in a scratch folder that borrows <objects>, with "* merge=text -filter" as its own attributes and
+#   no user or system configuration; exit 125 when the scratch repository cannot be prepared. It runs in a subshell
+#   whose exit trap removes the scratch folder on every way out: a normal end, a failure, a timeout or an interrupt.
+_merged_result_isolated_merge() (
+    objects="$1"; head="$2"; target="$3"
+    scratch="$(mktemp -d)" || exit 125
+    trap 'rm -rf -- "${scratch:?}"' EXIT
+    trap 'exit 130' INT TERM HUP
+    s="$scratch/merge.git"
+    # The user's and the system's configuration (core.attributesFile, merge drivers) never reach the merge.
+    isolated=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES
+        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$s" XDG_CONFIG_HOME="$s")
+    "${isolated[@]}" git init -q --bare "$s" >/dev/null 2>&1 || exit 125
+    printf '%s\n' "$objects" > "$s/objects/info/alternates" || exit 125
+    { mkdir -p "$s/info" && printf '* merge=text -filter\n' > "$s/info/attributes"; } || exit 125
+    "${isolated[@]}" timeout "${MERGED_RESULT_TREE_SECONDS:-60}" git -C "$s" -c core.attributesFile=/dev/null -c merge.renames=true \
+        merge-tree --write-tree "$head" "$target" 2>/dev/null
+)
+
+# merged_result_tree_answer <merge-tree> <merged-tree> <branch-tree> -> prints "<state><TAB><reason>": the reading of
+#   one git merge-tree --write-tree run (MergedTreeAnswer.FromMergeTree in the bridge). <merge-tree> is its exit code,
+#   "timeout", "missing" (a head is not in the clone) or "off". State: identical (two equal tree ids), differs, conflict
+#   (exit 1), unavailable (any other exit, a missing head, no tree id) or off. Only identical admits a branch.
+# [CySec] Prevents CWE-636 "Not Failing Securely": every answer that is not two equal, well-formed tree ids is not
+# identical.
+merged_result_tree_answer() {
+    local mt="$1" merged="$2" branch="$3"
+    case "$mt" in
+        off) printf 'off\tthe tree rule is switched off for this project (KYKLOS_MERGED_TREE_RULE)\n'; return 0 ;;
+        missing) printf 'unavailable\ta head is not in this clone\n'; return 0 ;;
+        timeout) printf 'unavailable\tgit merge-tree did not finish within its time limit\n'; return 0 ;;
+        1) printf 'conflict\tthe merge with the target conflicts\n'; return 0 ;;
+        0) ;;
+        *) printf 'unavailable\tgit merge-tree failed (exit %s)\n' "$mt"; return 0 ;;
+    esac
+    [[ "$merged" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { printf 'unavailable\tgit merge-tree answered no tree id\n'; return 0; }
+    [[ "$branch" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { printf 'unavailable\tthe tree of the branch head could not be read\n'; return 0; }
+    if [ "$merged" = "$branch" ]; then printf 'identical\t\n'; else printf 'differs\tthe merge with the target changes the tested tree\n'; fi
 }
 
 # _merged_result_names <repo> <from> <to> -> the paths changed between the two commits, one per line, renames under

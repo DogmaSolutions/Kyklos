@@ -157,5 +157,18 @@ the outcome with a fresh status/logs check rather than a captured summary line.
 - Settings validation: a default-constructed settings object must FAIL `ValidateDataAnnotations(recursive:
   true)`; real values must pass.
 - The isolated unit test is the ground truth.
+
+### User-interface tests
+
+- Every user-interface fix gets its own browser test, one that fails on the code before the fix.
 - Locate GUI elements semantically (`GetByRole`/`GetByText`/`GetByLabel`), never by position (`.Nth`,
   `nth-child`) or layout CSS class.
+- Assert what the page shows (the text, the field's value, the enabled or selected state), not only that an
+  element exists or that a request was sent.
+- Test a user-interface change for completeness: list the elements it touches against the scenarios that apply
+  (first load, create, edit, delete, empty list, invalid input, server error) and give every pair a test or a
+  stated reason why it does not apply.
+- Every path that writes data gets one test that forces the write to fail and asserts that the page shows the
+  error and keeps no half-saved change.
+- When the person switches context (another record, tab, project or user), assert that nothing from the previous
+  context is still shown or still applied.
