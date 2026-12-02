@@ -16,7 +16,7 @@ Hooks run on every action the agent takes, such as running a command, editing a 
 
 A [hook](#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) that blocks always says why, and what the agent should do instead.
 
-**Human languages.** The hooks' messages and the skills are in English. Two rules read the agent's own words, and they match English phrasing only: the stop rule (it refuses a "which one next?" or "should I continue?" question, and counts a turn as waiting for you only when its text ends with `?` or carries the owner-blocker question that starts `Blocked on you:`) and the rule on questions asked through Claude Code's question tool. Every other rule reads commands, files, branch names, commits and tool calls, so it works whatever language you and the agent use; commit messages keep their fixed English type words (`feat`, `fix`, ...) and `Refs:` footer.
+**Human languages.** The hooks' messages and the skills are in English. Two rules read the agent's own words, and they match English phrasing only: the stop rule (it refuses a "which one next?" or "should I continue?" question, and counts a turn as waiting for you only when its text ends with `?` or carries the owner-blocker question that starts `Blocked on you:`, and checks every claim that something waits on you) and the rule on questions asked through Claude Code's question tool (which checks the same claims). Every other rule reads commands, files, branch names, commits and tool calls, so it works whatever language you and the agent use; commit messages keep their fixed English type words (`feat`, `fix`, ...) and `Refs:` footer.
 
 **Programming languages.** The source-control, safety and momentum rules work for any language. Among the quality rules, the failed-test rule reads `dotnet test` and Bridge test runs, the test quality rule reads C# test files, the configuration rule reads C# code, the automatic-merge rule asks for test evidence when C# files changed, and the script formal check reads bash, PowerShell and batch files. The full list is in [Supported languages and tools](SUPPORT_MATRIX.md).
 
@@ -67,13 +67,45 @@ end **only** when one of these holds:
 - **the agent has asked the user a real question**: one only a person can answer (an irreversible or outward-facing action, or information only they hold), asked with its full context, the references
   involved and the effect of each option. When the agent cannot go on until the person does something only they can do, it asks in one recognisable form, the
   owner-blocker question: a line that starts `Blocked on you:`, says what only the person can do and why, and ends with a question mark. The stop rule accepts that turn even when
-  a short note follows the question, and the rule on Claude Code's question tool accepts the same form with no override. Every story that such a question (or any question to you)
-  names must really be blocked on you first: it carries the `status::blocked-on-user` label with the asking note as its recorded blocker (`story block <id> --kind user --on <note link>`).
-  A story that is not makes both stop rules refuse the turn once, naming the story and that command; a status that cannot be read, or a story that still has an open task the agent can
-  work, lets the turn end with a note, or
+  a short note follows the question, and the rule on Claude Code's question tool accepts the same form with no override. Both rules apply the same check (the question tool's rule whether or not work is open, and it reads the turn so far); the stop rule, with open work, accepts it only when it is verified:
+  - nothing the agent started is still running. A `Blocked on you:` line is never a way to wait: while a guaranteed wake (a Monitor with a time limit) is live, the turn ends on the quiet
+    wait and the line is neither judged nor counted; while a background command or helper still runs with no such Monitor, the refusal leads with "arm a Monitor";
+  - every item it names (or any question to you names) is really blocked on you: it carries the `status::blocked-on-user` label with the asking note as its recorded blocker
+    (`story block <id> --kind user --on <note link>`). Each item is read in its own project: a `group/project#<n>` reference, or a link to the issue or to a note on it, names the
+    project; a bare number means the session's own project. The check fails closed: a status that cannot be read, a story that still has an open task the agent can work, one blocked
+    on something else, a bare number that is not a story of the session's project, or reads that took too long each refuse the turn, naming the cause and the block command;
+  - it names the item and its asking note: a `Blocked on you:` line that names no item cannot be verified and is refused. A wait that has no story (a host only you can start) is asked on an open issue
+    about it, and the line links that asking note: such an issue needs no story label, but the re-read and the reminder rules below apply to it;
+  - the agent re-read each asking note in the turn that ends, with a read that shows the note itself: the Bridge's `story_read` of the item's notes, on a page that holds that note,
+    as the tool calls in the transcript show. Other reads (`coordination_show`, `story structure`) and the agent's own words never count, because they cannot show a tick. A ticked
+    box found by that read refuses the turn: you answered, and the agent acts on it;
+  - it is not the same reminder again: the same items and notes, with no new answer from you, end a turn at most once every `CONTINUE_GUARD_OWNER_REMINDER_HOURS` (default 4); the
+    wording does not matter. Waiting on you is a wait (a Monitor on the asking note), not a new question. A turn counts only once it really ended, so a stop that another rule refused
+    can be retried. A reminder after that time links the asking note and restates the context, the references, why it is yours and the effect of each option;
+  - every claim in the message that something waits on you holds (see "Claims that something waits on you" below); or
 - **the session's [health report](#the-health-report-at-session-start) has a red result that still stands, and the agent reported it**: a check of the doctor answered "no" at this session's start, the
   Bridge's doctor still answers "no" for it, and the agent's closing message names that check without asking which work to do next. Only the doctor hook writes that result, keyed by the
   session, so the agent cannot create it; a doctor that could not run leaves none, and a green re-run clears it.
+
+**Claims that something waits on you.** Any closing message, and any question in Claude Code's question tool, that says something waits on you, in
+any wording, is checked at every stop, with or without open work. A claim is read by structure, not from a phrase list: a sentence addressed to you
+(second person, or your role or account names from the setting `KYKLOS_OWNER_NAMES`, default `owner`) that carries an obligation, a decision, a
+wait or a request ("still waits on you", "your call", "up to you", "needs a call from you", "until you answer", "please tick ...", a list of note
+numbers, the `Blocked on you:` line). When a sentence addressed to you names an item and its kind is unclear, it counts as a claim: the cost is a
+reworded sentence, never a missed claim. It is accepted only when every item it names is blocked on you now (read live in its own project, with that
+note as its recorded blocker) and the message carries the full link of each asking note. A claim that names only bare numbers, or no item, is
+refused, and every refusal lists the items blocked on you now with their links. A status report that claims nothing ("still waiting on the
+pipeline") is never checked; a clause whose own words negate, report or settle it ("nothing at all is waiting on you", "I checked whether the story
+waits on you; it is not", "as you asked"), informing wording next to an item (what the agent did for you, thanks to your review, what you can now do, a
+later "nothing else is open", unless that sentence or the next one holds a request or an ownership word such as "yours", "your move",
+"needs a decision", "is on you", "pending from you", "could you", "please" or "once you approve"; informing wording governs only its
+own clause), a lead-in whose list is "none", and quoted words are not claims, and the items of a claim come only from
+its claiming clause. Asking and blocking are one step: `story ask <n> --file <file> --searched "<what was looked at>"` posts the note and blocks the
+story on it; if the block cannot be set (a refusal, a failure, a post whose id the tracker does not answer and that cannot be found by its text),
+the note is retired and the command fails, naming the cause; if even the retire fails, the failure names the note and the drift check below reports
+it (`story note` posts any other note, and refuses one that reads as an ask). The doctor's `stories.ask-drift` check, also shown at session start,
+lists any block on you whose asking note is missing, retired or answered, and any open ask on an item not blocked on you, each with the command that
+fixes it.
 
 "Waiting for CI" is not a reason to stop: the agent works on another item, or arms a watch that wakes it when the pipeline finishes. A blocker stops only the steps that depend on it, never the whole
 queue. Messages addressed to the agent (from a person or another agent) must be answered before the turn can end.

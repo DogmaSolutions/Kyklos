@@ -10,9 +10,13 @@
 # WHAT IT DOES  -  at Stop, BLOCK the stop while open in-scope work remains, unless a VALID motivation holds:
 #   * work-complete    -  no open in-scope work item (verified against GitLab; cannot be gamed).
 #   * awaiting-user    -  the last assistant turn poses a question / used AskUserQuestion. An owner-blocker question
-#                         ("Blocked on you: ... ?") counts only when every story it names is blocked on the user
-#                         (lib/owner-block-check.sh, the one check the story-ask guard shares); otherwise the refusal
-#                         names each such story and its `story block <id> --kind user --on <note link>` command.
+#                         ("Blocked on you: ... ?") with open work counts only when it is verified (see OWNER-BLOCKER
+#                         STOP below): nothing the agent started still runs, it names at least one item, every item it
+#                         names is blocked on the user in its own project (lib/owner-block-check.sh, the one check the
+#                         story-ask guard shares, fail closed), each asking note's body was read in the turn that ends
+#                         with no tick found, and the same items and notes did not end another turn within
+#                         CONTINUE_GUARD_OWNER_REMINDER_HOURS; otherwise the refusal
+#                         names the cause first, with the `story block <id> --kind user --on <note link>` command.
 # There is DELIBERATELY no agent-usable stop marker at all (neither the old silent "stop-ok" NOR a "continue-blocked"
 # reason file): ANY file the agent can touch, it will eventually abuse to self-pause - including declaring a "CI wait"
 # a blocker when it has OTHER open stories to work. So the ONLY ways to stop are the two the agent CANNOT self-author:
@@ -59,6 +63,7 @@
 # CONFIG (standards.env / env; all optional): CONTINUE_GUARD=on|off (default on) ; CONTINUE_GUARD_STUCK_TURNS (3) ;
 # CONTINUE_GUARD_WATCH_TTL_MINUTES (30) and CONTINUE_GUARD_AGENT_TTL_MINUTES (480), the live-worker bounds ;
 # CONTINUE_GUARD_STALE_NUDGE=on|off (default on), CONTINUE_GUARD_NUDGE_READ_MAX (20), CONTINUE_GUARD_NUDGE_TIME_BUDGET (15) ;
+# CONTINUE_GUARD_OWNER_REMINDER_HOURS (4), the window within which the same owner-blocker is accepted once ;
 # SCOPE - a cross-project agent sets CONTINUE_GUARD_PROJECTS (comma project ids) and/or CONTINUE_GUARD_GROUPS (comma
 # group ids) to span its whole backlog; unset => the single CONTINUE_GUARD_PROJECT (defaults to KYKLOS_ISSUES_PROJECT)
 # - back-compat. CONTINUE_GUARD_DIRECTIVE: directive (keep-rolling) is the DEFAULT for every container; set =off to
@@ -142,8 +147,8 @@ allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_
 _cg_block_json() {
     rm -f "$FREE_FILE" 2>/dev/null || true   # a block ends a run of stops let through on a wait (F4)
     local r="$1"; [ -n "${_CG_NUDGE_TEXT:-}" ] && r="$r $_CG_NUDGE_TEXT"
-    # An owner-blocker stop that was not accepted says why, with the exact block command per story.
-    [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="$r Your 'Blocked on you:' stop was not accepted: a story it names is not blocked on the user (status::blocked-on-user with the asking note as its blocker). Block it first, then end the turn again: ${_CG_OWNER_BLOCK_PENDING}."
+    # An owner-blocker stop that was not accepted says why FIRST (the cause and the remedy), before the general doctrine.
+    [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="${_CG_OWNER_BLOCK_PENDING} $r"
     r="$(kyklos_json_escape "$(printf '%s' "$r" | tr '\n' ' ')")"   # a reason stays one line; the shared escaper covers the rest
     printf '{"decision":"block","reason":"%s"}' "$r"
 }
@@ -325,27 +330,18 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     # a sentence, a quote or code). It need not be the last sentence (a short note may follow it). The whole message is
     # checked again for a prioritization question, so the marker never turns "which next?" into a blocker. This is the allowed way to end a turn on a
     # blocker only the person can resolve, when the AskUserQuestion path would need an override marker.
-    # A block on the owner is real before the agent says so: every story the message names there must be blocked on the
-    # user (the one shared check, lib/owner-block-check.sh, the same the story-ask guard asks). A story that is not makes
-    # the stop no awaiting-user stop at all (no trailing-question fallback either); _CG_OWNER_BLOCK_PENDING names it and
-    # its block command for the refusal. A status that cannot be read, or a story with an open task that can still be
-    # worked, lets the owner-blocker stop through with a note on stderr (never a wedge; the stuck-breaker bounds repeats).
+    # A block on the owner is real before the agent says so, and it is never a way to wait. The owner-blocker stop is
+    # therefore not judged here but DEFERRED (_CG_OB_TEXT) until the open work and the waits are known: with no open work
+    # the stop passes as always; while a guaranteed wake is live the quiet wait answers and the line is neither needed
+    # nor counted; while work the agent started still runs with no guaranteed wake, the refusal leads with the
+    # arm-a-Monitor remedy; otherwise _cg_owner_blocker_decide (below) applies the one shared check
+    # (lib/owner-block-check.sh, which fails closed), the same-turn re-read of each asking note and the reminder window.
+    # A refused owner-blocker stop is no awaiting-user stop at all (no trailing-question fallback either).
     if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text"; then
         # The whole closing message is checked for a prioritization question, so none can sit before or after the marker.
         if ! ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')"; then
-            if ! command -v owner_block_pending >/dev/null 2>&1; then
-                { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_block_pending owner_block_command; } 2>/dev/null \
-                    || { log "WARNING: the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}); the owner-blocker stop is accepted without checking that its stories are blocked on the user."; return 0; }
-            fi
-            local pending piid _pproj plink
-            pending="$(owner_block_pending "$text")"
-            [ -n "$pending" ] || return 0
-            while IFS=$'\t' read -r piid _pproj plink; do
-                [ -n "$piid" ] || continue
-                _CG_OWNER_BLOCK_PENDING="${_CG_OWNER_BLOCK_PENDING:+$_CG_OWNER_BLOCK_PENDING ; }story $piid: $(owner_block_command "$piid" "$plink")"
-            done <<<"$pending"
-            log "owner-blocker stop NOT accepted: the closing message says the owner must act, but a story it names is not blocked on the user (${_CG_OWNER_BLOCK_PENDING})."
             printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0
+            _CG_OB_TEXT="$text"
             return 1
         fi
     fi
@@ -354,7 +350,53 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     return 1
 }
 _trans="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
-_CG_OWNER_BLOCK_PENDING=""
+_CG_OWNER_BLOCK_PENDING=""; _CG_OB_TEXT=""
+
+# (2b) OWNER-WAITING CLAIMS, with or without open work: a closing message that says something waits on the owner, in
+# any wording ("still wait on you", "your two decisions are still open", "needs your agreement", ...), is a stop only
+# when the claim is true now. The one shared claim check (owner_claim_verify, lib/owner-block-check.sh) requires that
+# the claim names each item, that every item is blocked on the user now (read live, in its own project, with its asking
+# note as the recorded blocker) and that the message carries the full link of each asking note; a bare note number or a
+# claim with no item is refused with the owner's live blocked items and their links. A refused claim blocks the stop
+# with the cause; the agent fixes the block or drops the claim. A message in the owner-blocker form ("Blocked on you:
+# ... ?") is judged where that form is judged: with open work by the owner-blocker verification, which applies this same
+# claim check (owner_block_verify); with no open work or a red doctor result, by _cg_owner_blocker_claims before the
+# stop is allowed; while a guaranteed wake is live the quiet wait answers and the line is not judged.
+# Fail closed: a check that does not load or cannot read refuses a message that reads as a claim.
+# [CySec] CWE-636 (Not Failing Securely): an owner-waiting claim that cannot be verified never ends a turn.
+# _cg_owner_claim_gate <text> <lead> -> returns when the text holds no claim or every claim holds; else blocks the stop.
+_cg_owner_claim_gate() {
+    local text="$1" lead="$2"
+    [ -n "$text" ] || return 0
+    if ! command -v owner_claim_verify >/dev/null 2>&1; then
+        if ! { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_claim_verify owner_block_verify owner_block_judge owner_block_command; } 2>/dev/null; then
+            printf '%s' "$text" | grep -ciE '(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)' >/dev/null || return 0
+            emit_block "$lead the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so the claim cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
+        fi
+    fi
+    owner_claim_verify "$text" && return 0
+    log "owner-waiting claim NOT accepted:${OWNER_CLAIM_REFUSAL}"
+    emit_block "$lead${OWNER_CLAIM_REFUSAL} The owner sees what waits on them as the items blocked on them in the tracker, so a claim is true only when each item it names is blocked on the owner on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and sets that block in one step) and the message links each asking note in full. Fix that, or remove the claim from the message, then end the turn again."
+}
+# A stop with no transcript, or none with an assistant entry, has no closing message to read, so there is no claim to
+# check and the check passes. It does not fail closed there: every stop of a harness that gives no transcript would then
+# be refused with nothing the agent could change, a wedge for the whole guard; the open-work checks below still run.
+_cg_owner_claim_check() {
+    local t="${1:-}" last text
+    [ -n "$t" ] && [ -f "$t" ] || return 0
+    last="$(tail -n 800 "$t" 2>/dev/null | jq -rc 'select((.type=="assistant") or (.message.role=="assistant") or (.role=="assistant"))' 2>/dev/null | tail -1)"
+    [ -n "$last" ] || return 0
+    text="$(printf '%s' "$last" | jq -r '[(.message.content // .content) | if type == "string" then . else (.[]? | select(type == "object" and .type == "text") | .text // empty) end] | join("\n")' 2>/dev/null || true)"
+    command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text" && return 0   # judged with that form
+    _cg_owner_claim_gate "$text" "BLOCKED (continue-guard): your closing message says something waits on the owner, and that claim does not hold now:"
+}
+# _cg_owner_blocker_claims -> before a stop with an owner-blocker line is allowed for another reason (no open work, a red
+# doctor result), the line's claims are checked as every other claim.
+_cg_owner_blocker_claims() {
+    [ -n "${_CG_OB_TEXT:-}" ] || return 0
+    _cg_owner_claim_gate "$_CG_OB_TEXT" "Your 'Blocked on you:' stop was not accepted:"
+}
+_cg_owner_claim_check "$_trans"
 if _cg_awaiting_user "$_trans"; then allow "awaiting-user (a question was posed this turn)  -  allowing this stop."; fi
 
 # (3b) a red doctor result THIS session, reported to the person -> allow. The doctor hook (SessionStart) writes, per session, the
@@ -409,7 +451,7 @@ _cg_doctor_red_allows() {   # $1 = transcript path; return 0 iff a red doctor re
     fi
     return 0
 }
-if _cg_doctor_red_allows "$_trans"; then allow "doctor-red (the session's doctor result has a no: ${_cg_doctor_red_reds}, reported to the person)  -  allowing this stop."; fi
+if _cg_doctor_red_allows "$_trans"; then _cg_owner_blocker_claims; allow "doctor-red (the session's doctor result has a no: ${_cg_doctor_red_reds}, reported to the person)  -  allowing this stop."; fi
 
 # (4) mode + open in-scope work. Echo a space-separated list of open story iids, or the literal ERR (fail-open).
 # directive mode = block on ANY open scope story ("keep rolling"). This is the DEFAULT: on by default for
@@ -814,7 +856,7 @@ _cg_stale_nudge() {
     { printf '%s' "$newcache" > "$cache.$$" && mv -fT -- "$cache.$$" "$cache"; } 2>/dev/null || rm -f -- "${cache:?}.$$" 2>/dev/null || true
     [ -n "$unchecked" ] && log "stale-story nudge: not checked this stop (notes unreadable, or past the read cap of $max / ${budget}s):$unchecked."
     [ -n "$stale" ] || return 0
-    _CG_NUDGE_TEXT="Stories with delivered work and no note about it:${stale%;}. Post one note on each saying what that commit or merge delivered (the requirements it covers, and whether it is on a branch, merged or released), with the bridge's story_note verb or 'story ask <id> --file <note>'; this is a reminder and does not decide whether you may stop."
+    _CG_NUDGE_TEXT="Stories with delivered work and no note about it:${stale%;}. Post one note on each saying what that commit or merge delivered (the requirements it covers, and whether it is on a branch, merged or released), with the bridge's story_note verb or 'story note <id> --file <note>'; this is a reminder and does not decide whether you may stop."
     return 0
 }
 
@@ -1056,7 +1098,7 @@ if [ -n "$_cg_parked_scope" ] && [ -n "$_open" ]; then
 fi
 _open="$(printf '%s' "$_open" | tr -s ' ' | sed 's/^ *//; s/ *$//')"
 _cg_stale_nudge
-[ -z "$_open" ] && allow "no open in-scope work  -  work-complete, allowing stop.$(_cg_waiting_note)"
+[ -z "$_open" ] && _cg_owner_blocker_claims && allow "no open in-scope work  -  work-complete, allowing stop.$(_cg_waiting_note)"
 
 _count="$(printf '%s\n' $_open | grep -c .)"
 _sig="$(printf '%s\n' $_open | sort | tr '\n' ' ' | sed 's/ *$//')"
@@ -1178,6 +1220,52 @@ if [ -n "$_QW_WAKE" ]; then
     rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" 2>/dev/null || true
     _cg_end_allowed
 fi
+
+# OWNER-BLOCKER STOP (deferred from step 3; reached only with open work and no quiet wait). The stop is accepted only
+# when all of these hold, else _CG_OWNER_BLOCK_PENDING names the cause first in the block:
+#   - no work the agent started is still running (a live wake source that is not a guaranteed wake, or a live
+#     background worker of the transcript): a 'Blocked on you:' line is never a way to wait, the remedy is a bounded
+#     Monitor, and the quiet wait then answers;
+#   - every item the message names resolves in its own project and is blocked on the user with its asking note as the
+#     recorded blocker (lib/owner-block-check.sh, strict, fail closed);
+#   - it names at least one item: an owner-blocker that names none cannot be verified and is refused ("name the item and
+#     its asking note");
+#   - the turn that ends holds a read that shows each asking note's current body (owner_block_fresh_reads: the bridge's
+#     story_read issue_notes answer holding that note), and that read shows no ticked box;
+#   - the same owner-blocker (the same set of items and notes, no new written answer) did not END another turn within
+#     CONTINUE_GUARD_OWNER_REMINDER_HOURS (default 4); after that window a reminder carries the asking note's link. The
+#     key is the set of items and notes, never the wording. An accepted stop is recorded as pending and counts only once
+#     the transcript shows that turn really ended (a prompt or a notification followed it); a stop another Stop hook
+#     refused (its "Stop hook feedback" follows) is dropped, so the agent's retry of the same line is no repeat.
+# [CySec] CWE-636 (Not Failing Securely): every doubt (a lib that did not load, no clock, an unwritable record) refuses.
+_cg_owner_blocker_decide() {
+    local text="$_CG_OB_TEXT" live running w lead="Your 'Blocked on you:' stop was not accepted:"
+    if [ -n "${_live+x}" ]; then live="$_live"; else live="$(_cg_live_watch "$_trans")"; fi
+    running="$(printf '%s\n' ${_QW_ALIVE:-} | sed 's/^[a-z]*://' ; printf '%s\n' $live)"
+    running="$(for w in $running; do case " ${_QW_GONE:-} " in *" $w "*) : ;; *) printf '%s\n' "$w" ;; esac; done | sort -u | tr '\n' ' ' | sed 's/ *$//')"
+    if [ -n "$running" ]; then
+        _CG_OWNER_BLOCK_PENDING="$lead work you started is still running [${running}] and no guaranteed wake is armed, and an owner-blocker line is never a way to wait for it. Arm a Monitor with a timeout of at most ${WAKE_CAP_MINUTES:-60} minutes that watches that work (its output file, its pipeline); while it is live your stop passes quietly (Quiet Wait) and needs no 'Blocked on you:' line. Use the owner-blocker form only when nothing you started is running and only the owner can unblock you."
+        log "owner-blocker stop NOT accepted: work is still running [${running}] with no guaranteed wake."
+        return 0
+    fi
+    if ! command -v owner_block_verify >/dev/null 2>&1; then
+        if ! { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_block_verify owner_block_judge owner_block_command; } 2>/dev/null; then
+            _CG_OWNER_BLOCK_PENDING="$lead the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so whether its items are blocked on you cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
+            log "owner-blocker stop NOT accepted: the shared owner-block check did not load."
+            return 0
+        fi
+    fi
+    # The one shared verification (lib/owner-block-check.sh): an item named, each blocked on the user in its own project,
+    # each asking note re-read this turn with no tick, and the reminder window (recorded as pending on acceptance).
+    if ! owner_block_verify "$text" "$_trans" "${_qw_session:-}" "$STATE_DIR"; then
+        _CG_OWNER_BLOCK_PENDING="$lead${OWNER_BLOCK_REFUSAL}"
+        log "owner-blocker stop NOT accepted:${OWNER_BLOCK_REFUSAL}"
+        return 0
+    fi
+    allow "awaiting-user (an owner-blocker stop: every item it names is blocked on the user and its asking note was re-read this turn)  -  allowing this stop."
+}
+
+[ -n "$_CG_OB_TEXT" ] && _cg_owner_blocker_decide
 
 # (5) stuck-breaker: unchanged open set across K blocked stops -> release + surface.
 K="${CONTINUE_GUARD_STUCK_TURNS:-3}"; case "$K" in ''|*[!0-9]*) K=3 ;; esac; [ "$K" -lt 1 ] && K=1

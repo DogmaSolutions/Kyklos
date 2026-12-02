@@ -11,7 +11,7 @@ Two rules apply everywhere:
 
 **First step for any problem: run the doctor.** The doctor checks the configuration actively (it reaches the addresses, tries the tokens, resolves the project numbers) and says what will and will not work. The agent runs it with the `health` skill (`/kyklos:health`), a person with the **Check** button of the Launcher or the **Health** tab of the Bridge. Many of the symptoms below are listed in its report with the same fix. Every finding that needs you says, in plain words, what is wrong and why it matters, then lists numbered steps to fix it, each one action that names where to do it (the configuration, the tab, the field and the button of the Launcher), ending with pressing **Check** again.
 
-Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Commit blocked](#commit-blocked) · [Blocked: the rules have not been re-read](#blocked-the-rules-have-not-been-re-read) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
+Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Story close blocked: a companion that declares no topology](#story-close-blocked-a-companion-that-declares-no-topology) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Commit blocked](#commit-blocked) · [Blocked: the rules have not been re-read](#blocked-the-rules-have-not-been-re-read) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
 
 ## Push refused
 
@@ -106,6 +106,16 @@ Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full
 
 Other close refusals name their own cause: a commit citing the story that is not yet on the trunk (merge it first), a deliverable not on the remote (push it), or `cannot verify the close` (the Bridge or tracker did not answer: retry; `BLOCKED (story-close-guard): ... JSON reader ... did not load` is a [broken install](#broken-install)). A gap in a measured row (coverage below the floor) is settled by tests; an override is the owner's decision.
 
+## Story close blocked: a companion that declares no topology
+
+**You see:** a close refused with `this story's repository does not declare a companion topology in .claude/standards.env on <trunk> (...)`, either as the reason a jumped phase history cannot be repaired (`never ENTERED ssdlc:phase::Implementation`) or under the fresh-review rule (`commit <id> changed covered code but has no time the remote received it: ...`).
+
+**Cause:** a companion repository takes commits straight on its trunk, without a merge request. The close dates that work by the push that brought each commit to the trunk, which it reads only for a repository that declares itself a companion. It reads the declaration from the repository's own `.claude/standards.env` **as committed on its default branch**, never from the Launcher's configuration or the working tree: `KYKLOS_PROJECT_TOPOLOGY` (`PriComPubSou` or `PriComPriSou`), or, when no topology is set, the older `KYKLOS_REPO_SHAPE=companion` that earlier repository-model interviews wrote. A file with neither (or an unknown value, or a topology that contradicts the shape, or a file the remote reports as not found, which may also mean a missing branch or no access to the project) declares no companion, so the trunk commits stay undated and the close cannot tell whether the adversarial review came after the work.
+
+**Confirm (agent):** read the committed file: `git show origin/<trunk>:.claude/standards.env`. The doctor's `configuration.standards-drift` check warns about the same file when it declares an unknown or contradicting model, the companion shape without a topology, or nothing at all in a workspace that holds a nested source.
+
+**Fix (agent):** if the repository is a companion, run the repository-model interview (the `ssdlc-repo-model` skill), which writes `KYKLOS_PROJECT_TOPOLOGY` into the file; commit the file and push it to the trunk, then run `story close <id>` again. The close then reads the pushes and repairs the phase history from the evidence, when the rest of the evidence holds. If the repository is not a companion, its story work reaches the trunk only through its merge request: push the story branch and open the merge request, which dates the work.
+
 ## Story close blocked: signed spec items no longer declared
 
 **You see:** a close or `proof_validate` finding under `proof-discipline` that reads `the signed spec items R2 are gone from the whole description and it was edited since the signed copy only by agent, none of them an owner account (Agile:Acceptance:OwnerAccounts, ...). Fix in one step: ...`
@@ -181,6 +191,54 @@ and launch the project again. The removal is then only reported, never refused. 
 **Why:** several stops in a row were let through because a wait was running, with no new tool call and no prompt from the person in between (the budget: `CONTINUE_GUARD_FREE_STOPS`, default 10, or `CONTINUE_GUARD_FREE_MINUTES`, default 90). The same message appears when the guard's clock or state folder cannot be read.
 
 **What to do:** check that each wait is still running and will notify you, stop or re-arm the ones you no longer need, and work an open item meanwhile. The next stop is judged afresh.
+
+## Stop blocked: your 'Blocked on you:' stop was not accepted
+
+**Message:** `Your 'Blocked on you:' stop was not accepted: <cause> ...`, at the start of the continue guard's block, or `BLOCKED (ask-user-guard): your 'Blocked on you:' question was not accepted: <cause> ...` for a question asked through Claude Code's question tool (the story-ask guard gives the same causes as `Story <n>: <cause>`).
+
+**Why:** a stop with open work that ends on the owner-blocker line is accepted only when it is verified. The cause names what failed:
+
+- **work you started is still running** and no guaranteed wake is armed: the line is never a way to wait. Arm a Monitor with an explicit time limit of at most `WAKE_CAP_MINUTES` (default 60) on that work; while it is live the stop passes quietly (Quiet Wait) and needs no owner-blocker line.
+- **an item is not verified as blocked on you**: its status could not be read (no Bridge, or the Bridge or tracker did not answer), it still has an open task you can work, it is blocked on something else, it has no task section the check recognises, the reads took too long, or a bare number is not a story of the session's project. A bare number is read in the session's own project only: name an item of another project with its path (`group/project#<n>`) or link the issue or its note. When it truly waits on the owner, block it on the asking note with the command the message prints (`story block <n> --kind user --on <note link>`, with `STORY_GITLAB_PROJECT=<project>` for another project).
+- **it names no item**: name the item and its asking note. Ask on the story it concerns (`story ask <n> --file <file> --searched "<what you looked at>"`, which blocks the story on the note it posts), and name the story and link the note in the line. For a wait that has no story (a host only the owner can start), ask on an open issue about it and link that note in the line; an issue that is not a story is accepted only with that link.
+- **re-read <item> note <n> first**: the turn that ends holds no read that shows the asking note. Read it again in this turn with the Bridge's `story_read`, resource `issue_notes`, on a page that holds note <n>, then end the turn again. `coordination_show`, `story structure`, a read made before an earlier stop, or a sentence saying you read it do not count: none of them shows a tick.
+- **the owner answered on <note>**: the read found a ticked box in the asking note. Act on the answer instead of stopping.
+- **it repeats the owner-blocker that already ended a turn**: the same items and notes, with no new answer note, ended another turn within `CONTINUE_GUARD_OWNER_REMINDER_HOURS` (default 4); rewording does not change that. A stop that another rule refused does not count, so retrying it after fixing that rule passes. Work the other open items, or arm a Monitor that watches the asking note and stop on the quiet wait. After that time a reminder must link the asking note and restate the context, the references, why it is the owner's and the effect of each option.
+
+**What to do:** fix the named cause and end the turn again. The guard's only off switch is `CONTINUE_GUARD=off`.
+
+## Stop blocked: your closing message says something waits on the owner
+
+**Message:** `BLOCKED (continue-guard): your closing message says something waits on the owner, and that claim does not hold now: <cause> ...`, or `BLOCKED (ask-user-guard): your question says something waits on the owner, and that claim does not hold now: <cause> ...` for a question asked through Claude Code's question tool.
+
+**Why:** the message says, in any wording, that something waits on the owner: a sentence addressed to the owner (you, your, or the role and account names in `KYKLOS_OWNER_NAMES`) that carries an obligation, a decision, a wait or a request ("still waits on you", "your call", "until you answer", "please tick ...", a list of note numbers, the `Blocked on you:` line). A sentence addressed to the owner that names an item counts too when its kind is unclear. The owner sees what waits on them as the items blocked on them in the tracker, so the claim is accepted only when it is true now, with or without open work:
+
+- **it names no item**: the claim names no story or issue (only bare numbers, or nothing). Name each item as `story <n>` or with its link.
+- **note <n> is named by its number only**: give the full link of each asking note (`.../-/issues/<item>#note_<n>`).
+- **<item> is not blocked on you**: the item is read live in its own project and must carry `status::blocked-on-user` with that asking note as its recorded blocker. The same causes as above apply (status unreadable, an open task you can work, another blocker). When it truly waits on the owner, block it with the command the message prints.
+- **<item> is blocked on you, but the message does not carry the full link of its asking note**: write the link the message names.
+
+Every refusal ends with the owner's items blocked on them now, each with its asking note's link, or says that nothing is blocked on them.
+
+**What to do:** ask on the story first with `story ask <n> --file <file> --searched "<what you looked at>"`, which posts the note and blocks the story on it in one step; then name the story and link the note in full. If nothing really waits on the owner, remove the claim from the message, or say so plainly in the same clause ("nothing is waiting on you", "items waiting on you: none"). A status report that claims nothing ("still waiting on the pipeline") is never checked. The guard's only off switch is `CONTINUE_GUARD=off`.
+
+## story ask failed: the story could not be blocked on the ask
+
+**Message:** `The ask was posted as <link>, but story <n> could not be blocked on it: <cause> The note was retired ...`, or `Nothing was posted: ...`.
+
+**Why:** `story ask` (the Bridge's `story_note` in ask mode, and the Proof Discipline ask) posts the note and blocks the story on the owner's answer to it in the same step, so an open ask always shows as waiting on the owner. When the block cannot be set, the note is retired (its first line becomes `Retired: <why>`) and the command fails with the cause. Before anything is posted it is refused when `--searched` is missing, or when the story already waits on something other than the owner (a story records one blocker at a time). A story already blocked on the owner keeps that block and the new ask stands beside it. A note that reads as an ask (it mentions an owner account and holds tick boxes) is refused by `story note` and the plain `story_note`: post it with `story ask`.
+
+When the tracker answers no note id, the note is found by its text; when the block verb fails or throws, or the post times out after the write, the note is retired. A story already blocked on the owner keeps its older ask as the blocker, and the answer says how to block on the new ask once the older one is answered.
+
+**What to do:** fix the named cause (for example the question's issue could not be read on the tracker) and ask again. A note that could not be retired either (or could not be found) is named with the `story_ask_retire` call that retires it; until then the doctor's `stories.ask-drift` check reports it.
+
+## Doctor: stories.ask-drift
+
+**Message:** `stories.ask-drift: <n> items disagree between what waits on the owner and the asks to the owner: ...`, in the full doctor report and in the report at session start.
+
+**Why:** either an item labelled `status::blocked-on-user` records an asking note that is missing, retired or answered (a box ticked, or the owner replied), or an open ask to the owner stands on an item that is not blocked on the owner. Each finding names the item, the note's link and the command that fixes it. For an ask on an item blocked on something else, the fix is to retire the ask, or to lift the other block first and then block on the ask (a story records one blocker at a time).
+
+**What to do:** run the command each finding names: set an answered block back in progress (`story set <n> status=In-progress`) and act on the answer, block the item on its open ask (`story block <n> --kind user --on <link> --reason ...` with a `searched:` line), or retire an ask that no longer stands (`story_ask_retire`).
 
 ## Commit blocked
 

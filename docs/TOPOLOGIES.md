@@ -23,7 +23,7 @@ person pushes it, and the story cannot close before that push. See [The Kyklos W
 
 ## How the topology is enforced
 
-The topology is declared once, in the project's [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) (written by the [`kyklos:ssdlc-repo-model`](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) skill). Every rule reads it from the repository a command acts on.
+The topology is declared once, in the project's [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) (written by the [`kyklos:ssdlc-repo-model`](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) skill). Every rule reads it from the repository a command acts on, by one declaration rule: `KYKLOS_PROJECT_TOPOLOGY` wins, and without it the older `KYKLOS_REPO_SHAPE` that earlier interviews wrote stands for the topology it derives (`companion` for a companion); an unknown value or a topology that contradicts the shape counts as no declaration. The story close reads the file as committed on the repository's default branch, not the Launcher's configuration: a companion whose committed file declares no topology cannot have its trunk work dated ([troubleshooting](TROUBLESHOOTING.md#story-close-blocked-a-companion-that-declares-no-topology)), and the doctor's `configuration.standards-drift` check warns about such a file.
 
 ```mermaid
 flowchart TD

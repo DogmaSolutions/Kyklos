@@ -89,8 +89,9 @@ single owner means one canonical rule, one escape path, and one state directory 
   `AGENT_MSG_RAW_OK=1` (in the environment or inline, always audited), covers only a deliberate operation on an
   EXISTING issue (a note, an admin edit, close, reopen or delete); no comment in the command counts as an escape. A
   refused raw note names the right tool for the issue it targets: `agent-msg reply` for a coordination issue, the
-  story verbs for a story, first `story ask <id> --file <file>` (a question to the owner or any other note; it prints
-  the note's link, which `story block <id> --kind user --on <link>` takes), then `story reopen-root-cause`,
+  story verbs for a story, first `story ask <id> --file <file> --searched "<what was looked at>"` (a question to the
+  owner: it posts the note and blocks the story on it in one step, and prints the note's link), `story note <id> --file
+  <file>` (any other note), then `story reopen-root-cause`,
   `story proof`, `story ra`. No normal workflow step needs the escape: it is for one-off repairs no command covers,
   because a permission checker rightly reads a command carrying it as switching off a safety control. The Stop hook
   `kyklos-story-ask-guard.sh` closes the other way out: a closing message that asks the owner something about a story

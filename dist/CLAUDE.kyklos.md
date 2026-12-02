@@ -466,8 +466,10 @@ project; it never repeats these steps.
 12. **Ask the owner well.** When a decision is theirs, ask it as a tickable comment on the story (one question per
     item, context from the start in plain words, the references, why it is theirs, the effect of each option; never a
     label or enum name without saying what it means), and point to it from the terminal. Post it with `story ask <id>
-    --file <file>`, which prints the note's link (the target of `story block <id> --kind user`); never a raw API call
-    or an escape. A closing message that asks the owner about a story or issue with no note posted on it this session
+    --file <file> --searched "<what you looked at>"`, which posts the note, blocks the story on it in the same step and
+    prints the note's link; never a raw API call or an escape. A claim in a closing message or a question that something
+    waits on the owner is accepted only when each item it names is blocked on the owner now and the message links each
+    asking note in full. A closing message that asks the owner about a story or issue with no note posted on it this session
     is refused at Stop (`KYKLOS_STORY_ASK_CHECK=off` switches that check off). Notes are top-level, one linear conversation. Judgements that are yours to make are not asked. Before asking for a click, a permission or a
     credential, search how the project's own tests and scripts already do it (sign in, seed data, start the
     application) and use that; a credential that is really missing is forwarded through the Launcher with the recipe in
@@ -554,12 +556,11 @@ You then read it with `$(bridge-secret <NAME>)` inside the one command that uses
 **A story's question is asked on the story, and the terminal points to it.** When a user decision, opinion or action
 concerns a story (or an issue) and the project keeps its stories in a store with comments (GitLab), ask it as a comment
 on that story — tickable, with the full context and reason above, mentioning the user — not only in the terminal. Post
-it with `story ask <id> --file <file>`, the named command for it: it prints the comment's link, and no raw API call or
-escape is needed (a permission checker may refuse an escape as switching off a safety control). In the terminal give a short descriptive reminder: what is asked, why, and the link to the comment. The comment records the
+it with `story ask <id> --file <file> --searched "<what you looked at>"`, the named command for it: it posts the comment,
+blocks the story on it in the same step and prints the comment's link, and no raw API call or escape is needed (a permission checker may refuse an escape as switching off a safety control). In the terminal give a short descriptive reminder: what is asked, why, and the link to the comment. The comment records the
 decision next to the work it governs, keeps it findable later, and carries the context the question needs. Questions
-that concern no story stay in the terminal. A story blocked on that question (`story block <id> --kind user`) carries in
-its reason a line starting with `searched:` that names what you looked at before asking; the bridge refuses the block
-without it.
+that concern no story stay in the terminal. The block that ask sets carries in its reason a line starting with `searched:` that
+names what you looked at before asking (the `--searched` text); the bridge refuses an ask or a block without it.
 
 <!-- kyklos:rule response.tickable-asks -->
 **Asking in GitLab text — a tickable option per item, always.** When an issue, story or merge-request comment (or a

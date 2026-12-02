@@ -722,46 +722,82 @@ cmd_discipline() {
   printf '%s\n' "$text"
 }
 
-# ask <id> --file <file|-> [--dir <StoriesDir>]
-# Post a question for the owner (or any note the agent writes) on story <id>, and print the note's link on its own line:
-# the link is what 'story block <id> --kind user --on <link>' names. The bridge's story_note verb is the only
-# implementation (the empty body, a non-story issue, the project and the quick-action check are its rules); this
-# reads the body from the file (or standard input with '-'), forwards it and prints the answer. It is the named command
-# for asking on a story, so a normal ask never needs a raw API call or an escape.
+# ask <id> --file <file|-> --searched "<what you looked at>" [--reason "<what the story waits on>"] [--dir <StoriesDir>]
+# Ask the owner on story <id>, and block the story on that ask in the same command: the note is posted and the story is
+# marked blocked on the user (status::blocked-on-user, the note's link as its recorded blocker, the reason with a
+# 'searched:' line), so an open ask always shows on the tracker as waiting on the owner. If the block cannot be set, the
+# bridge retires the note and the command fails, naming the cause. A story already blocked on the owner keeps that block.
+# The note's link is printed on its own last line. The bridge's story_note verb in ask mode is the only implementation
+# (the empty body, a non-story issue, the project, the quick-action check and the block are its rules); this reads the
+# body from the file (or standard input with '-'), forwards it with the search and the reason, and prints the answer. It
+# is the named command for asking on a story, so an ask never needs a raw API call or an escape.
 cmd_ask() {
-  local id="${1:-}" file="" body project resp rc text link
-  case "$id" in ''|--*) die "ask: usage: story ask <id> --file <file holding the note> (or --file - to read it from standard input)" 2 ;; esac
+  local id="${1:-}" file="" searched="" reason="" usage
+  usage='story ask <id> --file <file holding the note> --searched "<what you looked at before asking>" [--reason "<what the story waits on>"] (--file - reads standard input)'
+  case "$id" in ''|--*) die "ask: usage: $usage" 2 ;; esac
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --file) file="${2:-}"; shift 2 || die "ask: missing value after --file" 2 ;;
+      --searched) searched="${2:-}"; shift 2 || die "ask: missing value after --searched" 2 ;;
+      --reason) reason="${2:-}"; shift 2 || die "ask: missing value after --reason" 2 ;;
       --dir) shift 2 || shift ;;
-      *) die "ask: unknown argument '$1' (story ask <id> --file <file|->)" 2 ;;
+      *) die "ask: unknown argument '$1' ($usage)" 2 ;;
     esac
   done
   [ -n "$file" ] || die "ask: --file <file|-> is required: write the question into a file with your editor tool, then pass it (or pipe it with --file -)" 2
+  # An ask blocks the story on the owner, and that block says what was searched first (for a pure decision: "nothing to
+  # search, a decision only"), so the search is required before anything is posted.
+  [ -n "$(printf '%s' "$searched" | tr -d '[:space:]')" ] || die "ask: --searched \"<what you looked at>\" is required: the ask blocks the story on the owner, and the block names what you searched before asking (the project's tests and scripts that sign in, seed data or start the application; for a pure decision: \"nothing to search, a decision only\"). Nothing was posted." 2
+  _story_note_post ask "$id" "$file" "$(jq -cn --arg s "$searched" --arg r "$reason" '{ask:"true",searched:$s} + (if $r != "" then {reason:$r} else {} end)')"
+}
+
+# note <id> --file <file|-> [--dir <StoriesDir>]
+# Post any other note the agent writes on story <id> (a status line, an answer), changing nothing else on the story, and
+# print the note's link on its own last line. A note that reads as an ask to the owner (it mentions an owner account and
+# holds task-list boxes) is refused by the bridge: an ask is posted with 'story ask', which blocks the story on it.
+cmd_note() {
+  local id="${1:-}" file="" usage
+  usage='story note <id> --file <file holding the note> (--file - reads standard input)'
+  case "$id" in ''|--*) die "note: usage: $usage" 2 ;; esac
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --file) file="${2:-}"; shift 2 || die "note: missing value after --file" 2 ;;
+      --dir) shift 2 || shift ;;
+      *) die "note: unknown argument '$1' ($usage)" 2 ;;
+    esac
+  done
+  [ -n "$file" ] || die "note: --file <file|-> is required: write the note into a file with your editor tool, then pass it (or pipe it with --file -)" 2
+  _story_note_post note "$id" "$file" '{}'
+}
+
+# _story_note_post <verb word> <id> <file|-> <extra arguments json> -> posts the file's text through the bridge's story_note
+# verb with the extra arguments, shows the answer on standard error and prints the note's link on standard output.
+_story_note_post() {
+  local verb="$1" id="$2" file="$3" extra="$4" body project resp rc text link
   if [ "$file" = - ]; then
     body="$(cat)"
   else
-    [ -f "$file" ] && [ -r "$file" ] || die "ask: no readable file: $file" 2
+    [ -f "$file" ] && [ -r "$file" ] || die "$verb: no readable file: $file" 2
     body="$(cat -- "$file")"
   fi
-  [ "${STORY_BACKEND:-local}" = gitlab ] || die "ask: a note is posted on the tracker (STORY_BACKEND=gitlab); the local backlog has no comments" 2
+  [ "${STORY_BACKEND:-local}" = gitlab ] || die "$verb: a note is posted on the tracker (STORY_BACKEND=gitlab); the local backlog has no comments" 2
   project="$(ssdlc_project)"
-  resp="$(bridge_mcp_call story_note "$(jq -cn --arg p "$project" --arg i "$(ssdlc_story_key "$id")" --arg b "$body" '{project:$p,id:$i,body:$b}')" 120)"; rc=$?
+  resp="$(bridge_mcp_call story_note "$(jq -cn --arg p "$project" --arg i "$(ssdlc_story_key "$id")" --arg b "$body" --argjson x "$extra" '{project:$p,id:$i,body:$b} + $x')" 120)"; rc=$?
   case "$rc" in
     0) : ;;
-    2) die "ask: no KyklosBridge is configured for this workspace; the note is posted only by the bridge's story_note verb (start the session through its launcher)" 3 ;;
-    *) die "ask: the KyklosBridge did not answer (transport rc $rc); the note may or may not have been posted (the bridge may have posted it before its answer was lost). Look at the story's newest notes before you retry, so the owner is not asked twice" 3 ;;
+    2) die "$verb: no KyklosBridge is configured for this workspace; the note is posted only by the bridge's story_note verb (start the session through its launcher)" 3 ;;
+    *) die "$verb: the KyklosBridge did not answer (transport rc $rc); the note may or may not have been posted (the bridge may have posted it before its answer was lost). Look at the story's newest notes before you retry, so the owner is not asked twice" 3 ;;
   esac
   text="$(bridge_mcp_text "$resp")"
-  case "$text" in "unknown tool: story_note"*) die "ask: this KyklosBridge predates the story_note verb; relaunch the session to update it" 3 ;; esac
+  case "$text" in "unknown tool: story_note"*) die "$verb: this KyklosBridge predates the story_note verb; relaunch the session to update it" 3 ;; esac
   if bridge_mcp_is_error "$resp"; then printf '%s\n' "$text" >&2; return 1; fi
-  # A shadow-mode bridge checks the note but saves nothing: reporting that as an ask would leave the owner unasked.
-  case "$text" in *"[shadow]"*) printf '%s\n' "$text" >&2; die "ask: the bridge's story stack is in shadow mode for this project, so the note was not posted" 1 ;; esac
+  # A shadow-mode bridge checks the note but saves nothing: reporting that as posted would leave the owner unasked.
+  case "$text" in *"[shadow]"*) printf '%s\n' "$text" >&2; die "$verb: the bridge's story stack is in shadow mode for this project, so the note was not posted" 1 ;; esac
   printf '%s\n' "$text" >&2
-  link="$(printf '%s' "$text" | grep -oE 'https?://[^[:space:]]+#note_[0-9]+' | head -n 1)"
-  [ -n "$link" ] || die "ask: the note was posted, but the bridge did not answer its link; find the note on the story and pass its link to 'story block <id> --kind user --on <link>'" 1
+  link="$(printf '%s' "$text" | grep -oE 'https?://[^[:space:];]+#note_[0-9]+' | head -n 1)"
+  [ -n "$link" ] || die "$verb: the note was posted, but the bridge did not answer its link; find the note on the story and pass its link to 'story block <id> --kind user --on <link>'" 1
   printf '%s\n' "$link"
 }
 
@@ -2720,11 +2756,17 @@ Usage:
                                                          sets Blocked and posts one note. '$PROG block <id>' alone re-checks the
                                                          blocker and lifts the block once that reference closes or merges.
                                                          Needs the bridge's story stack in mode 'on' for this project)
-  $PROG ask <id|NNN> --file <file|->   (ask the owner on the story: posts the file's text (or standard input with '-')
-                                                         as a note through the bridge's story_note verb and prints the
-                                                         note's link on the last line, the target of
-                                                         '$PROG block <id> --kind user --on <link>'. The named command for
-                                                         an ask: never a raw API call or an escape)
+  $PROG ask <id|NNN> --file <file|-> --searched "<what you looked at>" [--reason "<what it waits on>"]
+                                                        (ask the owner on the story AND block the story on that ask, in one
+                                                         command: posts the file's text (or standard input with '-') as a
+                                                         note through the bridge's story_note verb, marks the story blocked
+                                                         on the user with the note's link and the 'searched:' line, and
+                                                         prints the note's link on the last line. If the block cannot be
+                                                         set, the note is retired and the command fails, naming the cause.
+                                                         The named command for an ask: never a raw API call or an escape)
+  $PROG note <id|NNN> --file <file|->   (post any other note on the story (a status line, an answer) through the
+                                                         bridge's story_note verb, changing nothing else, and print its link;
+                                                         a note that reads as an ask to the owner is refused: use ask)
   $PROG reopen-root-cause <id|NNN> (--reason "<why>" | --file <f>) [--dir <StoriesDir>]
                                                         (record why an already reopened story was reopened; the re-close gate needs it)
   $PROG resume <id|NNN> [--dir <StoriesDir>]   (un-park - phase present -> In-progress, else Todo)
@@ -2861,7 +2903,8 @@ main() {
     structure) ssdlc_route structure "$@" ;;
     next)      cmd_next "$@" ;;   # the next work, as the bridge's next_work verb orders it
     discipline) cmd_discipline "$@" ;;   # read a story's Proof Discipline, or ask the owner to change it (bridge only)
-    ask)       cmd_ask "$@" ;;   # post a question for the owner on a story and print the note's link (bridge only)
+    ask)       cmd_ask "$@" ;;   # ask the owner on a story and block the story on that ask, in one step (bridge only)
+    note)      cmd_note "$@" ;;   # post any other note on a story (a status line, an answer) and print its link (bridge only)
     attach)    cmd_attach "$@" ;;   # attach a proof report and print its markdown link
     attach-coverage) cmd_attach_coverage "$@" ;;   # attach a shell (bashcov) coverage receipt through the bridge
     audit)     cmd_audit "$@" ;;

@@ -87,7 +87,8 @@ story new <slug> --type <t> --kind <k> --severity <critical|high|medium|low> --e
 story next                                                       # what to work on next (the bridge's next_work order)
 story discipline <id>                                            # read the story's Proof Discipline (the owner's section of its header)
 story discipline <id> --ask <subject> --wanted <value> --why <reason> [--measured <value>]   # ask the owner to change it (a tickable comment; changes nothing)
-story ask <id> --file <file|->                                   # ask the owner on the story: posts the file's text as a note (bridge story_note) and prints its link last
+story ask <id> --file <file|-> --searched "<what you looked at>" [--reason "<why>"]   # ask the owner AND block the story on that ask in one step (bridge story_note in ask mode); a failed block retires the note and fails; prints the link last
+story note <id> --file <file|->                                  # any other note on the story (a status line); a note that reads as an ask is refused
 #   --epic is REQUIRED: give an epic id (e.g. --epic E<nn>) OR --no-epic to DELIBERATELY leave it ungrouped.
 #   Omitting both is rejected — a story must never be silently orphaned from an epic.
 #   GITLAB backend: the epic MUST resolve to a milestone (--no-epic is NOT allowed) — a gitlab story is milestone-backed.
@@ -569,9 +570,13 @@ From here, execution is regulated by the **stories** (the one ACTIVE In-progress
      already closed or merged. An issue also gets GitLab's "blocked by" link; a merge request only the bullet.
    - `status::blocked-on-user`: the target is the web link to the note that asks the user (ending in `#note_<n>`), on
      an issue or merge request that is still open; the note must exist. Post the question on the story itself with
-     `story ask <id> --file <file>` (write the tickable question into the file first; `--file -` reads standard input):
-     it posts the note through the bridge's `story_note` verb (`id`, `project`, `body`) and prints the note's link on its
-     last line, which is this target. Never post the question by a raw API call or with the `AGENT_MSG_RAW_OK=1` escape:
+     `story ask <id> --file <file> --searched "<what you looked at>" [--reason "<what it waits on>"]` (write the tickable
+     question into the file first; `--file -` reads standard input): it posts the note through the bridge's `story_note`
+     verb in ask mode and blocks the story on it in the same step (this kind, the note's link as the target, the reason
+     with the `searched:` line), and prints the note's link on its last line. If that block cannot be set, the note is
+     retired and the command fails, naming the cause; a story already blocked on the user keeps its block. A claim in a
+     closing message or a question that something waits on the owner is accepted only when each item it names is blocked
+     on the user now and the message links each asking note in full. Never post the question by a raw API call or with the `AGENT_MSG_RAW_OK=1` escape:
      asking is a normal step with its own command. A turn that ends with the question asked only in the terminal is
      refused at Stop (hook `kyklos-story-ask-guard.sh`, off-switch `KYKLOS_STORY_ASK_CHECK=off`): post it with
      `story ask` first and point to its link. If `story ask` fails in transport, the note may already be on the story:

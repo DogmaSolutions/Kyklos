@@ -41,6 +41,26 @@ ask_block() {
 Q="$(printf '%s' "$INPUT" | jq -r '[(.tool_input.questions[]? | .question, (.options[]?.label // empty), (.options[]?.description // empty))] | join(" ")' 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
 [ -n "$Q" ] || exit 0   # cannot parse the questions -> fail-open (never block on uncertainty)
 
+# OWNER-WAITING CLAIMS: a question whose text says something waits on the owner, in any wording ("still waits on you",
+# "your decision is still open", "needs your agreement", the owner-blocker line), is asked only when the claim is true
+# now. The one shared claim check the continue guard applies at Stop (owner_claim_verify, lib/owner-block-check.sh):
+# every item it names is blocked on the user (read live, in its own project, on its asking note), the text carries the
+# full link of each asking note, and a bare note number or a claim with no item is refused with the owner's live blocked
+# items and their links. Fail closed: a check that does not load refuses a question that reads as a claim.
+_ask_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/standards-env.sh
+. "$_ask_here/lib/standards-env.sh" 2>/dev/null && load_standards_env "${CLAUDE_PROJECT_DIR:-$(pwd)}/.claude/standards.env"   # PARSE, never source (CWE-829)
+# The question as written (case kept, so links and project paths read as they are), one line per part.
+_ask_raw="$(printf '%s' "$INPUT" | jq -r '[(.tool_input.questions[]? | .question, (.options[]?.label // empty), (.options[]?.description // empty))] | join("\n")' 2>/dev/null || true)"
+if ! { . "$_ask_here/lib/require-lib.sh" && require_lib "$_ask_here/lib/owner-block-check.sh" owner_claim_verify owner_block_verify; } 2>/dev/null; then
+  if printf '%s' "$_ask_raw" | grep -ciE '(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)' >/dev/null; then
+    ask_block "your question says something waits on you, but the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so the claim cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
+  fi
+elif ! { command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$Q"; } && ! owner_claim_verify "$_ask_raw"; then
+  # (the owner-blocker form is judged below by owner_block_verify, which applies this same claim check)
+  ask_block "your question says something waits on the owner, and that claim does not hold now:${OWNER_CLAIM_REFUSAL} A claim is true only when each item it names is blocked on the owner on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and sets that block in one step) and the question links each asking note in full. Fix that, or remove the claim, then ask again."
+fi
+
 # [circumvention closed] A PRIORITIZATION / PREFERENCE question is a DISGUISED stop — "which should I do next", "in
 # what order", "your preference", "keep rolling through X or Y", "continue autonomous work or…". The standing
 # directive is that the AGENT decides the SEQUENCE (by dependency + efficiency) and keeps rolling; the user does not
@@ -62,11 +82,23 @@ if [ "$_ask_hit" = 0 ]; then
 fi
 
 # The OWNER-BLOCKER question (lib/ask-detect.sh: a line "Blocked on you: <what only the person can do, and why> ...?")
-# -> ALLOW with no override. It is the one form an agent blocked on something only the person can do uses to ask; the
-# continue-guard accepts a stop carrying the same form, so the two enforcement points agree and the agent always has an
-# allowed way to end its turn (an override marker command may itself be refused, for example in auto mode).
+# -> ALLOW with no override, once it is VERIFIED by the one shared check the continue-guard applies at Stop
+# (lib/owner-block-check.sh, owner_block_verify): it names the item and its asking note, every item is blocked on the
+# user in its own project (or, for a wait with no story, is an open issue carrying the linked asking note), the turn so
+# far holds a read that shows each asking note (story_read issue_notes) with no ticked box, and the same set of items
+# and notes did not end another turn within CONTINUE_GUARD_OWNER_REMINDER_HOURS. The two enforcement points agree, and
+# the agent always has an allowed way to ask once the block is real (an override marker command may itself be
+# refused, for example in auto mode). Fail closed: a shared check that does not load refuses the question.
 if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$Q"; then
-  exit 0
+  # The shared check was loaded above, for the claim check (owner_block_verify is one of the functions it requires); a
+  # check that did not load has already refused this question there, because the owner-blocker form ("Blocked on you:")
+  # always reads as a claim. The question as written is _ask_raw, read there.
+  _ask_tx="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
+  _ask_sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
+  if owner_block_verify "$_ask_raw" "$_ask_tx" "$_ask_sid" "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; then
+    exit 0
+  fi
+  ask_block "your 'Blocked on you:' question was not accepted:${OWNER_BLOCK_REFUSAL} Fix that, then ask again."
 fi
 
 # Genuine ALWAYS-STOP / hard-blocker signals -> ALLOW the question.

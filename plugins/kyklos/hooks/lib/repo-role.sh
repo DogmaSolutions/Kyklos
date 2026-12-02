@@ -16,22 +16,31 @@ _RR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=/dev/null
 . "$_RR_DIR/same-repository.sh"
 
-# _rr_getkey <file> <KEY> -> value of `KEY=...` (last occurrence) on stdout; rc 1 if absent/empty. PARSE only, NO
-# execution. Only a line beginning exactly `KEY=` (no leading space, no `#`) matches; a trailing carriage return (a
-# file checked out with Windows line endings) is dropped, then one layer of surrounding single/double quotes.
+# _rr_getkey <file> <KEY> -> value of KEY (last assignment wins) on stdout; rc 1 if absent, empty or blank. PARSE
+# only, NO execution. Reads a line exactly as the shared settings library's standards-file reader does (the bridge's
+# close and the doctor use that one, so the three agree; hooks/tests/fixtures/topology-spellings.tsv pins both): the line
+# is trimmed (a trailing carriage return from Windows line endings included), blank and `#` lines are skipped, an
+# `export ` prefix is dropped, the key and the value are trimmed around the first `=`, then one layer of matching single
+# or double quotes is removed. Only ASCII whitespace is trimmed (awk runs in the C locale), as in the library: a
+# no-break space stays part of the key or value in both.
 _rr_getkey() {
     local f="$1" k="$2" v
     [ -f "$f" ] || return 1
-    # Text mode: a NUL in the file must not make grep treat it as binary and hide the key (CWE-158).
-    v="$(LC_ALL=C grep -aE "^${k}=" "$f" 2>/dev/null | tail -n1)"
-    v="${v%$'\r'}"
-    [ -n "$v" ] || return 1
-    v="${v#*=}"
-    case "$v" in
-        \"*\") v="${v#\"}"; v="${v%\"}" ;;
-        \'*\') v="${v#\'}"; v="${v%\'}" ;;
-    esac
-    [ -n "$v" ] || return 1
+    # A NUL in the file must not hide the key (CWE-158): it is dropped before the line is read.
+    v="$(LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C awk -v k="$k" '
+        { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+          if (line == "" || substr(line, 1, 1) == "#") next
+          if (substr(line, 1, 7) == "export ") { line = substr(line, 8); sub(/^[[:space:]]+/, "", line) }
+          i = index(line, "="); if (i <= 1) next
+          key = substr(line, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+          if (key != k) next
+          val = substr(line, i + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+          n = length(val); q = substr(val, 1, 1)
+          if (n >= 2 && (q == "\"" || q == "\047") && substr(val, n, 1) == q) val = substr(val, 2, n - 2)
+          found = 1; last = val }
+        END { if (found) printf "%s", last }' 2>/dev/null)"
+    # Blank means ASCII whitespace only (whatever the shell's locale), as in the library: a no-break space is a value.
+    [ -n "${v//[$' \t\n\v\f\r']/}" ] || return 1
     printf '%s' "$v"
 }
 

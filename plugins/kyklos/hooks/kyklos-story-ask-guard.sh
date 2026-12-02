@@ -34,8 +34,11 @@
 # status::blocked-on-user label with a note on that story as its recorded blocker, the record `story block <id> --kind
 # user --on <note link>` writes). A story that is not is refused, named with that exact command. The judgement is the
 # one shared check lib/owner-block-check.sh, which the continue guard also asks before it accepts an owner-blocker stop;
-# it reads the status through the bridge. Never a wedge: a status that cannot be read, or a story that still has an
-# open task that can be worked, lets the stop through with a note on stderr, and the repeat limit below applies.
+# it reads the status through the bridge, each item in ITS OWN project (a "<group>/<project>#<n>" reference, or a link in
+# the message to the issue or a note on it; a bare number means the session's project), and a note posted through the
+# bridge counts on the project its answer links. The check fails closed: a status that cannot be read, a story that
+# still has an open task that can be worked, one blocked on something else, a bare number not confirmed as a story of
+# the session's project, or a spent read budget refuses the stop and names the cause; the repeat limit below applies.
 #
 # Off-switch (greppable): KYKLOS_STORY_ASK_CHECK=off (environment or .claude/standards.env). Wired in hooks.json
 # under "Stop".
@@ -85,7 +88,15 @@ CLOSING="$(tail -n 400 -- "$TRANSCRIPT" 2>/dev/null | jq -rs '
 [ -n "$CLOSING" ] || clean_stop
 
 DETECTED="$(printf '%s' "$CLOSING" | perl "$HERE/lib/story-ask-detect.pl" 2>/dev/null)" || cannot_tell "the question reader failed"
-ASKED="$(printf '%s\n' "$DETECTED" | awk '$1 == "ask" { print $2 "\t" $3 }')"
+printf '%s\n' "$DETECTED" | grep -c '^ask ' >/dev/null || clean_stop
+# The one shared resolution and owner-block check (lib/owner-block-check.sh): each asked item is resolved in ITS OWN
+# project (a "<group>/<project>#<n>" reference, or a link in the message to the issue or a note on it); an unqualified
+# number means the session's own project.
+# shellcheck source=lib/owner-block-check.sh
+. "$HERE/lib/require-lib.sh" 2>/dev/null || cannot_tell "the library loader lib/require-lib.sh did not load"
+require_lib "$HERE/lib/owner-block-check.sh" owner_block_items owner_block_pending owner_block_command 2>/dev/null \
+    || cannot_tell "the shared owner-block check did not load: ${REQUIRE_LIB_PROBLEM:-unknown reason}"
+ASKED="$(owner_block_items "$CLOSING")" || cannot_tell "the question reader failed"
 [ -n "$ASKED" ] || clean_stop
 LINKED="$(printf '%s\n' "$DETECTED" | awk '$1 == "linked" { print $2 "\t" $3 }')"
 HOME_PROJECT="${STORY_GITLAB_PROJECT:-}"
@@ -169,10 +180,12 @@ if [ -n "$CALLS" ]; then
                         ($t | scan("opened #([0-9]+)") | {iid: .[0], lp: ""}),
                         ($t | scan("posted the note on story ([0-9]+)") | {iid: .[0], lp: ""})]
                        | .[] | select($isnew or (.iid as $i | $args | index($i) != null))
-                       | "\(.iid)\t\($pp)\t\(.lp)")
+                       | "\(.iid)\u001f\($pp)\u001f\(.lp)")
                 end
           elif ($c.name | test("story_note$")) and ($t | test("\\[shadow\\]")) then empty
-          else ($c.item | gsub("[^0-9]"; "")) as $iid | select($iid | length > 0) | "\($iid)\t\($c.project)\t"
+          else ($c.item | gsub("[^0-9]"; "")) as $iid | select($iid | length > 0)
+               | ([$t | scan("https?://[^/\\s]+/(\\S*?)/-/issues/" + $iid + "#note_[0-9]+")] | .[0][0] // "") as $lp
+               | "\($iid)\u001f\($c.project)\u001f\($lp)"
           end' 2>/dev/null)"
 fi
 
@@ -200,7 +213,8 @@ UNPOSTED=""
 while IFS=$'\t' read -r iid qp; do
     [ -n "$iid" ] || continue
     found=0
-    while IFS=$'\t' read -r piid pp lp; do
+    # The fields are split on a unit separator, never a tab: a tab IFS would merge an empty project into the next field.
+    while IFS=$'\x1f' read -r piid pp lp; do
         [ "$piid" = "$iid" ] || continue
         on_project "$pp" "$lp" "$qp" && { found=1; break; }
     done <<<"$POSTED"
@@ -239,20 +253,22 @@ if [ -n "$UNPOSTED" ]; then
 fi
 
 # Every asked item has its note: each asked STORY must also be blocked on the user. The one shared check
-# (lib/owner-block-check.sh, read through the bridge) judges it; the note links of this session's posts help it name the
+# (lib/owner-block-check.sh, read through the bridge, loaded above) judges it in each item's own project and fails
+# closed: a status it cannot read, an open task that can still be worked, an item not confirmed in the session's project
+# or a spent read budget refuses the stop and names the cause. The note links of this session's posts help it name the
 # exact command.
-# shellcheck source=lib/owner-block-check.sh
-. "$HERE/lib/require-lib.sh" 2>/dev/null || cannot_tell "the library loader lib/require-lib.sh did not load"
-require_lib "$HERE/lib/owner-block-check.sh" owner_block_pending owner_block_command 2>/dev/null \
-    || cannot_tell "the shared owner-block check did not load: ${REQUIRE_LIB_PROBLEM:-unknown reason}"
 PENDING="$(owner_block_pending "$CLOSING" "${ANSWERS:-}")"
 [ -n "$PENDING" ] || clean_stop
-ITEMS=""; COMMANDS=""
-while IFS=$'\t' read -r piid _pproj plink; do
-    [ -n "$piid" ] || continue
+ITEMS=""; CAUSES=""
+while IFS= read -r pline; do
+    [ -n "$pline" ] || continue
+    # cut, not read: a tab IFS would merge the empty fields of a line.
+    piid="$(printf '%s' "$pline" | cut -f1)"; pproj="$(printf '%s' "$pline" | cut -f2)"
+    plink="$(printf '%s' "$pline" | cut -f3)"; pcause="$(printf '%s' "$pline" | cut -f4)"
+    if [ "$piid" = "?" ]; then CAUSES="${CAUSES:+$CAUSES }$pcause."; ITEMS="${ITEMS:+$ITEMS, }?"; continue; fi
     ITEMS="${ITEMS:+$ITEMS, }$piid"
-    COMMANDS="${COMMANDS:+$COMMANDS ; }$(owner_block_command "$piid" "$plink")"
+    CAUSES="${CAUSES:+$CAUSES }Story ${piid}${pproj:+ (project $pproj)}: ${pcause}; when it truly waits on the owner, block it on its asking note: $(owner_block_command "$piid" "$plink" "$pproj")."
 done <<<"$PENDING"
 refuse_or_let_through "blocked-on-user:$(printf '%s' "$ITEMS" | tr -d ' ')" \
-    "the closing message says story $ITEMS waits on the owner, but it is not blocked on the user. Block it (story block <id> --kind user --on <note link>) as soon as you can." \
-    "BLOCKED (story-ask guard): your closing message says the owner must act on story ${ITEMS}, but that story is not blocked on the user (the label ${OWNER_BLOCK_STATUS_LABEL} with the asking note as its recorded blocker), so the tracker shows it as work in progress and nobody sees that it waits on the owner. Block each one on its asking note now: ${COMMANDS}. Then end the turn again. If the story still has work you can do, do that instead of saying it is blocked on the owner. Off-switch: KYKLOS_STORY_ASK_CHECK=off."
+    "the closing message says story $ITEMS waits on the owner, but that is not verified: ${CAUSES} Block it (story block <id> --kind user --on <note link>) as soon as you can." \
+    "BLOCKED (story-ask guard): your closing message says the owner must act on story ${ITEMS}, but it is not verified as blocked on the user (the label ${OWNER_BLOCK_STATUS_LABEL} with the asking note as its recorded blocker), so the tracker shows it as work in progress and nobody sees that it waits on the owner. ${CAUSES} Then end the turn again. An item of another project is named with its project path (group/project and its number) or a link to its note. If the story still has work you can do, do that instead of saying it is blocked on the owner. Off-switch: KYKLOS_STORY_ASK_CHECK=off."

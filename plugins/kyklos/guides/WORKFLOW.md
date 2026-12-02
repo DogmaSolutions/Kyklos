@@ -404,8 +404,9 @@ Two rules accept a variable on the command itself instead of a marker, for delib
 Both last for that one command, and every use is written to the escape audit log (the session transcript and a log in the Kyklos state folder). **Do not use them** to post a proof the
 proof tool would refuse: the proof tool's own checks are the point.
 
-**No normal step needs them.** Every note an agent writes in a normal workflow has a named command: a question to the owner, or any other note on a story, is
-`story ask <id> --file <file>` (it prints the note's link, which `story block <id> --kind user --on <link>` takes); a reply on a coordination issue is `agent-msg reply`;
+**No normal step needs them.** Every note an agent writes in a normal workflow has a named command: a question to the owner is
+`story ask <id> --file <file> --searched "<what was looked at>"` (it posts the note and blocks the story on it in one step, and prints the note's link), any other note
+on a story is `story note <id> --file <file>`; a reply on a coordination issue is `agent-msg reply`;
 the proof, the risk register, the review reports, the reason a story was reopened and a block each have their own story command or Bridge verb. A permission checker (for
 example an agent's automatic permission mode) reads a command carrying an escape as switching off a safety control and may refuse it, so an escape is kept for
 one-off repairs no command covers. A turn whose closing message asks the owner something about a story or issue ends only once a note was posted on that item in the session (or the

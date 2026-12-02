@@ -69,6 +69,16 @@ _tr_committed_setting() {
     printf '%s' "$v"
 }
 
+# _tr_effective_topology <topology> <shape> -> the topology the committed settings declare, by the one declaration rule
+# (topology_effective in hooks/lib/topology.sh, the same rule the bridge's close reads): a declared topology wins, and
+# without one the older shape stands for the topology it derives (companion: a companion topology), so a repository an
+# earlier interview modelled keeps working. An unknown or contradicting declaration, or a missing rule library, prints
+# nothing, so the workspace is judged in full (the stricter answer).
+_tr_effective_topology() {
+    command -v topology_effective >/dev/null 2>&1 || return 0
+    topology_effective "$1" "$2" 2>/dev/null || true
+}
+
 # _tr_url_location <url> -> "<host>/<path>" of a remote URL without scheme, credentials or .git, lower case
 # (scheme://[credentials@]host/path, user@host:path; a plain path stays a path).
 _tr_url_location() {
@@ -331,7 +341,7 @@ _tr_story_problem() {
         kyklos_control_off "$(_tr_committed_setting "$root" "$trunk" KYKLOS_TRUNK_REACH)" && return 0
         abandoned="$(_tr_committed_setting "$root" "$trunk" KYKLOS_TRUNK_REACH_ABANDONED)"
         srcdir="$(_tr_committed_setting "$root" "$trunk" KYKLOS_SOURCE_DIR)"
-        topology="$(_tr_committed_setting "$root" "$trunk" KYKLOS_PROJECT_TOPOLOGY)"
+        topology="$(_tr_effective_topology "$(_tr_committed_setting "$root" "$trunk" KYKLOS_PROJECT_TOPOLOGY)" "$(_tr_committed_setting "$root" "$trunk" KYKLOS_REPO_SHAPE)")"
     fi
     # A companion repository never holds code to evaluate (its commits are notes and handovers), so its own commits are
     # not judged; the nested source repositories below hold the code and are judged in full. The topology is read from
