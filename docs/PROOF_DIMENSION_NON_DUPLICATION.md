@@ -69,7 +69,13 @@ In words:
    git patch identity of the branch's diff for that file against its merge base with the trunk, taken with no context
    lines, so an unrelated trunk edit next to the story's lines does not disturb it. A file the branch did not change is
    recorded by its content hash. Any later edit to the story's change makes the token stale, so the pass must be the last
-   thing before the row is set.
+   thing before the row is set. Every check judges the token at the story's own result, never at the commit the
+   checkout sits on: the story's branch before the merge, its merges into the trunk after it. Another story merged
+   afterwards does not make it stale, so a merged story keeps its token up to its close; a later revert, or a commit
+   with no `Refs:` trailer, that changes a recorded file does. Uncommitted edits are read only on the story's own
+   branch, checked out. A story merged without a
+   token gets one on a checkout that contains the merge, over the files `proof-tool-gate.sh changed-files <repository>
+   --story <N>` lists.
 5. **The draft.** [`proof_draft`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) fills the row as PROVEN, with a `Token` and a `Report` metric, when the token holds and a
    report is linked. When the change touches no source it drafts the row NOT_PERTINENT; otherwise it leaves the row open
    with what is missing (*"no duplication report is linked on the story"*).

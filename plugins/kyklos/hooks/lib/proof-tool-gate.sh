@@ -1794,14 +1794,7 @@ proof_tool_verify() {
     # no container session, and its state folder is shared by every bridge on the machine, so any other project's
     # activity would make a token minted a minute ago look old. Every gate calls this function directly, so it keeps
     # the rule, and the container gate applies it before it asks the host (proof_tool_verify_sealed).
-    if _proof_tool_shared_dir >/dev/null && [ "${PROOF_TOOL_HOST_CHECK:-0}" != 1 ]; then
-        # [RiskMitigation RA-01] fail closed: no marker can be made -> refuse; an earlier token -> refuse.
-        local _start
-        _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state}. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
-        if [ "$tokfile" -ot "$_start" ]; then
-            PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session. $(proof_tool_coverage_story_run_step "$story")"; return 1
-        fi
-    fi
+    _proof_tool_fresh_for_session "$tokfile" "$story" || return 1
     stored="$(cat "$tokfile" 2>/dev/null)"
     [ -n "$stored" ] || { PROOF_TOOL_VERIFY_REASON="unauthentic: the token file is empty"; return 1; }
     # Split the token into its CONTENT body (the sorted path:sha lines) and the optional trailing
@@ -1850,6 +1843,21 @@ EOF
     _proof_tool_signature_holds "$stored"
 }
 
+# _proof_tool_fresh_for_session TOKFILE STORY -> rc 0 unless the token folder is shared, this is a container check (not the
+# bridge's --host-check) and TOKFILE is older than this container's start marker (or no marker can be made). The one
+# session-freshness rule of the container's checks (proof_tool_verify, and the result check of the dimensions judged
+# at the story's result); on failure PROOF_TOOL_VERIFY_REASON says why.
+_proof_tool_fresh_for_session() {
+    local tokfile="$1" story="$2" _start
+    _proof_tool_shared_dir >/dev/null && [ "${PROOF_TOOL_HOST_CHECK:-0}" != 1 ] || return 0
+    # [RiskMitigation RA-01] fail closed: no marker can be made -> refuse; an earlier token -> refuse.
+    _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state}. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
+    if [ "$tokfile" -ot "$_start" ]; then
+        PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session. $(proof_tool_coverage_story_run_step "$story")"; return 1
+    fi
+    return 0
+}
+
 # _proof_tool_signature_holds STORED -> rc 0 when no host key is configured (a keyless container check judges content
 # only), or when the token text STORED carries an hmac line that signs its body and attachment lines under the key. On
 # failure PROOF_TOOL_VERIFY_REASON says which part is wrong. The one signature rule of the checkout check
@@ -1863,33 +1871,44 @@ _proof_tool_signature_holds() {
         || { PROOF_TOOL_VERIFY_REASON="unauthentic: the hmac field does not match the recorded files and hashes (the token was edited, or minted under another key)"; return 1; }
 }
 
-# proof_tool_verify_at_result DIM ROOT STORY -> rc 0 iff the Test Discipline token of STORY is authentic and holds at the
-# story's OWN result in the repository at ROOT (default: the token root), the rule the container's close applies
-# (proof_tool_close_finding): each place the story landed on a trunk (its merge against the first parent, its own
-# commits, or its branch ahead of the trunk before the merge), plus the late-change check after a held place. The
-# bridge's close calls it through `verify --at-result`, because it runs on whatever the checkout is, usually the trunk
-# after the merge, where the checkout's own change window is empty and every change record would read stale. Checks
-# made before the merge (the container gate, the auto-merge arm guard) keep the checkout check (proof_tool_verify). Any
-# other dimension records no change window and is judged by the checkout check. On failure PROOF_TOOL_VERIFY_REASON is
-# one "<verdict>: <why>" line.
+# proof_tool_verify_at_result DIM ROOT STORY -> rc 0 iff the DIM token of STORY is authentic and holds at the story's OWN
+# result in the repository at ROOT (default: the token root), never at whatever commit the checkout sits on. The places
+# the story landed on a trunk (its merges against their first parent, its own commits, or its branch ahead of the trunk
+# before the merge: proof_tool_story_result) are the ONE merged-result base of every dimension judged there:
+#   - Test Discipline: the rule the close applies (proof_tool_close_finding), the places holding C# plus the
+#     late-change check after a held place;
+#   - the dimensions proof_tool_judged_at_result names (Documentation, Non-Duplication): proof_tool_result_holds, the
+#     same places judged by the same per-place check (proof_tool_verify_at).
+# The bridge's close calls it through `verify --at-result`, because it runs on whatever the checkout is, usually the
+# trunk after the merge, where the checkout's own change window is empty and every change record would read stale.
+# Test Discipline checks made before the merge (the container gate, the auto-merge arm guard) keep the checkout check
+# (proof_tool_verify); any other dimension is judged by the checkout check. On failure PROOF_TOOL_VERIFY_REASON is one
+# "<verdict>: <why>" line.
 # [CySec] CWE-345 / CWE-367: the token is judged against the story's own landed change, never against whatever commit
 # the shared checkout sits on; the signature is checked first and any doubt git raises refuses (fail-closed).
 # [RiskMitigation RA-03] a merge whose resolution or a later unattributed commit changed the measured lines refuses.
 proof_tool_verify_at_result() {
-    local dim="$1" root="${2:-}" story="${3:-}" tokfile stored body finding
+    local dim="$1" root="${2:-}" story="${3:-}" tokfile stored body finding judged=0
     PROOF_TOOL_VERIFY_REASON=""
-    [ "$(_proof_tool_slug "$dim")" = test-discipline ] || { proof_tool_verify "$dim" "$root" "$story"; return; }
+    proof_tool_judged_at_result "$dim" && judged=1
+    [ "$judged" = 1 ] || [ "$(_proof_tool_slug "$dim")" = test-discipline ] || { proof_tool_verify "$dim" "$root" "$story"; return; }
     if [ -n "$root" ]; then root="$(_proof_tool_canon_path "$root")"; else root="$(_proof_tool_root)"; fi
     story="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"
     [ -n "$story" ] || { PROOF_TOOL_VERIFY_REASON="no-token: the story could not be determined (pass --story <N>)"; return 1; }
     tokfile="$(_proof_tool_token_file "$dim" "$story")"
     [ -f "$tokfile" ] || { PROOF_TOOL_VERIFY_REASON="$(_proof_tool_no_token_reason "$dim" "$story" "$tokfile")"; return 1; }
+    # the container's checks of a judged dimension keep the session-freshness rule its checkout check applied
+    if [ "$judged" = 1 ]; then _proof_tool_fresh_for_session "$tokfile" "$story" || return 1; fi
     stored="$(cat "$tokfile" 2>/dev/null)"
     [ -n "$stored" ] || { PROOF_TOOL_VERIFY_REASON="unauthentic: the token file is empty"; return 1; }
     body="$(printf '%s\n' "$stored" | grep -v -e '^hmac:' -e '^root:' -e "^$_PTG_ATTACH_PREFIX" 2>/dev/null)"
     # a token recording no file (receipts only, or a truncated one) gets the checkout check's own answer: it never holds
     printf '%s\n' "$body" | grep -c . >/dev/null || { proof_tool_verify "$dim" "$root" "$story"; return 1; }
     _proof_tool_signature_holds "$stored" || return 1
+    if [ "$judged" = 1 ]; then
+        # Each recorded file is judged in the repository that holds it (proof_tool_result_holds).
+        proof_tool_result_holds "$dim" "$root" "$story"; return
+    fi
     git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1 \
         || { PROOF_TOOL_VERIFY_REASON="stale: $root is not a git work tree, so the story's own result cannot be found"; return 1; }
     if finding="$(proof_tool_close_finding "$dim" PROVEN "$root" "$story" development "")"; then
@@ -1897,6 +1916,263 @@ proof_tool_verify_at_result() {
         return 1
     fi
     return 0
+}
+
+# _proof_tool_record_path ROOT F -> the canonical absolute path of token record F: F itself when absolute, else F under
+# ROOT (the root the content check reads relative records under).
+_proof_tool_record_path() {
+    case "$2" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) _proof_tool_canon_path "$2" ;; *) _proof_tool_canon_path "$1/$2" ;; esac
+}
+
+# _proof_tool_record_repos TOKFILE ROOT -> one "<repository top>\037<record path>\037<hash>" line per file TOKFILE records,
+# the top of the git repository holding that file (its nearest existing folder), or empty when it lies in no git work
+# tree. A token can record files of several repositories (a companion and its nested source): each is judged in its own.
+_proof_tool_record_repos() {
+    local line f d top
+    local -A repo_of_dir=()
+    while IFS= read -r line; do
+        case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
+        f="$(_proof_tool_record_path "$2" "${line%:*}")"
+        d="$(dirname "$f")"
+        while [ ! -d "$d" ] && [ "$d" != / ] && [ "$d" != . ]; do d="$(dirname "$d")"; done
+        if [ -z "${repo_of_dir[$d]+set}" ]; then
+            top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && top="$(_proof_tool_canon_path "$top")" || top=""
+            repo_of_dir[$d]="$top"
+        fi
+        printf '%s\037%s\037%s\n' "${repo_of_dir[$d]}" "${line%:*}" "${line##*:}"
+    done < "$1"
+}
+
+# _proof_tool_record_outside ROOT F -> rc 0 when a repository scope is set (_PTG_RECORD_TOP, by proof_tool_result_holds)
+# and token record F lies outside it: such a record is judged in its own repository, never read as a path of this one.
+_proof_tool_record_outside() {
+    [ -n "${_PTG_RECORD_TOP:-}" ] || return 1
+    local abs; abs="$(_proof_tool_record_path "$1" "$2")"
+    # the repository proof_tool_result_holds found for the record (a nested repository inside another one is its own)
+    if [ -n "${_PTG_RECORD_TOPS[$abs]+set}" ]; then [ "${_PTG_RECORD_TOPS[$abs]}" != "$_PTG_RECORD_TOP" ]; return; fi
+    case "$abs" in "$_PTG_RECORD_TOP"/*) return 1 ;; esac
+    return 0
+}
+
+# proof_tool_verify_judged DIM ROOT STORY -> the one check a gate runs on DIM's token: at the story's result for a
+# dimension judged there (proof_tool_judged_at_result), else the checkout check (proof_tool_verify).
+proof_tool_verify_judged() {
+    if proof_tool_judged_at_result "$1"; then proof_tool_verify_at_result "$@"; else proof_tool_verify "$@"; fi
+}
+
+# proof_tool_result_holds DIM ROOT STORY -> rc 0 iff STORY's DIM token (its relative records read under ROOT) holds at
+# the story's own result. The records are grouped by the git repository that holds each file and every group is judged
+# in its own repository (_proof_tool_result_group); a record in no git work tree is judged on the file as it is (the
+# content check), the only reading a tree with no history has. A refusal names the file and its repository. The caller
+# checked the token's signature. On failure PROOF_TOOL_VERIFY_REASON says why.
+# [CySec] CWE-345 / CWE-367: the token is judged against the story's own landed change in each repository that holds a
+# recorded file, never against the commit a shared checkout sits on, nor a file read as a path of another repository.
+proof_tool_result_holds() {
+    local dim="$1" root="$2" story="$3" tokfile groups top f h abs
+    local -A _PTG_RECORD_TOPS=()
+    PROOF_TOOL_VERIFY_REASON=""
+    tokfile="$(_proof_tool_token_file "$dim" "$story")"
+    groups="$(_proof_tool_record_repos "$tokfile" "$root")"
+    while IFS=$'\037' read -r top f h; do
+        [ -n "$f" ] || continue
+        abs="$(_proof_tool_record_path "$root" "$f")"
+        _PTG_RECORD_TOPS[$abs]="$top"
+        [ -z "$top" ] || continue
+        [ -f "$abs" ] || { PROOF_TOOL_VERIFY_REASON="stale: $f no longer exists (it lies in no git repository)"; return 1; }
+        _proof_tool_entry_holds "$abs" "$h" || { PROOF_TOOL_VERIFY_REASON="stale: $f changed since the token was minted (it lies in no git repository)"; return 1; }
+    done <<< "$groups"
+    while IFS= read -r top; do
+        [ -n "$top" ] || continue
+        _proof_tool_result_group "$dim" "$root" "$story" "$top" || {
+            case "$PROOF_TOOL_VERIFY_REASON" in *"$top"*) ;; *) PROOF_TOOL_VERIFY_REASON="$PROOF_TOOL_VERIFY_REASON (repository $top)" ;; esac
+            return 1; }
+    done < <(printf '%s\n' "$groups" | cut -d $'\037' -f1 | sort -u)
+    return 0
+}
+
+# _proof_tool_result_group DIM ROOT STORY TOP -> rc 0 iff the records of STORY's DIM token that lie in the repository TOP
+# hold at the story's own result there: every place proof_tool_story_result finds (the branch ahead of its trunk first, as
+# the close takes it) whose change shares a recorded file is judged by proof_tool_verify_at on its own files, a file the
+# story changed at several places at the latest of them; at least one such place must hold, and after it no commit may
+# undo the story's change (_proof_tool_undone_after). A later commit of another story, carrying its Refs trailer, is
+# not part of this story's change and never makes the story's own record stale (the Documentation and Non-Duplication
+# passes judged the change the story made). When git places the story nowhere, or no place shares a recorded file, the
+# records must hold at a trunk head (proof_tool_verify_at_trunk_head). The working tree is read only for work git does not
+# hold yet, and only on the story's own branch checked out (_proof_tool_unlanded_checkout, _proof_tool_own_branch_out).
+# [CySec] CWE-345 / CWE-367: a window git cannot compute, a shallow clone, a place that does not hold, a later revert or
+# unattributed edit of a recorded file, and uncommitted content read off another branch all refuse.
+# [RiskMitigation RA-02] A merged story's claim is judged on what actually landed on the trunk.
+_proof_tool_result_group() {
+    # The per-place checks read relative records under the token root (_proof_tool_root): scoped to this call, it is the
+    # ROOT the caller named, so every check reads the same files; _PTG_RECORD_TOP keeps them to this repository's records.
+    local dim="$1" root="$2" story="$3" repo="$4" tokfile res r b t files line rec held=0 placed=1 heldat="" undone
+    local KYKLOS_PROOF_TOKEN_ROOT="$2" _PTG_RECORD_TOP="$4"
+    if [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
+        PROOF_TOOL_VERIFY_REASON="stale: $repo is a shallow clone (or git cannot tell), so the places story $story landed cannot all be found; fetch the full history (git fetch --unshallow origin)"
+        return 1
+    fi
+    tokfile="$(_proof_tool_token_file "$dim" "$story")"
+    # this repository's records as repository-relative paths, the form a place's window lists
+    local -A recorded=()
+    local rels=()
+    rec="$(sed -n 's/^root://p' "$tokfile" | head -1)"
+    if [ -n "$rec" ] && [ -d "$rec" ]; then rec="$(_proof_tool_canon_path "$rec")"; else rec="$(_proof_tool_root)"; fi
+    while IFS= read -r line; do
+        case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
+        _proof_tool_record_outside "$rec" "${line%:*}" && continue
+        line="$(_proof_tool_token_rel "$repo" "$rec" "${line%:*}")"
+        recorded["$line"]=1; rels+=("$line")
+    done < "$tokfile"
+    res="$(proof_tool_story_branch_ahead "$repo" "$story")" || res="$(proof_tool_story_result "$repo" "$story")" || placed=0
+    local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res"
+    local -A _place_files=() _place_order=()
+    if [ "$placed" = 1 ] && ! _proof_tool_place_index "$repo" "$res"; then
+        case "$_PTG_PLACE_FAULT" in
+            mr-files) PROOF_TOOL_VERIFY_REASON="stale: the list of the merge-request files of story $story ($_PTG_MR_FILES) cannot be read, so its token cannot be judged against the change the close reads" ;;
+            *) PROOF_TOOL_VERIFY_REASON="stale: git cannot compute the change of story $story at ${_PTG_PLACE_FAULT:0:8} against $(printf '%s' "${_PTG_PLACE_FAULT#* }" | cut -c1-8) (a missing or corrupt object) in $repo; repair or re-fetch the repository" ;;
+        esac
+        return 1
+    fi
+    while read -r r b t; do
+        [ -n "$r" ] || continue
+        # a commit with no Refs trailer next to the story's own commits is no place of the story's change: not judged here
+        case "$b" in !*) continue ;; esac
+        _PTG_VERIFY_ONLY=""; _PTG_VERIFY_LATER=""
+        if [ "$b" != "-" ]; then
+            files="$(_proof_tool_window_files "$repo" "$b" "$r")" \
+                || { PROOF_TOOL_VERIFY_REASON="stale: git cannot compute the change of story $story at ${r:0:8} against ${b:0:8} (a missing or corrupt object) in $repo; repair or re-fetch the repository"; return 1; }
+            # a place that changes none of the recorded files says nothing about this token
+            local shares=0
+            while IFS= read -r line; do [ -n "$line" ] && [ -n "${recorded[$line]:-}" ] && { shares=1; break; }; done <<< "$files"
+            [ "$shares" = 1 ] || continue
+            [ -z "$_PTG_VERIFY_UNION" ] || _PTG_VERIFY_ONLY="$files"
+            _PTG_VERIFY_LATER="$(_proof_tool_later_files "$r")"
+        fi
+        if ! proof_tool_verify_at "$dim" "$story" "$repo" "$r" "$b" "$t"; then
+            # the story's own open branch, checked out here, may carry edits git does not hold yet: only then the
+            # working tree (the checkout check) is read, because it is that same place plus those edits
+            _proof_tool_unlanded_checkout "$repo" "$r" "$t" && _proof_tool_checkout_holds "$dim" "$root" "$story" || return 1
+        fi
+        held=1
+        # a place a trunk holds is followed by the trunk's later commits, which may undo it; an open branch has none
+        git -C "$repo" merge-base --is-ancestor "$r" "$t" 2>/dev/null && heldat="$heldat$r $t"$'\n'
+    done <<< "$res"
+    if [ "$held" = 1 ]; then
+        [ -n "$heldat" ] || return 0
+        undone="$(_proof_tool_undone_after "$repo" "$heldat" "${rels[@]}")" || return 0
+        PROOF_TOOL_VERIFY_REASON="stale: $undone, in $repo; the story's change no longer stands there as measured: run the pass again on the trunk head"
+        return 1
+    fi
+    # no place of the story's change holds a recorded file: the records must describe what a trunk carries now
+    proof_tool_verify_at_trunk_head "$dim" "$story" "$repo" && return 0
+    [ "$placed" = 0 ] || return 1
+    # a story git places nowhere has only the checkout: its uncommitted edits are read only on the story's own branch,
+    # checked out; elsewhere every recorded file must equal its committed version, which is then what is judged
+    _proof_tool_own_branch_out "$repo" "$story" && { _proof_tool_checkout_holds "$dim" "$root" "$story"; return; }
+    for line in "${rels[@]}"; do
+        if ! _proof_tool_equals_head "$repo" "$line" "$repo/$line"; then
+            PROOF_TOOL_VERIFY_REASON="stale: $line in $repo differs from its committed version and no branch of story $story is checked out there; commit it first$(_proof_tool_commit_where "$repo"), then run the pass again"
+            return 1
+        fi
+    done
+    # every recorded file is as committed: the committed files are what the token is judged on
+    _proof_tool_checkout_holds "$dim" "$root" "$story"
+}
+
+# _proof_tool_own_branch_out REPO STORY -> rc 0 iff the checkout of REPO is a branch named for STORY (.../story-<N>-...).
+_proof_tool_own_branch_out() {
+    local br named
+    br="$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null)" || return 1
+    named="$(story_num_from_branch "$br" | sed -E 's/^0*([0-9])/\1/')"
+    [ -n "$named" ] && [ "$named" = "$(_proof_tool_story_key "$2")" ]
+}
+
+# _proof_tool_commit_where REPO -> " (on the story's branch)" when REPO follows GitFlow (repo_workflow, the one resolver of
+# a repository's workflow), else nothing: a trunk-based repository (a companion) commits straight to its trunk.
+_proof_tool_commit_where() {
+    # shellcheck source=/dev/null
+    # a loud load: a broken install says so instead of quietly changing the wording
+    command -v repo_workflow >/dev/null 2>&1 || . "$_PTG_LIB_DIR/repo-role.sh"
+    command -v repo_workflow >/dev/null 2>&1 && [ "$(repo_workflow "$1" 2>/dev/null)" = gitflow ] && printf ' (on the story'"'"'s branch)'
+    return 0
+}
+
+# _proof_tool_undone_after REPO HELD REL... -> print what undid the story's change after a place that held (HELD: "<result>
+# <trunk-ref>" lines), rc 0; rc 1 when nothing did. Undone means: a recorded file REL no longer exists at the head of the
+# place's trunk, or a later commit on the trunk's own line that changes a recorded file is a git-native revert or
+# carries no Refs trailer (for a merge: such a commit among those it brought in). Another story's commit carrying its Refs
+# trailer is that story's work and never undoes this one. A history git cannot read counts as undone (doubt refuses).
+# [CySec] CWE-345 / CWE-367: a held place does not vouch for a trunk where the story's change was reverted or edited by a
+# commit attributed to no story.
+_proof_tool_undone_after() {
+    local repo="$1" held="$2" r t rel c p1 p2 log sub
+    shift 2
+    [ "$#" -gt 0 ] || return 1
+    while read -r r t; do
+        [ -n "$r" ] || continue
+        for rel in "$@"; do
+            git -C "$repo" cat-file -e "$t:$rel" 2>/dev/null || { printf '%s no longer exists at the head of %s' "$rel" "$t"; return 0; }
+        done
+        log="$("${_PTG_GIT[@]}" -C "$repo" log --first-parent --format='%H %P' "$r..$t" -- "$@" 2>/dev/null)" \
+            || { printf 'git cannot read the history of %s after %s' "$t" "${r:0:8}"; return 0; }
+        while read -r c p1 p2 _; do
+            [ -n "$c" ] || continue
+            if [ -n "${p2:-}" ]; then
+                while read -r sub; do
+                    [ -n "$sub" ] || continue
+                    _proof_tool_attributed "$repo" "$sub" || { printf 'commit %s (merged by %s) %s %s after the story'"'"'s result %s' "${sub:0:8}" "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$sub")" "$(_proof_tool_commit_records "$repo" "$sub" "$@")" "${r:0:8}"; return 0; }
+                done < <("${_PTG_GIT[@]}" -C "$repo" log --no-merges --format=%H "$p1..$c" -- "$@" 2>/dev/null)
+            else
+                _proof_tool_attributed "$repo" "$c" || { printf 'commit %s %s %s after the story'"'"'s result %s' "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$c")" "$(_proof_tool_commit_records "$repo" "$c" "$@")" "${r:0:8}"; return 0; }
+            fi
+        done <<< "$log"
+    done <<< "$held"
+    return 1
+}
+
+# _proof_tool_commit_records REPO COMMIT REL... -> the recorded files REL that COMMIT changes against its first parent, as one
+# space-separated list (the files a refusal names).
+_proof_tool_commit_records() {
+    local repo="$1" c="$2"; shift 2
+    "${_PTG_GIT[@]}" -C "$repo" diff --name-only --no-renames "$c^1" "$c" -- "$@" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
+}
+
+# _proof_tool_attributed REPO COMMIT -> rc 0 iff COMMIT carries a Refs trailer and is not a revert (_proof_tool_is_revert).
+_proof_tool_attributed() {
+    local msg
+    msg="$(git -C "$1" log -1 --format='%s%n%b' "$2" 2>/dev/null)" || return 1
+    _proof_tool_is_revert "${msg%%$'\n'*}" && return 1
+    printf '%s\n' "$msg" | grep -ciE '^Refs:[[:space:]]*[^[:space:]]' >/dev/null
+}
+
+# _proof_tool_is_revert SUBJECT -> rc 0 iff SUBJECT names a revert: git's own `Revert "..."`, or the Conventional Commits
+# revert type (`revert:`, `revert(scope):`, with or without `!`, in any case). A revert undoes earlier work, so its
+# Refs trailer never makes it another story's own change.
+_proof_tool_is_revert() {
+    case "$1" in 'Revert "'*) return 0 ;; esac
+    printf '%s\n' "$1" | grep -ciE '^revert(\(.*\))?!?:' >/dev/null
+}
+
+# _proof_tool_unattributed_why REPO COMMIT -> the words that say why COMMIT is no other story's work.
+_proof_tool_unattributed_why() {
+    if _proof_tool_is_revert "$(git -C "$1" log -1 --format=%s "$2" 2>/dev/null)"; then printf 'reverts'
+    else printf 'carries no Refs trailer and changes'; fi
+}
+
+# _proof_tool_unlanded_checkout REPO RESULT TRUNK -> rc 0 iff RESULT is the commit REPO's checkout sits on and no trunk holds
+# it yet (the story's open branch, checked out). The one case where the result check reads the working tree.
+_proof_tool_unlanded_checkout() {
+    [ "$(git -C "$1" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)" = "$2" ] || return 1
+    ! git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null
+}
+
+# _proof_tool_checkout_holds DIM ROOT STORY -> the checkout check (proof_tool_verify), keeping the result check's reason when
+# it fails too, so a refusal names what the story's result showed.
+_proof_tool_checkout_holds() {
+    local why="$PROOF_TOOL_VERIFY_REASON"
+    proof_tool_verify "$1" "$2" "$3" && return 0
+    [ -z "$why" ] || PROOF_TOOL_VERIFY_REASON="$why"
+    return 1
 }
 
 # proof_tool_recorded_files DIM ROOT STORY -> print, one per line, the paths (relative to ROOT, '/'-separated) that
@@ -1926,6 +2202,17 @@ proof_tool_is_gated() {
         test-discipline) return 0 ;;
         non-duplication) return 0 ;;   # PROVEN needs a fresh ssdlc-deduplicate pass token over the changed source
         documentation)   return 0 ;;   # PROVEN needs a fresh update-docs pass token over the changed source
+        *) return 1 ;;
+    esac
+}
+
+# proof_tool_judged_at_result DIM -> exit 0 iff every check of DIM's token (the gate, the bridge's verify_proof_token, the
+# close) judges it at the story's own result (proof_tool_verify_at_result), never at the checkout. A documentation or
+# deduplication pass judged the change the story made; after the merge the checkout moves on (the trunk, another story's
+# branch), so judging there would call a valid token stale.
+proof_tool_judged_at_result() {
+    case "$(_proof_tool_slug "$1")" in
+        documentation|non-duplication) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2294,13 +2581,21 @@ proof_tool_gate_finding() {
     # The story is derived ONCE (from the project root, as before) and the same key goes to every read below.
     key="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"; [ -n "$key" ] || key="$(_proof_tool_detect_story "$(_proof_tool_root)")"
     local troot; troot="$(proof_tool_token_root "$dim" "$key" "$(_proof_tool_root)")"
-    if [ -n "$key" ] && [ -n "$troot" ] && proof_tool_verify "$dim" "$troot" "$key"; then
+    # A dimension judged at the story's result (proof_tool_judged_at_result) is judged there, never at the checkout, and
+    # is not sealed, so the result check is its whole answer.
+    if [ -n "$key" ] && [ -n "$troot" ] && proof_tool_judged_at_result "$dim"; then
+        proof_tool_verify_judged "$dim" "$troot" "$key" && return 1
+    elif [ -n "$key" ] && [ -n "$troot" ] && proof_tool_verify "$dim" "$troot" "$key"; then
         proof_tool_verify_sealed "$dim" "$troot" "$key" stop && return 1
         printf 'Tool-gated dimension "%s": the token for this story has the right content, but %s.\n' "$dim" "$PROOF_TOOL_SEAL_REASON"
         return 0
     fi
     if [ -n "$key" ] && [ ! -f "$(_proof_tool_token_file "$dim" "$key")" ] && [ -f "$(_proof_tool_legacy_token_file "$dim")" ]; then
         printf 'Tool-gated dimension "%s": the only %s token present is not bound to a story (minted by an older tool/bridge), so it cannot prove story %s. Re-run the tool with the current Kyklos (or pass --story %s to its emit), then re-set the proof.\n' "$dim" "$dim" "$key" "$key"
+        return 0
+    fi
+    if [ -n "$key" ] && [ -n "$troot" ] && proof_tool_judged_at_result "$dim"; then
+        printf 'Tool-gated dimension "%s": PROVEN requires a %s tool run over the changed files of story %s that holds at the story'"'"'s own result (%s). Run the tool on a tree that holds the story'"'"'s change (its branch, or the trunk after the merge), then re-set the proof.\n' "$dim" "$dim" "$key" "${PROOF_TOOL_VERIFY_REASON:-no valid token}"
         return 0
     fi
     printf 'Tool-gated dimension "%s": PROVEN requires a fresh %s tool run over the changed files for story %s (no valid content token bound to it at the current state). Run the tool, then re-set the proof.\n' "$dim" "$dim" "${key:-<unknown>}"
@@ -2730,6 +3025,8 @@ proof_tool_verify_at_trunk_head() {
         n=0; held=1
         while IFS= read -r line; do
             case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
+            # a record of another repository is judged in its own (proof_tool_result_holds sets the scope)
+            _proof_tool_record_outside "$root" "${line%:*}" && continue
             f="${line%:*}"; hv="${line##*:}"; n=$((n + 1))
             rel="$(_proof_tool_token_rel "$top" "$root" "$f")"
             if ! git -C "$top" cat-file -e "$h:$rel" 2>/dev/null; then
@@ -3122,6 +3419,8 @@ proof_tool_verify_at() {
     local n=0
     while IFS= read -r line; do
         case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
+        # a record of another repository is judged in its own (proof_tool_result_holds sets the scope)
+        _proof_tool_record_outside "$root" "${line%:*}" && continue
         f="${line%:*}"; h="${line##*:}"; n=$((n + 1))
         rel="$(_proof_tool_token_rel "$top" "$root" "$f")"
         # A story with several results: a record outside the story's whole change proves nothing of it (refused), and a
@@ -3304,6 +3603,48 @@ _proof_tool_mr_window() {
     printf '%s' "$files" | sed '/^$/d' | sort -u
 }
 
+# _proof_tool_place_index REPO RES -> with several places in RES ("<result> <base> <trunk>" lines), fill the CALLER's
+# _PTG_VERIFY_UNION (the files of every place, plus the story's own merge-request files when --mr-files named them),
+# _place_files and _place_order (each place's files and its depth on the trunk, for _proof_tool_later_files). With one
+# place it leaves them empty: every record is then judged at that place. rc 1 when git cannot compute a place's window
+# (_PTG_PLACE_FAULT is "<result> <base>") or the merge-request list cannot be read (_PTG_PLACE_FAULT is "mr-files").
+# The one index of a story's places, shared by every check judged at the story's result (proof_tool_close_finding,
+# proof_tool_result_holds), so they always split the change the same way. Never call it in a subshell: it sets the
+# caller's variables.
+# [CySec] CWE-636: a window git cannot compute is reported, never read as an empty change.
+_proof_tool_place_index() {
+    local repo="$1" res="$2" r b t files
+    _PTG_PLACE_FAULT=""
+    [ "$(printf '%s\n' "$res" | sed '/^$/d' | wc -l)" -gt 1 ] || return 0
+    while read -r r b t; do
+        [ -n "$r" ] || continue
+        case "$b" in -|!*) continue ;; esac
+        files="$(_proof_tool_window_files "$repo" "$b" "$r")" || { _PTG_PLACE_FAULT="$r $b"; return 1; }
+        _PTG_VERIFY_UNION="$_PTG_VERIFY_UNION$files"$'\n'
+        _place_files[$r]="$files"
+        _place_order[$r]="$(git -C "$repo" rev-list --count "$r" 2>/dev/null || echo 0)"
+    done <<< "$res"
+    [ -n "$(printf '%s' "$_PTG_VERIFY_UNION" | sed '/^$/d')" ] || _PTG_VERIFY_UNION=""
+    # the story's own merge requests (--mr-files) are its change too: a record of a file only they change (a commit
+    # in them carrying another trailer) is part of the story, judged by its receipt, not refused as foreign
+    if [ -n "$_PTG_VERIFY_UNION" ] && [ -n "${_PTG_MR_FILES:-}" ]; then
+        local _mrf
+        _mrf="$(_proof_tool_mr_files 2>/dev/null)" || { _PTG_PLACE_FAULT="mr-files"; return 1; }
+        _PTG_VERIFY_UNION="$_PTG_VERIFY_UNION$_mrf"$'\n'
+    fi
+    return 0
+}
+
+# _proof_tool_later_files RESULT -> the files of every place of the caller's index (_proof_tool_place_index) newer on the
+# trunk than RESULT: a file the story changed again later is judged at that later place, the story's last version of it.
+_proof_tool_later_files() {
+    local _pr
+    for _pr in "${!_place_order[@]}"; do
+        [ "${_place_order[$_pr]}" -gt "${_place_order[$1]:-0}" ] && printf '%s\n' "${_place_files[$_pr]}"
+    done
+    return 0
+}
+
 # proof_tool_close_finding DIM VERDICT PROJECT_DIR STORY [KIND [CITED]] -> print a refusal and rc 0 iff DIM is Test Discipline,
 # VERDICT is PROVEN, the story is not of the ops kind, and the close cannot be shown honest; otherwise print nothing,
 # rc 1. The invariant: a story WITH a coverage token closes only when the token holds at a place that contains the C#
@@ -3349,31 +3690,15 @@ proof_tool_close_finding() {
     # place changing C# needs at least one, and a record outside the union refuses. A window git cannot compute refuses.
     # A file the story changed at several places is judged at the LATEST of them (the newest one on the trunk), the story's
     # last version of it, which is what a re-measure on the trunk records; an earlier place skips it (_PTG_VERIFY_LATER).
-    local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res" _pn _pr
+    local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res"
     local -A _place_files=() _place_order=()
-    if [ "$(printf '%s\n' "$res" | sed '/^$/d' | wc -l)" -gt 1 ]; then
-        while read -r r b t; do
-            [ -n "$r" ] || continue
-            case "$b" in -|!*) continue ;; esac
-            if ! files="$(_proof_tool_window_files "$repo" "$b" "$r")"; then
-                printf 'Test Discipline is PROVEN, but git cannot compute the change of story %s at %s against %s (a missing or corrupt object), so its coverage token cannot be judged. Repair or re-fetch the repository and close again.\n' "$key" "${r:0:8}" "${b:0:8}"
-                return 0
-            fi
-            _PTG_VERIFY_UNION="$_PTG_VERIFY_UNION$files"$'\n'
-            _place_files[$r]="$files"
-            _place_order[$r]="$(git -C "$repo" rev-list --count "$r" 2>/dev/null || echo 0)"
-        done <<< "$res"
-        [ -n "$(printf '%s' "$_PTG_VERIFY_UNION" | sed '/^$/d')" ] || _PTG_VERIFY_UNION=""
-        # the story's own merge requests (--mr-files) are its change too: a record of a file only they change (a commit
-        # in them carrying another trailer) is part of the story, judged by its receipt, not refused as foreign
-        if [ -n "$_PTG_VERIFY_UNION" ] && [ -n "${_PTG_MR_FILES:-}" ]; then
-            local _mrf
-            _mrf="$(_proof_tool_mr_files 2>/dev/null)" || {
-                printf 'Test Discipline is PROVEN, but the list of the merge-request files of story %s (%s) cannot be read, so its coverage token cannot be judged against the change the close reads. Close again.\n' "$key" "$_PTG_MR_FILES"
-                return 0
-            }
-            _PTG_VERIFY_UNION="$_PTG_VERIFY_UNION$_mrf"$'\n'
-        fi
+    if ! _proof_tool_place_index "$repo" "$res"; then
+        case "$_PTG_PLACE_FAULT" in
+            mr-files) printf 'Test Discipline is PROVEN, but the list of the merge-request files of story %s (%s) cannot be read, so its coverage token cannot be judged against the change the close reads. Close again.\n' "$key" "$_PTG_MR_FILES" ;;
+            *) r="${_PTG_PLACE_FAULT%% *}"; b="${_PTG_PLACE_FAULT#* }"
+               printf 'Test Discipline is PROVEN, but git cannot compute the change of story %s at %s against %s (a missing or corrupt object), so its coverage token cannot be judged. Repair or re-fetch the repository and close again.\n' "$key" "${r:0:8}" "${b:0:8}" ;;
+        esac
+        return 0
     fi
     # Every placed window that changes C# is judged; one that does not hold refuses.
     while read -r r b t; do
@@ -3394,11 +3719,7 @@ proof_tool_close_finding() {
             fi
             printf '%s\n' "$files" | _proof_tool_cs_names | grep -c . >/dev/null || continue
             [ -z "$_PTG_VERIFY_UNION" ] || _PTG_VERIFY_ONLY="$files"
-            _PTG_VERIFY_LATER=""
-            for _pr in "${!_place_order[@]}"; do
-                _pn="${_place_order[$_pr]}"
-                [ "$_pn" -gt "${_place_order[$r]:-0}" ] && _PTG_VERIFY_LATER="$_PTG_VERIFY_LATER${_place_files[$_pr]}"$'\n'
-            done
+            _PTG_VERIFY_LATER="$(_proof_tool_later_files "$r")"
         else
             # merged by fast forward with no commit of its own carrying `Refs: #<N>`: git cannot isolate its change,
             # so only a token's claim can be judged; without a token the close cannot tell whether it changed C#.
@@ -3807,7 +4128,8 @@ proof_advreview_carry() {
 #   proof-tool-gate.sh receipt --story <N> [--project <id> [--carry-home <tree>]]   # HOST ONLY: "receipts: capable|legacy|none", then the records, once the MAC proves them
 #   proof-tool-gate.sh verify <dimension> [--story <N>] [--project <id>] [--carry-home <tree>] [--root <dir>] [--host-check] [--at-result] # exit 0 iff a fresh matching token
 #                                                       for the story exists (--host-check: the bridge's keyed check, no container session;
-#                                                        --at-result: the close's check, judged at the story's own merge, not the checkout;
+#                                                        --at-result: the close's check, judged at the story's own merge, not the checkout
+#                                                        (Documentation and Non-Duplication are judged there by every verify);
 #                                                        --carry-home: the bridge's home project carries a project-less token measured in <tree>)
 # proof-tool-gate.sh advreview-emit [--project <id>] <story> <report-file> # mint+print the adversarial-review token
 # proof-tool-gate.sh advreview-verify [--project <id>] <story> <token> # exit 0 iff the token verifies
@@ -3849,8 +4171,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
                               [ -z "$_v_carried" ] || printf '%s\n' "$_v_carried" >&2
                           fi
                           # On a refusal, say why on stdout (one "<verdict>: <what>" line): the bridge returns it as its answer.
-                          # --at-result (the bridge's close): judged at the story's own result, not at the checkout.
-                          if [ "${_v_at_result:-0}" = 1 ]; then
+                          # --at-result (the bridge's close): judged at the story's own result, not at the checkout. A
+                          # dimension judged at the result (proof_tool_judged_at_result) is judged there by every verify,
+                          # so the bridge's verify_proof_token answers on the same base as the close.
+                          if [ "${_v_at_result:-0}" = 1 ] || proof_tool_judged_at_result "$_v_dim"; then
                               proof_tool_verify_at_result "$_v_dim" "$_v_root" "$_v_story" || { printf '%s\n' "$PROOF_TOOL_VERIFY_REASON"; exit 1; }
                           else
                               proof_tool_verify "$_v_dim" "$_v_root" "$_v_story" || { printf '%s\n' "$PROOF_TOOL_VERIFY_REASON"; exit 1; }

@@ -137,6 +137,19 @@ Tokens are bound to ONE story, so stories proven in parallel in the same contain
 other. The story is taken from the branch name (`story-<N>`) or the HEAD commit's `Refs: #<N>`; when neither names
 it, pass it explicitly: `proof-tool-gate.sh emit --story <N> "Documentation" <files>`.
 
-Any later edit to those files invalidates the token (the story-proof guard re-hashes them at close), so run this
-LAST, after the docs are settled. The close gate checks this token by default (the check is in
-`hooks/kyklos-story-proof-guard.sh`, the token in `hooks/lib/proof-tool-gate.sh`).
+Any later edit to those files by the story itself invalidates the token, so run this LAST, after the docs are settled.
+The token is judged at the story's own result, never at the commit the checkout happens to sit on: on the story's
+branch before the merge, and at the story's merges into the trunk after it. Another story merged later, or a checkout
+placed on another branch, does not make it stale, so a merged story needs no new token before its close; a later
+revert, or a commit with no `Refs:` trailer, that changes a recorded file does. Uncommitted edits are read only on the
+story's own branch, checked out: commit them before the close. The close
+gate checks this token by default (the check is in `hooks/kyklos-story-proof-guard.sh`, the token in
+`hooks/lib/proof-tool-gate.sh`).
+
+For a story already merged with no token yet, make it on a checkout that contains the merge (the trunk head, or a work
+tree on the merge commit), over the files of the story's merged change:
+
+```sh
+"$CLAUDE_PLUGIN_ROOT/hooks/lib/proof-tool-gate.sh" changed-files <repository> --story <N>   # the story's merged change
+"$CLAUDE_PLUGIN_ROOT/hooks/lib/proof-tool-gate.sh" emit --story <N> "Documentation" <those files>
+```

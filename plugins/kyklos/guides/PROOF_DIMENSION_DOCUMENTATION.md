@@ -77,7 +77,13 @@ In words:
   [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md) token it is a content binding made in the container (no
   signature, since the key never enters the container): it records a fingerprint of the story's own change to each file,
   and any later edit to that change makes it stale. Its purpose is to show the documentation pass ran over the code as it
-  is now, not over an earlier draft of it.
+  is now, not over an earlier draft of it. Every check judges it at the story's own result, never at the commit the
+  checkout sits on: the story's branch before the merge, its merges into the trunk after it. Another story merged
+  afterwards does not make it stale, so a merged story keeps its token up to its close; a later revert, or a commit with
+  no `Refs:` trailer, that changes a recorded file does. Uncommitted edits are read only on the story's own branch,
+  checked out. A story merged without a
+  token gets one on a checkout that contains the merge, over the files `proof-tool-gate.sh changed-files <repository>
+  --story <N>` lists.
 - **The pinned links.** [`proof_draft`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) lists the documents among the files the story's cited deliverables changed (a `.md`
   file, or any file under a `doc/` or `docs/` folder) and writes one `Doc` metric per document, linked at the deliverable's
   commit on the remote (`.../-/blob/<commit>/<path>`). A reviewer opening the link sees the document exactly as it shipped,
