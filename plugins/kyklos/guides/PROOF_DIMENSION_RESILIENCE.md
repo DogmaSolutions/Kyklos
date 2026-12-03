@@ -48,7 +48,11 @@ flowchart TD
 1. **Declared markers.** In the fail-open section, an upper-case `FAIL-OPEN` or `FAIL-HARD` anywhere declares that item, and so
    does a line that opens with the label in any letter case (`Fail-hard: ...`). Lower-case prose that merely mentions the words
    ("no fail-open behaviour") declares nothing. A line such as `- **FAIL-OPEN:** none` **does** declare the marker: the row then
-   proves that the change really has no fail-open path.
+   proves that the change really has no fail-open path. The template writes both lines as ticked task boxes
+   (`- [x] **FAIL-HARD:** ...`, `- [x] **FAIL-OPEN:** ...`), like every other spec item; the box is read before the label, and
+   a line without a box (an older story) is still declared. Ticked, or no box, the marker is required; only an owner
+   account's untick sets it aside ([items the owner set aside](PROOF.md#the-bridges-signed-copy-of-the-section)), so a `FAIL-OPEN: none`
+   the owner does not want proven is unticked by the owner, never deleted.
 2. **The draft.** [`proof_draft`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) accepts three kinds of evidence for a marker: a changed test whose running test name or
    `[Category]`, `[Trait]` or `[Property]` value carries it as a token (`[Property("Spec", "FAIL-HARD")]`), a host tool receipt,
    or the newest [adversarial review](ADVERSARIAL_REVIEW.md) whose token the Bridge verifies and whose "Checked" section names the marker, with no finding

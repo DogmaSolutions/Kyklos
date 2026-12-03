@@ -226,7 +226,10 @@ story's notes: it opens with a short text saying what it is, with a link to this
   [Troubleshooting](TROUBLESHOOTING.md#story-close-blocked-signed-spec-items-no-longer-declared).
 
 - **Items the owner set aside:** each line that declares an item may open with a task box (`- [x] R7 ...`); new stories
-  and `story_spec_set` write a ticked box on every new item line. Ticked, or no box at all, the item is required. When an
+  and `story_spec_set` write a ticked box on every new item line, the `FAIL-HARD` and `FAIL-OPEN` lines included. A box
+  means required: a new item written unticked (`- [ ] R7 ...`) is stored ticked, and `story_spec_set` names it in its answer
+  ("a new item is required until the owner unticks it"); the box of an item the story already has is never changed, so an
+  owner's untick is never undone. Ticked, or no box at all, the item is required. When an
   owner account unticks the box in the tracker, the item stays in the spec, the close requires no evidence for it, and every
   rendering of the proof shows it on its row as `ignored by the owner`, with who unticked it and when, never as proven. The
   untick counts only when the tracker's own note of it (`marked the checklist item ... as incomplete`) names an owner

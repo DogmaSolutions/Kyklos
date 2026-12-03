@@ -24,6 +24,9 @@ As a **<role>**, I want **<capability>**, so that **<benefit>**.
 - [x] **FM2** — <…>
 
 ## Fail-open vs fail-hard
+<!-- Each line is a spec item like R/UC/FM/AC: a ticked box means required; only an owner account's untick sets it aside. -->
+- [x] **FAIL-HARD:** <cases that must block, and WHY that choice is correct here>
+- [x] **FAIL-OPEN:** <cases that degrade safely (or "none"), and why that is safe>
 - <for each failure mode: does it fail-OPEN (degrade/allow, never wedge) or fail-HARD (block loud)? State which, and WHY that choice is correct here. No silent fail-open unless explicitly justified.>
 
 ## Poka-yoke

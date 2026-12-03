@@ -676,14 +676,15 @@ proof_section_ids() {
   section="$(proof_section_text "$body" "$prefix")" \
     || { printf 'proof_section_ids: proof-section-text.awk failed on section "%s"\n' "$prefix" >&2; return 2; }
   # A fail-open or fail-hard item is the upper-case marker anywhere, or, in any letter case, the label that opens a line
-  # after an optional bullet and bold; lower-case prose declares nothing. The bridge's readers share the same rule.
+  # after an optional bullet, an optional task box after it (ticked or not) and bold; lower-case prose declares nothing.
+  # The bridge's readers share the same rule. [RiskMitigation RA-02] the box never hides a fail item from the close.
   if [ "$prefix" = "## Fail-open" ]; then
     {
       # Each marker on its own line first, so two markers that share one separating character are both seen.
       printf '%s\n' "$section" | sed -E 's/FAIL-(OPEN|HARD)/\n&\n/g' | { grep -E '^FAIL-(OPEN|HARD)$' || true; }
       printf '%s\n' "$section" \
-        | { grep -iE '^[[:space:]]*([-*+][[:space:]]+)?(\*\*|__)?[[:space:]]*fail-(open|hard)([^A-Za-z0-9_-]|$)' || true; } \
-        | sed -E 's/^[[:space:]]*([-*+][[:space:]]+)?(\*\*|__)?[[:space:]]*//' | cut -c1-9 | tr '[:lower:]' '[:upper:]'
+        | { grep -iE '^[[:space:]]*([-*+][[:space:]]+(\[[ xX]\][[:space:]]+)?)?(\*\*|__)?[[:space:]]*fail-(open|hard)([^A-Za-z0-9_-]|$)' || true; } \
+        | sed -E 's/^[[:space:]]*([-*+][[:space:]]+(\[[ xX]\][[:space:]]+)?)?(\*\*|__)?[[:space:]]*//' | cut -c1-9 | tr '[:lower:]' '[:upper:]'
     } | sort -u
     return 0
   fi

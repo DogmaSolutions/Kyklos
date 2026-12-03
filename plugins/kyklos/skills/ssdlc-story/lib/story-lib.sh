@@ -772,8 +772,8 @@ As a **<FILL: role>**, I want **<FILL: capability>**, so that **<FILL: benefit>*
 - [x] **FM1** — <FILL: failure mode> -> <FILL: how it is handled>
 
 ## Fail-open vs fail-hard (2c)
-- **FAIL-HARD:** <FILL: cases that must block>
-- **FAIL-OPEN:** <FILL: cases that degrade safely, and why that is safe>
+- [x] **FAIL-HARD:** <FILL: cases that must block>
+- [x] **FAIL-OPEN:** <FILL: cases that degrade safely, and why that is safe>
 
 ## Poka-yoke — prevent agent misuse (2d)
 - <FILL: mechanism that makes the wrong thing impossible or fail-loud, and which rung>

@@ -126,7 +126,7 @@ Other close refusals name their own cause: a commit citing the story that is not
 
 **Fix (owner):** if the item should go, untick its box in the tracker (the item stays in the spec, shown as ignored by the owner), or remove it from the description yourself; either edit is the one that counts, and neither needs a new review, test run or token.
 
-**An unticked item still required:** `proof_discipline_get` shows `Unticked, still required: R7 ...` with the reason (unticked by an account that is not an owner, no tracker note of the untick, or the owner accounts not configured). Tick it again, or ask the owner to untick it in the tracker.
+**An unticked item still required:** `proof_discipline_get` shows `Unticked, still required: R7 ...` with the reason (unticked by an account that is not an owner, no tracker note of the untick, or the owner accounts not configured). Tick its box again with `story requirements` (`story_spec_set`), or ask the owner (`story ask`) to untick it in the tracker. The same holds for a `FAIL-HARD` or `FAIL-OPEN` line.
 
 **When the Bridge cannot tell** whether or by whom an id was removed (no owner account configured, the description history unreadable, no edit after the copy, a blank description read, or an id the readers no longer see as declared but still written in the description), or the copy was signed by another version of the Bridge's item reader, the close is not refused: `proof_discipline_get` shows the line under `Spec items not checked`. A story moved back to Design or earlier is not judged at all.
 

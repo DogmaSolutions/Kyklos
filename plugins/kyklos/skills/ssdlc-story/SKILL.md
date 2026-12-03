@@ -49,8 +49,12 @@ Stories/                           # at the WORKSPACE ROOT
   STORY-<nnn>-<slug>/              # a real story
 ```
 
-**Item boxes, and never deleting an item past Design.** Each line that declares a spec item (R, UC, FM, AC, RA)
-starts with a task box: new stories and `story_spec_set` write `- [x] **R1** — ...` (ticked = required). Once a story is
+**Item boxes, and never deleting an item past Design.** Each line that declares a spec item (R, UC, FM, AC, RA, and the
+`FAIL-HARD` / `FAIL-OPEN` lines of the fail-open section) starts with a task box: new stories and `story_spec_set` write
+`- [x] **R1** — ...` and `- [x] **FAIL-OPEN:** ...` (a box means required). Write every new item ticked; a new item you
+write unticked is stored ticked anyway, and `story_spec_set` names it in its answer ("a new item is required until the
+owner unticks it"). The box of an item the story already has is kept as you write it, so an owner's untick is never
+undone. Only an owner account's untick sets an item aside; the fail lines follow the same rule. Once a story is
 past Design, **never delete an item** (R, AC, UC, FM, FAIL-*, RA) from the description, even one that turned out wrong
 or out of scope: leave its line in place and post a tickable owner ask (`story ask`) proposing that the owner **untick**
 it. An untick made by an owner account sets the item aside (the close needs no evidence for it and the proof shows it as

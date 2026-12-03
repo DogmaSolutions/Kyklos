@@ -53,7 +53,7 @@ whose first line reads `Owner check <item>: <what was observed>`, followed by th
 owner account as GitLab records it. An agent's own tick, a test or a review never covers it, and an owner check of an
 item not so marked adds nothing. The draft says, for each marked item still open, which note to post.
 
-**An item the owner set aside needs no evidence.** A spec item whose box an owner account unticked in the tracker
+**An item the owner set aside needs no evidence.** A spec item (the `FAIL-HARD` and `FAIL-OPEN` lines included) whose box an owner account unticked in the tracker
 (`- [ ] R7 ...`) stays in the spec, but no row has to cite it: the draft leaves it out, the close does not ask for it,
 and every rendering of the proof shows it on its row as `ignored by the owner`, never as proven. The untick counts only
 when the tracker's own note of it names an owner account; `proof_discipline_get` lists `Set aside` items and, for any
