@@ -290,6 +290,14 @@ full table on an analysis story is refused (no mixed sets). A kind that cannot b
 two `kind::` labels — resolves to `development`, the FULL set: an error can only raise rigor. Adversarial
 Review is in every kind's set and can never be waived by kind.
 
+## Writing the evidence for a person
+
+The owner reads the proof table to decide whether a story is really done, usually without the code open. Write each
+judgement row's evidence so it is understood on the first read: start with the conclusion in one plain sentence
+(what holds and why), then the findings, then the references (the test, the file:line, the run, the id) next to that
+explanation, never as a bare list of ids. Say what an abbreviation or a check name means the first time. The drafted
+rows the tool writes stay as the tool wrote them. This is the policy's "Write for people" rule; nothing checks it.
+
 ## Criteria for a PROVEN verdict
 
 1. **ALWAYS PROVE, NEVER ASSERT.** Never infer a dimension from reading the code — a verdict with no named

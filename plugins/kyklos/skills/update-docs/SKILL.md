@@ -1,6 +1,6 @@
 ---
 name: update-docs
-description: The doer for the ssdlc-story-proof "Documentation" dimension. Use whenever a change touches doc-impacting surface — a public API/CLI, config, a CI consumer-contract, or user-facing behaviour — even when the user only says "update the docs", "is the README still right?", or is about to close a story. Finds the docs a change impacts, updates them to EXIST/COHERENT/COMPLETE/AUDIENCE-proper, and runs an audience lint that fails on internal content leaking into a consumer-facing file. On first use in a project it interviews the developer for the doc conventions and persists them.
+description: The doer for the ssdlc-story-proof "Documentation" dimension. Use whenever a change touches doc-impacting surface — a public API/CLI, config, a CI consumer-contract, or user-facing behaviour — even when the user only says "update the docs", "is the README still right?", or is about to close a story. Finds the docs a change impacts, updates them to EXIST/COHERENT/COMPLETE/AUDIENCE-proper/HUMAN-FRIENDLY, and runs an audience lint that fails on internal content leaking into a consumer-facing file. On first use in a project it interviews the developer for the doc conventions and persists them.
 ---
 
 # update-docs — keep impacted docs true, complete, and audience-correct
@@ -63,7 +63,7 @@ From the story/diff, list the docs that describe the touched surface: public REA
 runbooks, CLI `--help`/usage, config references, CHANGELOG/HISTORY, and any consumer-facing index that links them.
 Missing-but-required counts as impacted (criterion **EXIST**).
 
-## Step 2 — update each to the four criteria
+## Step 2 — update each to the five criteria
 
 - **(a) EXIST** — create the doc the change requires if it is missing (at the canonical location for the repo shape).
 - **(b) COHERENT** — reconcile every claim with the *shipped* behaviour: names, flags, defaults, versions, commands.
@@ -72,6 +72,12 @@ Missing-but-required counts as impacted (criterion **EXIST**).
   whole task). Don't half-document a new surface.
 - **(d) AUDIENCE-PROPER** — write each file for **its** reader. Internal detail belongs in internal docs; a
   consumer-facing file gets only what a consumer needs. This is the failure this dimension exists to catch.
+- **(e) HUMAN-FRIENDLY** — every document you produce or change (README, guides, manuals, developer onboarding,
+  reference pages, release notes) is written for a person reading it for the first time: open with what the thing is
+  and why someone would use it, then how; full sentences; names and abbreviations spelled out the first time; a
+  short worked example where a reader would otherwise have to guess; commands and settings shown next to the
+  explanation, never instead of it. This is the policy's "Write for people" rule; the audience lint does not check
+  style, so the care is yours.
 
 Docs describing a change go in the **same commit** as the change (policy rule) — never split.
 

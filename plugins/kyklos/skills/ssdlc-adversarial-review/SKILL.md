@@ -46,6 +46,13 @@ that replaces a premise the requester states as fact with the author's own readi
 quoting the request's sentence. A spec that the deliverable meets is not enough when the spec itself drifted from the
 request.
 
+**Write the report for a person.** The owner reads the report, often without the code open. After the counts on the
+summary's first line, add one or two plain sentences on what you reviewed and what you think of it. Write each finding so it is understood without
+opening the file: what goes wrong, in which situation, what it would cost, and what the fix is, in full sentences; the
+`file:line`, the class and the ids are references next to that explanation, never a replacement for it. Say what a
+term or an abbreviation means the first time. The template's lines and tags stay exactly as they are; the words
+inside them are for people (the policy's "Write for people" rule; nothing checks it).
+
 **Every finding names its class, not only its instance.** A defect found once is usually one case of a mistake made
 more than once. For each finding, name the class in general words (the kind of mistake, e.g. "a refused connect is
 read as 'not open' after the caller cancelled", "a test depends on which drives the machine has"), then search the
@@ -248,7 +255,9 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
      it by ticking the box. Only a tick by one of the owner accounts (`Agile:Acceptance:OwnerAccounts`) counts, read
      from GitLab's own record: the last editor of an edited note, the author only of a note never edited. An agent's
      tick, an edited note whose last editor GitLab does not name, or no owner account configured accepts nothing.
-     Ask the owner for the tick as a tickable note, with the finding's text and why it is theirs.
+     Ask the owner for the tick as a tickable note, with the finding's text and why it is theirs. Write that note, and
+     any answer to a review that asks the owner to decide, for a person who has not read the review: what the finding
+     says in plain words, why it is the owner's call, and what each choice changes, before any id or file reference.
    - `Finding F<n> of review round <r> fixed in <commit>` (7 to 40 hexadecimal characters) — the finding was fixed by
      that commit. It settles only when a merge request of the story's own branch carries the commit, the commit came
      after that review (not contained in the head the review names, or, with no head named, received by the remote

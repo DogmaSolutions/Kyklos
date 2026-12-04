@@ -559,6 +559,12 @@ From here, execution is regulated by the **stories** (the one ACTIVE In-progress
    items that each name their proof to many that name none: every item you write is one the close will ask evidence
    for, and an item nobody can prove ends in an override. Label each check you write with the ids it exercises
    (`UC3`, `FM2`, `FAIL-HARD`, `AC1`): the close credits an item only by its exact id.
+   **Write the story for a person.** The description and the spec are read by people who were not in your session:
+   the owner, a reviewer, the next agent. When you create or adopt a story, open it with two or three plain sentences
+   saying what the problem is, who has it and what changes for them when the story is done. Write each requirement,
+   use case and acceptance criterion as a full sentence a newcomer understands; spell out names and abbreviations the
+   first time; when an item needs a file, a setting or an id, give it next to the explanation, never instead of it.
+   This is the policy's "Write for people" rule; nothing checks it, so the care is yours.
 2. **Activate** — `story set <id> status=In-progress` (the row + the ACTIVE marker are DERIVED from status now, not
    hand-kept). Keep **exactly one** *actively-worked* In-progress story at a time — **with one exception: a story that
    is only AWAITING CI** (its phase is Testing/Deployment, so its branch is pushed and the pipeline is the sole
@@ -651,6 +657,19 @@ From here, execution is regulated by the **stories** (the one ACTIVE In-progress
    [`ssdlc-story-proof`] Closing rule).
 
 ### Closing the loop — commit → (push?) → monitor → close-on-green
+
+> **Wrap-up comment at the close.** Right after `story close` succeeds, post one comment on the story (`story_note`)
+> that a person can read without having followed the work, in this shape:
+> - **What was done:** the change in two or three plain sentences, and where it landed (the merge request, the
+>   release if known).
+> - **How to use it:** a few lines a newcomer can follow: the command, setting, page or behaviour, with one short
+>   example where it helps.
+> - **What is left:** anything set aside, moved to another story or the triage list, or known to be missing, each
+>   with where it now lives.
+> - **Next steps:** only when you know them (the next slice, a follow-up story, a release), otherwise leave it out.
+>
+> Write it for people (the policy's "Write for people" rule). It is guidance, not a gate: nothing refuses a close
+> without it.
 
 > **Commit trailer.** Every commit on a story branch carries the `Refs: #<N>` footer the engineering policy requires
 > (Tier 2; `kyklos-commit-message-guard` enforces it). The close uses the same trailer to find the story's own commits

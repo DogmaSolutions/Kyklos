@@ -470,7 +470,9 @@ project; it never repeats these steps.
     <id>` (`story_close`) citing the merge. The close is refused until the proof is complete, the merge is on the trunk
     and the evidence comes from the merged result. Never override a gate yourself; if a gate seems wrong, say so and
     ask. When you report a commit, push, branch or merge, name the repository ("the companion", "the source
-    repository"): a bare "pushed" is ambiguous.
+    repository"): a bare "pushed" is ambiguous. Right after the close, post one wrap-up comment on the story (see
+    "Write for people" in Response style): what was done, how to use it (a few lines a newcomer can follow), what is
+    left to do, and, when you know them, the next steps.
 12. **Ask the owner well.** When a decision is theirs, ask it as a tickable comment on the story (one question per
     item, context from the start in plain words, the references, why it is theirs, the effect of each option; never a
     label or enum name without saying what it means), and point to it from the terminal. Post it with `story ask <id>
@@ -502,6 +504,17 @@ project; it never repeats these steps.
 
 <!-- kyklos:rule response.concise -->
 Concise. Minimal preamble, no filler, no flattery. Answer first; elaborate only if it earns its length.
+
+<!-- kyklos:rule response.write-for-people -->
+**Write for people, not for the tools.** Text a person will read is written so that someone who was not in the
+session understands it on the first read. That covers: a story's description and spec when the story is created or
+adopted; the adversarial review report; an answer to a review that asks the owner to decide; the evidence written in
+the proof table; every document you produce (README, guides, manuals, onboarding notes, release notes); and the
+wrap-up comment at a story's close. Start with what the thing is and why it matters, then the detail; use full
+sentences; spell a name out the first time; say in plain words what a term, an id or a code means instead of leaving it
+bare; put the conclusion before the evidence; prefer a short list over a dense paragraph. Ids, paths and file:line
+references stay, as references next to the explanation, never instead of it. This is a writing rule, not a gate:
+nothing refuses a text for its style, so the care is yours.
 
 <!-- kyklos:rule response.surface-deliverable -->
 **Surface the deliverable — never "it's in the file".** The user often works **remote, with no filesystem
