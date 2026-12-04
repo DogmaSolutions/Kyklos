@@ -2157,40 +2157,29 @@ cmd_phase() {
   _require_adopted_story "$handle" "phase"
   local _cur=""
   command -v backend_get_phase >/dev/null 2>&1 && _cur="$(backend_get_phase "$dir" "$handle" 2>/dev/null || true)"
-  # A BLOCKED story's phase is FROZEN. An agent must not silently resume work (advance the phase) while the
-  # story is still status=Blocked without deliberately clearing the block first (Design->blocked->Testing, never
-  # unblocked). A MANUAL move is refused (unblock, then move); the
-  # guard-driven --advance is a NO-OP success (so an auto-advance event never errors, it just doesn't move a blocked
-  # story). Poka-yoke: the mistake is made impossible at the tool, not merely discouraged.
-  if command -v backend_get_status >/dev/null 2>&1; then
-    local _st; _st="$(backend_get_status "$dir" "$handle" 2>/dev/null || true)"
+  local _st="-"
+  command -v backend_get_status >/dev/null 2>&1 && _st="$(backend_get_status "$dir" "$handle" 2>/dev/null || true)"
+  # --advance: the guard-driven MONOTONIC move, decided by the one rule the bridge route shares (story-lib.sh): a
+  # blocked or not-started story, a backward target and the current phase are no-op successes, never errors.
+  if [ "$advance" -eq 1 ]; then
+    local _dec; _dec="$(story_phase_advance_decision "$_st" "$_cur" "$canon")" || die "phase --advance: invalid target phase '$canon'"
+    case "$_dec" in
+      noop*) printf '%s\n' "${_dec#noop	}"; return 0 ;;
+      *) canon="${_dec#move	}" ;;
+    esac
+  else
+    # A BLOCKED story's phase is FROZEN. An agent must not silently resume work (advance the phase) while the
+    # story is still status=Blocked without deliberately clearing the block first (Design->blocked->Testing, never
+    # unblocked). A MANUAL move is refused (unblock, then move). Poka-yoke: the mistake is made impossible at the tool.
     if [ "$_st" = "Blocked" ]; then
-      if [ "$advance" -eq 1 ]; then
-        printf 'ssdlc:phase::%s (unchanged — story is BLOCKED; --advance is a no-op until you unblock it)\n' "${_cur:-?}"
-        return 0
-      fi
       die "phase: refusing to change $ref's phase while it is BLOCKED — a blocked story's phase is frozen. Resuming work must be deliberate: clear the block first ($PROG set $ref status=In-progress), then set the phase."
     fi
     # A story that nobody has started (Todo / Parked) may be specified (Requirements, Design) but not worked:
     # a phase past Design on a not-started story reads as work in progress that no one owns. Refuse it and name
-    # the start command; the guard-driven --advance is a no-op success, as for a blocked story.
-    if story_phase_needs_start "$_st" "$canon"; then
-      if [ "$advance" -eq 1 ]; then
-        printf 'ssdlc:phase::%s (unchanged — story is %s; start it before advancing past Design)\n' "${_cur:-?}" "${_st:-not started}"
-        return 0
-      fi
+    # the start command.
+    if [ "$_st" != "-" ] && story_phase_needs_start "$_st" "$canon"; then
       die "phase: refusing to move $ref to $canon while it is ${_st:-not started} — a phase past Design means the story is being worked, so it must be started first: $PROG set $ref status=In-progress (or $PROG adopt $ref ... for a raw issue), then set the phase."
     fi
-  fi
-  # --advance: MONOTONIC. Apply the target only if it's a forward move; a backward target is a no-op success.
-  if [ "$advance" -eq 1 ]; then
-    local _res; _res="$(story_phase_advance "$_cur" "$canon")" || die "phase --advance: invalid target phase '$canon'"
-    if [ -n "$_cur" ] && [ "$_res" = "$_cur" ] && [ "$_cur" != "$canon" ]; then
-      printf 'ssdlc:phase::%s (unchanged — already at/after %s; --advance never regresses)\n' "$_cur" "$canon"
-      return 0
-    fi
-    canon="$_res"
-  else
     # ENFORCEMENT: a BACKWARD / out-of-order manual move is REFUSED unless justified with --reason. The reason
     # is recorded (issue note) so a legitimate regress is auditable and the escape hatch cannot be silently abused.
     if [ -n "$_cur" ]; then

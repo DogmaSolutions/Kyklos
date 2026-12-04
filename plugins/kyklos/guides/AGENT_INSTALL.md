@@ -654,6 +654,7 @@ The person can do the same with **Check** on the configuration, then **Copy repo
 | `push.dry-run.kyklos_push_repo_url`, `push.dry-run.kyklos_companion_push_repo_url` | no: GitLab refuses the push | add the agent's user to that project with the Developer role; check the token's scopes | person |
 | `repositories.marketplace` | no: the marketplace cannot be read | leave `Marketplace` → `RepositoryUrl` and `KYKLOS_MARKETPLACE_URL` empty for the public one; check the network | agent |
 | `keys.proof-signing-key` | no: this computer holds no key | step 11 | person |
+| `configuration.continue-guard-scope` | warning: neither a continue-guard scope nor `STORY_GITLAB_PROJECT` is set, so the stop rule derives its scope at run time from the one story project the Bridge serves, and stops the agent once per session if the Bridge serves none or several (yes with a note when the story project is the scope by default) | set `STORY_GITLAB_PROJECT` (step 8), or a `CONTINUE_GUARD_*` scope | agent |
 | `capability.stories` | no: `STORY_BACKEND` is not chosen | set it (step 8) | agent |
 | `capability.bridge-tests` | warning: builds run inside the container | set `BUILD_EXECUTION` to `bridge` | agent |
 | `capability.push-branches` | warning: the agent will not push | expected when the person said no, and for file stories; otherwise add the push settings of the example | agent |

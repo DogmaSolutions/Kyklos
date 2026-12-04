@@ -13,7 +13,9 @@
 # Pure helper, defined before the data check so a caller that survives a missing rulebook never meets an undefined function.
 kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
-_kyklos_rulebook_data="$(dirname "${BASH_SOURCE[0]}")/rulebook.generated.sh"
+# The folder is cut from the path with no external program, so the rulebook loads even where only a few tools are found.
+_kyklos_rulebook_dir="${BASH_SOURCE[0]%/*}"; [ "$_kyklos_rulebook_dir" = "${BASH_SOURCE[0]}" ] && _kyklos_rulebook_dir=.
+_kyklos_rulebook_data="$_kyklos_rulebook_dir/rulebook.generated.sh"
 # [RiskMitigation RA-01] a missing rulebook stops the caller by name; a guard never goes inert on missing data.
 if [ -r "$_kyklos_rulebook_data" ]; then
     # shellcheck source=/dev/null

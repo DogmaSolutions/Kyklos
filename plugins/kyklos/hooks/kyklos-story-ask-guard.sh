@@ -121,7 +121,7 @@ if [ -n "$CALLS" ]; then
                  | select(type == "object" and .type == "tool_result")
                  | {id: .tool_use_id, error: (.is_error // false),
                     text: (.content | if type == "string" then . else ([.[]? | select(type == "object") | .text // empty] | join("\n")) end)}' 2>/dev/null)"
-    POSTED="$(jq -rn --slurpfile calls <(printf '%s\n' "$CALLS") --slurpfile answers <(printf '%s\n' "$ANSWERS") '
+    POSTED="$(jq -rn --arg w "$KYKLOS_RULE_ISSUE_LINK_WORDS" --slurpfile calls <(printf '%s\n' "$CALLS") --slurpfile answers <(printf '%s\n' "$ANSWERS") '
         # The commands a shell command line runs, one per line: the line is cut at &, |, ;, a newline, ( and ) and a
         # backtick only where the shell would cut it, outside quotes. Inside single quotes nothing is cut; inside double
         # quotes only a command substitution ($( or a backtick) opens a new command, and its closing ) or backtick
@@ -175,7 +175,7 @@ if [ -n "$CALLS" ]; then
                     ($c.cmd | ([scan("STORY_GITLAB_PROJECT=([^\\s]+)"), scan("--project[ =]([^\\s]+)")] | flatten | .[0] // "") | gsub("[\"\u0027]"; "")) as $pp
                     | ($segs | any(.verb | test("new$"))) as $isnew
                     | ($segs | map(.rest | first_item)) as $args
-                    | ([($t | scan("https?://[^/\\s]+/(\\S*?)/-/issues/([0-9]+)#note_[0-9]+") | {iid: .[1], lp: .[0]}),
+                    | ([($t | scan("https?://[^/\\s]+/(\\S*?)/-/(?:" + $w + ")/([0-9]+)#note_[0-9]+") | {iid: .[1], lp: .[0]}),
                         ($t | scan("replied on #([0-9]+)") | {iid: .[0], lp: ""}),
                         ($t | scan("opened #([0-9]+)") | {iid: .[0], lp: ""}),
                         ($t | scan("posted the note on story ([0-9]+)") | {iid: .[0], lp: ""})]
@@ -184,7 +184,7 @@ if [ -n "$CALLS" ]; then
                 end
           elif ($c.name | test("story_note$")) and ($t | test("\\[shadow\\]")) then empty
           else ($c.item | gsub("[^0-9]"; "")) as $iid | select($iid | length > 0)
-               | ([$t | scan("https?://[^/\\s]+/(\\S*?)/-/issues/" + $iid + "#note_[0-9]+")] | .[0][0] // "") as $lp
+               | ([$t | scan("https?://[^/\\s]+/(\\S*?)/-/(?:" + $w + ")/" + $iid + "#note_[0-9]+")] | .[0][0] // "") as $lp
                | "\($iid)\u001f\($c.project)\u001f\($lp)"
           end' 2>/dev/null)"
 fi

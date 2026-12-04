@@ -16,8 +16,12 @@ and the close verifies that token (see the [Proof Table](PROOF.md)): a story can
 change to that code** (the time the merge request carrying it received it, recorded by the server). In practice the review runs on the change once it is pushed with its merge request, and a fix
 pushed after the review needs a new review before the close (see [The Kyklos Workflow](WORKFLOW.md)). Documentation, analysis and ops stories are not held to this timing, but still need their review.
 
-**Loops:** each finding is classified *blocker*, *major*, *minor* or *hygiene*. Blockers and majors must be fixed, and the fix is reviewed again. The loop ends when a review finds nothing relevant to
-fix, or after **3 rounds**; whatever is left is listed for the people to decide, never silently dropped. If blockers or majors remain after the last round, the story cannot close on its own: a person can allow more review rounds, or accept the residual risks and let the workflow continue, and that decision is recorded. Each round is posted on the story as its own numbered note.
+**Loops:** each finding is classified *blocker*, *major*, *minor* or *hygiene*. Every finding must be fixed or rebutted with evidence, and the next round reviews it; a hygiene item is listed only. The loop ends when a review finds nothing relevant to
+fix, or after **3 rounds**; whatever is left is listed for the people to decide, never silently dropped. If findings remain after the last round (any severity: each holds up the close until it is fixed or rebutted), the story cannot close on its own: a person can allow more review rounds, or accept the residual risks and let the workflow continue, and that decision is recorded. Each round is posted on the story as its own numbered note.
+
+**Severity follows how a finding happens in practice.** The threat model is mistakes, not hostile agents. A *blocker* or *major* finding states, on an indented line `How it happens:`, a concrete way it is reached in normal use or through an ordinary mistake (a wrong input, a missed step, a busy machine, a restart). A case that needs deliberate forgery, a chain of several unlikely faults, or has no path anyone can describe is a *hygiene* item: it is listed, but never removes the review's cover and never blocks. Every finding, *minor* included, holds up the close until it is fixed or rebutted, so *minor* is for a real gap of small impact, not for an improbable one. A real exposure and a check that fails open by accident still count in full.
+
+**The author may push back.** A finding is a claim to verify, not an order. When the author can show with evidence that a finding is wrong or cannot happen, it writes a rebuttal instead of a fix, in its class matrix line (`- F<n> · class: <the class claimed> · sweep: rebuttal: <the evidence>`). The next fresh reviewer judges the rebuttal: when it holds, the finding is not repeated and its items regain their cover; when it does not, the finding stays and the reviewer says why.
 
 A realistic review report (the format the [Bridge](COMPONENTS.md) accepts and signs):
 
@@ -126,7 +130,7 @@ sequenceDiagram
     Agent->>Bridge: story close
     Bridge->>Tracker: reads the newest review<br/>note and the times the<br/>remote received the code
     Bridge->>Bridge: re-computes the token from the<br/>note's report and compares
-    alt token matches, review newer than the last covered code, no open blocker or major
+    alt token matches, review newer than the last covered code, no open finding
         Bridge-->>Agent: the review gate passes
     else edited report, old review, or open findings
         Bridge-->>Agent: close refused, naming which
@@ -158,8 +162,8 @@ sequenceDiagram
 - **Free text is checked before it is posted.** A line of the report that would run a tracker command (on GitLab a *quick action*: a line starting with `/` and a letter, such as `/close`,
   outside a fenced code block) is refused, naming the line, because posting it would change the issue. Text the Bridge composes itself never starts a line that way.
 - **What a failed check causes.** The close is refused and names the cause: no review on record, a report that no longer matches its token, a review older than the last pushed code, or open
-  blocker or major findings. The fix is a new review round (or the fix, then a review), not an edit of the note.
-- **Impact on the user.** None while the loop converges. After the third round with blockers or majors still open, the story cannot close on its own: a person decides, either allowing more rounds
+  findings (of any severity, until each is fixed, rebutted or settled). The fix is a new review round (or the fix, then a review), not an edit of the note.
+- **Impact on the user.** None while the loop converges. After the third round with findings still open, the story cannot close on its own: a person decides, either allowing more rounds
   or accepting the residual risk, and only the owner's [`proof-override` label](WORKFLOW.md#the-owners-proof-override-label), with a named cause, waives the row.
 
 ## Related pages

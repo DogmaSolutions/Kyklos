@@ -873,10 +873,12 @@ Every setting a project configuration can hold, as the Launcher's configuration 
 
 ### Keeping the session working, and disclosure lists
 
+**The continue guard's scope.** The continue guard (the stop rule that keeps the agent working while its open work remains, see [Forced productivity](HOOKS_AND_SKILLS.md#forced-productivity)) reads the open issues of a scope. When none of `CONTINUE_GUARD_PROJECTS`, `CONTINUE_GUARD_PROJECT`, `KYKLOS_ISSUES_PROJECT`, `CONTINUE_GUARD_GROUPS` or `CONTINUE_GUARD_SCOPE_ALL` is set, the scope is the agent's **story project** (`STORY_GITLAB_PROJECT`, or the one story project its Bridge serves), so a team agent configured with only its story project needs nothing more. To keep an agent to one area of that project, set `CONTINUE_GUARD_LABEL` to the area's label (for example `area::billing`): only the open issues carrying it count. A configuration with neither a scope nor a story project is an error: the agent is stopped once per session with a message that names the setting to add, and the Launcher's **Check** reports it as a warning on `configuration.continue-guard-scope`, since the scope is then derived at run time from the story project the Bridge serves (a scope that comes only from the story project shows there as a note). Values are read trimmed: a blank value counts as unset.
+
 | Setting | What it is for, and what it changes | Default |
 |---|---|---|
 | `CONTINUE_GUARD_DIRECTIVE` | Persist the keep-rolling directive so the continue-guard forbids an unmotivated stop. |  |
-| `CONTINUE_GUARD_PROJECT` | The single project id the continue-guard scopes to by default. |  |
+| `CONTINUE_GUARD_PROJECT` | The single project id the continue-guard scopes to by default. With no scope setting at all, the story project is the scope. |  |
 | `CONTINUE_GUARD_PROJECTS` | Comma-list of project ids whose open stories keep the session rolling. |  |
 | `CONTINUE_GUARD_GROUPS` | Comma-list of group ids whose every project's issues are in scope for the continue-guard. |  |
 | `CONTINUE_GUARD_LABEL` | Only issues carrying this label count towards the continue-guard scope. |  |
@@ -912,6 +914,7 @@ Every setting a project configuration can hold, as the Launcher's configuration 
 | `STORY_BACKEND` | The story source of truth: GitLab issues or the local filesystem. |  |
 | `STORY_GITLAB_PROJECT` | Project id whose issues hold this repository's stories. |  |
 | `STORY_GITLAB_PROJECTS` | The other projects whose stories this project's bridge also serves, for a session that develops several projects. The story project is always served and stays the bridge's own project; unset, the bridge serves the story project alone. Each project must be readable with the story token. |  |
+| `KYKLOS_OWNER_ACCOUNTS` | The owner's GitLab accounts: only their notes and ticks accept a story, a finding or an override on the bridge (it reaches the bridge as Agile:Acceptance:OwnerAccounts). Unset, nothing is the owner's word and every such acceptance is refused. |  |
 | `STORY_GITLAB_API` | GitLab API base URL the story tooling uses. Left empty, it is derived from KYKLOS_GITLAB_URL (the address with /api/v4 added). |  |
 | `STORY_GITLAB_TOKEN_ENV` | NAME of the environment variable holding the story GitLab token (value dereferenced in place). |  |
 | `STORY_CANARY_PROJECT` | The throwaway GitLab project a story --canary run writes to. |  |

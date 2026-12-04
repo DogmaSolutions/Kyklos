@@ -25,7 +25,7 @@ this row NOT_PERTINENT.
   verified round covered and the spec does not mark `(real environment: person)`, keeps the row open by name; the close
   refuses with `review-unchecked-risk`. Past four review rounds the row ends with a warning and the findings per round
   (the verdict does not change).
-- **No blocker or major finding is left open.** Blockers and majors are fixed and the fix is reviewed again, for at most
+- **No finding is left open.** Every finding, minor included, is fixed or rebutted with evidence, and the next round reviews it, for at most
   **3 rounds**; whatever remains is put to a person, never silently dropped.
 - **The review on record is authentic and current**: signed by the [Bridge](COMPONENTS.md#kyklos-bridge) over exactly the posted report, and (for code
   that coverage measures) newer than the last change of that code the remote received.
@@ -148,7 +148,7 @@ flowchart TD
 
 **What a failure causes.** The close is refused with the reason, and the review runs again: a new round, a new note, a new
 token. A token that fails because the Bridge has no key, or is unreachable, is reported as `unavailable`, never as a pass.
-No person is needed, except when blockers or majors remain after the third round: then a person decides whether to allow
+No person is needed, except when findings remain after the third round: then a person decides whether to allow
 more rounds or to accept the residual risk, and that decision is recorded.
 
 **An optional hardening.** With the Bridge setting `Agile:Proof:AdversarialAgentHardening=on` (off by default), the
@@ -162,7 +162,7 @@ like a review note. See [The Proof Table](PROOF.md).
 | `Report` | **required**: a link (URL) to the review note on the story |
 | `Token` | **required**: the 64-character token the [Bridge](COMPONENTS.md#kyklos-bridge) minted for that report; it must verify |
 | `Rounds` | how many review rounds ran (at most 3 before a person decides) |
-| `Open blockers or majors` | must be 0 |
+| `Open findings (any severity)` | must be 0 |
 | one metric per specification item the review covers | the review covers the items its *Checked, no finding* section names (`R`, `AC`, `FAIL-`, `RA-`; for documentation, analysis and ops stories also use cases and failure modes), item by item: an item named in a finding or marked not checked is not covered, and a finding that names no item takes the cover from every item until a note settles it (moved to an open story, or accepted by the owner's tick; see [Completeness](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked)) |
 
 ## Why it exists

@@ -7,7 +7,7 @@
 #          ("Blocked on you: ... ?"): "<iid>TAB<project path or empty>". Which items a message names is read by the one
 #          question reader (story-ask-detect.pl). An item is resolved in ITS OWN project: a "<group>/<project>#<n>"
 #          reference names it, and so does a link in the message to that issue or to a note on it
-#          (".../<group>/<project>/-/issues/<n>" or "...#note_<m>"). An unqualified number (empty project) means the
+#          (".../<group>/<project>/-/issues/<n>", ".../-/work_items/<n>" or "...#note_<m>"). An unqualified number (empty project) means the
 #          session's own project and nothing else.
 #   owner_block_judge <closing message> [<more text holding note links>] [<strict 0|1>]
 #       -> one line per named item:
@@ -57,9 +57,16 @@
 
 [ -n "${_OWNER_BLOCK_CHECK_LOADED:-}" ] && return 0
 _OWNER_BLOCK_CHECK_LOADED=1
-_OWNER_BLOCK_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The folder is cut from the path with shell builtins only, so the check loads its libraries even where the tools it
+# then needs are missing (it refuses by name in that case, never loads half).
+_OWNER_BLOCK_HERE="${BASH_SOURCE[0]%/*}"; [ "$_OWNER_BLOCK_HERE" = "${BASH_SOURCE[0]}" ] && _OWNER_BLOCK_HERE=.
+_OWNER_BLOCK_HERE="$(cd "$_OWNER_BLOCK_HERE" && pwd)"
 # shellcheck source=coordination-read.sh
 . "$_OWNER_BLOCK_HERE/coordination-read.sh"
+# The path words of an issue's web link (KYKLOS_RULE_ISSUE_LINK_WORDS: every form GitLab serves) come from the one
+# rulebook; a missing rulebook stops the caller by name, so the check never reads links with a stale copy.
+# shellcheck source=rulebook.sh
+. "$_OWNER_BLOCK_HERE/rulebook.sh" || return 2
 
 # The label of a story blocked on the user, as the bridge's block verb sets it.
 readonly OWNER_BLOCK_STATUS_LABEL="status::blocked-on-user"
@@ -76,7 +83,7 @@ owner_block_command() {
 
 # _owner_block_link <iid> <text> -> the first link to a note on issue <iid> in the text.
 _owner_block_link() {
-    printf '%s' "$2" | grep -oE "https?://[^[:space:]\"'<>()]+/-/issues/$1#note_[0-9]+" 2>/dev/null | head -n 1
+    printf '%s' "$2" | grep -oE "https?://[^[:space:]\"'<>()]+/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/$1#note_[0-9]+" 2>/dev/null | head -n 1
 }
 
 # owner_block_items <closing message> -> "<iid>TAB<project path or empty>" per named item (see the header).
@@ -89,7 +96,7 @@ _owner_block_items_of() {
     local kind="$1" closing="${2:-}" detected links iid qp paths p
     detected="$(printf '%s' "$closing" | perl "$_OWNER_BLOCK_HERE/story-ask-detect.pl" 2>/dev/null)" || return 1
     # Every issue link in the message (to the issue or to one of its notes) names that issue's project.
-    links="$(printf '%s' "$closing" | perl -ne 'while (m{https?://[^/\s]+/(\S+?)/-/issues/(\d+)}g) { print(($2 + 0) . "\t$1\n"); }' 2>/dev/null | sort -u)"
+    links="$(printf '%s' "$closing" | perl -e 'my $w = shift; while (<STDIN>) { while (m{https?://[^/\s]+/(\S+?)/-/(?:$w)/(\d+)}g) { print(($2 + 0) . "\t$1\n"); } }' "$KYKLOS_RULE_ISSUE_LINK_WORDS" 2>/dev/null | sort -u)"
     while IFS=$'\t' read -r iid qp; do
         [[ "$iid" =~ ^[0-9]+$ ]] || continue
         if [ -n "$qp" ]; then printf '%s\t%s\n' "$iid" "$qp"; continue; fi
@@ -120,9 +127,9 @@ _owner_block_judge() {
     # An item a link named that turns out to be in the session's own project is named as the session's own.
     [ -n "$pid" ] && [ "$pid" = "$(owner_block_home_project)" ] && proj="$pid"
     desc="$(printf '%s' "$out" | json_read '(.description // "")')"
-    ppath="$(printf '%s' "$out" | json_read '((.references.full // "") | sub("#[0-9]+$"; "")) as $r | if $r != "" then $r else ((.web_url // "") | capture("^https?://[^/]+/(?<p>.+)/-/issues/") | .p) // "" end')"
-    note="$(printf '%s\n' "$desc" | tr -d '\r' | grep -E "^[[:space:]]*[-*][[:space:]]+\*\*Blocked-On:\*\*[[:space:]]*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/issues/$iid#note_[0-9]+" | head -n 1 \
-        | grep -oE "https?://[^[:space:]]+/-/issues/$iid#note_[0-9]+")"
+    ppath="$(printf '%s' "$out" | json_read '((.references.full // "") | sub("#[0-9]+$"; "")) as $r | if $r != "" then $r else ((.web_url // "") | capture("^https?://[^/]+/(?<p>.+)/-/(?:" + $w + ")/") | .p) // "" end' --arg w "$KYKLOS_RULE_ISSUE_LINK_WORDS")"
+    note="$(printf '%s\n' "$desc" | tr -d '\r' | grep -E "^[[:space:]]*[-*][[:space:]]+\*\*Blocked-On:\*\*[[:space:]]*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/$iid#note_[0-9]+" | head -n 1 \
+        | grep -oE "https?://[^[:space:]]+/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/$iid#note_[0-9]+")"
     case ",$labels," in
         *,story,*) : ;;
         *)
@@ -134,11 +141,11 @@ _owner_block_judge() {
                     printf 'refuse\t%s\t%s\t\titem %s of project %s is closed, so nothing on it waits on you\n' "$iid" "$proj" "$iid" "$proj"; return 0
                 fi
                 case ",$labels," in *",$OWNER_BLOCK_STATUS_LABEL,"*) [ -n "$note" ] && { printf 'blocked\t%s\t%s\t%s\t%s\t%s\n' "$iid" "$proj" "$note" "$pid" "$ppath"; return 0; } ;; esac
-                gpath="$(printf '%s' "$given" | sed -nE 's#^https?://[^/]+/(.+)/-/issues/[0-9]+\#note_[0-9]+$#\1#p')"
+                gpath="$(printf '%s' "$given" | sed -nE "s#^https?://[^/]+/(.+)/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/[0-9]+\\#note_[0-9]+\$#\\1#p")"
                 if [ -n "$gpath" ] && { [ "${gpath,,}" = "${proj,,}" ] || { [ -n "$ppath" ] && [ "${gpath,,}" = "${ppath,,}" ]; }; }; then
                     printf 'blocked\t%s\t%s\t%s\t%s\t%s\n' "$iid" "$proj" "$given" "$pid" "$ppath"; return 0
                 fi
-                printf 'refuse\t%s\t%s\t\titem %s of project %s is not a story and the message links no asking note on it; an issue that is not a story is accepted only with a link to its asking note (.../-/issues/%s#note_<n>) in its own project (if you mean an item of another project, name it with its project path or link its note)\n' "$iid" "$proj" "$iid" "$proj" "$iid"; return 0
+                printf 'refuse\t%s\t%s\t\titem %s of project %s is not a story and the message links no asking note on it; an issue that is not a story is accepted only with a link to its asking note (.../-/issues/%s#note_<n>, or .../-/work_items/%s#note_<n> as current GitLab versions print it) in its own project (if you mean an item of another project, name it with its project path or link its note)\n' "$iid" "$proj" "$iid" "$proj" "$iid" "$iid"; return 0
             fi
             printf 'skip\t%s\t%s\n' "$iid" "$proj"; return 0 ;;
     esac
@@ -372,11 +379,11 @@ owner_block_live_list() {
     if [ "$rc" != 0 ] || ! printf '%s' "$out" | json_test 'type == "array"'; then
         printf 'the bridge did not list them (%s)\n' "$(coordination_read_reason | tr '\t\n' '  ')"; return 1
     fi
-    printf '%s' "$out" | jq -r '.[] | select((.state // "opened") != "closed")
+    printf '%s' "$out" | jq -r --arg w "$KYKLOS_RULE_ISSUE_LINK_WORDS" '.[] | select((.state // "opened") != "closed")
         | (.iid | tostring) as $i
         | ((.description // "") | gsub("\r"; "") | split("\n")
-           | map(select(test("^\\s*[-*]\\s+\\*\\*Blocked-On:\\*\\*\\s*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://\\S+/-/issues/" + $i + "#note_[0-9]+")))
-           | (.[0] // "") | (capture("(?<l>https?://\\S+/-/issues/[0-9]+#note_[0-9]+)") | .l) // "") as $link
+           | map(select(test("^\\s*[-*]\\s+\\*\\*Blocked-On:\\*\\*\\s*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://\\S+/-/(?:" + $w + ")/" + $i + "#note_[0-9]+")))
+           | (.[0] // "") | (capture("(?<l>https?://\\S+/-/(?:" + $w + ")/[0-9]+#note_[0-9]+)") | .l) // "") as $link
         | "\($i)\t\($link)\t\((.title // "") | gsub("[\t\n]"; " "))"' 2>/dev/null
 }
 
@@ -426,7 +433,7 @@ owner_claim_verify() {
         [ -n "$line" ] && msg="$msg it says that something or someone waits on you (\"${line#claimless }\") but it names no item, so nothing in it can be verified. Name the item and its asking note: each story or issue as \"story <n>\" or its link, and the full link of its asking note."
     done < <(printf '%s\n' "$detected" | grep '^claimless ')
     while IFS= read -r n; do
-        [ -n "$n" ] && msg="$msg note $n is named by its number only: give the full link of each asking note (.../-/issues/<n>#note_$n)."
+        [ -n "$n" ] && msg="$msg note $n is named by its number only: give the full link of each asking note as the tracker prints it (.../-/issues/<n>#note_$n, or .../-/work_items/<n>#note_$n on current GitLab versions)."
     done < <(printf '%s\n' "$detected" | awk '$1 == "claimnote" && $3 == "bare" { print $2 }')
     items="$(_owner_block_items_of claim "$text")" || { OWNER_CLAIM_REFUSAL=" the question reader failed, so the items it names cannot be checked."; return 1; }
     judged="$(_owner_block_judge_items "$items" "$text" "$text" 1 "$SECONDS" "$(case "${OWNER_BLOCK_BUDGET_SECONDS:-40}" in ''|*[!0-9]*) echo 40 ;; *) echo "${OWNER_BLOCK_BUDGET_SECONDS:-40}" ;; esac)")"
@@ -513,7 +520,7 @@ _owner_block_reminder_check() {
         while IFS= read -r line; do
             [ -n "$line" ] || continue
             iid="$(printf '%s' "$line" | cut -f2)"; link="$(printf '%s' "$line" | cut -f4)"
-            case "$text" in *"/-/issues/${iid}#note_${link##*#note_}"*) : ;; *) missing="$missing $link" ;; esac
+            printf '%s' "$text" | grep -cE -- "/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/${iid}#note_${link##*#note_}" >/dev/null || missing="$missing $link"
         done <<<"$blocked"
         if [ -n "$missing" ]; then
             OWNER_BLOCK_REFUSAL=" a reminder after ${hours} hour(s) must link the asking note and restate the four ask items (context, references, why it is the owner's, the effect of each option); it does not link:${missing}."

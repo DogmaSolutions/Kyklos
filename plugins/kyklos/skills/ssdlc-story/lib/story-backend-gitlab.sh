@@ -56,7 +56,7 @@ gitlab_pick_token _GL_TOKNAME "${STORY_GITLAB_TOKEN_ENV:-}" GITLAB_TOKEN || true
 _GL_STORY_LABEL="${STORY_GITLAB_LABEL:-story}"
 
 _GL_CACHE="$(mktemp -d "${TMPDIR:-/tmp}/story-gl.XXXXXX")"
-trap '[ -n "${_GL_CACHE:-}" ] && rm -rf "$_GL_CACHE" 2>/dev/null' EXIT
+trap '[ -n "${_GL_CACHE:-}" ] && rm -rf "${_GL_CACHE:?}" 2>/dev/null' EXIT
 
 # A transport failure is one where curl could not complete the exchange with GitLab (DNS, connect, timeout, TLS,
 # empty or broken reply), as opposed to GitLab answering with an error. gl_api returns 3 for it, 1 for an HTTP error.

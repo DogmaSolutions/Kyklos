@@ -11,6 +11,12 @@
 #   blocked-kind-conflict - a story with two different block kinds (status::blocked-on-<kind>) at once, which the
 #                          bridge refuses to read as one status (it names the conflict), so the audit reports it too
 # The merged-but-open check needs merge request data and is done by the caller.
+# The path words of a GitLab item's web link come from the rulebook (shared Rules/GitLabItemLinks), never a copy here:
+# the block below is written by RulebookExport.Jq and checked by the rulebook drift test.
+# >>> kyklos rulebook, written from SessionRules (change SessionRules, then write the blocks again)
+def kyklos_rule_issue_link_words: "issues|work_items";
+def kyklos_rule_item_link_words: "issues|work_items|merge_requests";
+# <<< kyklos rulebook
 def states($l):
   [ (["status::todo","status:todo","S:todo"]         | any(. as $n | $l | index($n) != null)) as $t | if $t then "todo" else empty end,
     (["status::doing","status:doing","S:doing"]      | any(. as $n | $l | index($n) != null)) as $t | if $t then "doing" else empty end,
@@ -21,8 +27,8 @@ def late($p): ["Implementation","Testing","Deployment","Review"] | index($p) != 
 def blockkinds($l): [$l[] | select(test("^status::blocked-on-.")) | sub("^status::blocked-on-"; "") | ascii_downcase] | unique;
 def blockkind($l): (blockkinds($l) | first) // "";
 def blockedon($d): ((($d // "") | gsub("\r"; "") | [capture("(?m)^[ \t]*[-*][ \t]+\\*\\*Blocked-On:\\*\\*[ \t]*(?<v>[^\n]*)")] | first | .v) // "");
-def detailok($k; $v): if $k == "issue" then ($v | test("^([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^ ]+/-/(issues|merge_requests)/[0-9]+)( |$)"))
-  elif $k == "user" then ($v | test("^user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^ ]+/-/(issues|merge_requests)/[0-9]+#note_[0-9]+"))
+def detailok($k; $v): if $k == "issue" then ($v | test("^([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^ ]+/-/(" + kyklos_rule_item_link_words + ")/[0-9]+)( |$)"))
+  elif $k == "user" then ($v | test("^user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^ ]+/-/(" + kyklos_rule_item_link_words + ")/[0-9]+#note_[0-9]+"))
   elif $k == "external" then ($v | test("^external since [0-9]{4}-[0-9]{2}-[0-9]{2}: [^ ]"))
   else true end;
 def branch($d): ((($d // "") | [capture("\\*\\*Branch:\\*\\*[ \\t]*(?<b>[^\\n]*)")] | first | .b) // "") | gsub("^\\s+|\\s+$"; "");

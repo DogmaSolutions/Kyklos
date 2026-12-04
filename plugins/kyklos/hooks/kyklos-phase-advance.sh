@@ -284,6 +284,13 @@ if [ ! -f "$_story" ]; then
   exit 0
 fi
 
+# _pa_cause <story tool output>: the cause the story tool printed (its last lines, where it ends with the error), as one
+# line the agent can act on, bounded so a long answer never floods the hook's message.
+_pa_cause() {
+  local lines; lines="$(printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -n 3)"
+  [ -n "$lines" ] || lines="the story tool printed no cause"
+  printf '%s' "$lines" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/ $//' | cut -c1-600
+}
 # MONOTONIC advance (forward-only; a backward target is a no-op). A FAILURE of the advance itself stops the agent
 # with the reason (the git command already happened and stays). Target the EVENT repo so a cross-project session advances the right project.
 _pa_out="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" phase "$_num" "$_phase" --advance 2>&1)"; _pa_rc=$?
@@ -299,8 +306,8 @@ case "$_pa_state" in
       _phase_advance_notice "the story is ${_pa_state} and the work is not on its branch, so it was not started."
       exit 0
     fi
-    if ! CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" set "$_num" status=In-progress >/dev/null 2>&1; then
-      _phase_advance_fail "the story is not started and starting it (story set ${_num} status=In-progress) failed."
+    if ! _pa_start_out="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" set "$_num" status=In-progress 2>&1)"; then
+      _phase_advance_fail "the story is not started and starting it (story set ${_num} status=In-progress) failed: $(_pa_cause "$_pa_start_out")"
       exit 0
     fi
     _pa_out="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" phase "$_num" "$_phase" --advance 2>&1)"; _pa_rc=$?
@@ -313,6 +320,6 @@ case "$_pa_state" in
     exit 0 ;;
 esac
 if [ "$_pa_rc" -ne 0 ]; then
-  _phase_advance_fail "the 'story phase --advance' call failed."
+  _phase_advance_fail "the 'story phase --advance' call failed: $(_pa_cause "$_pa_out")"
 fi
 exit 0

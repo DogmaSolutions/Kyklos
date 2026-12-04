@@ -11,7 +11,8 @@
 #            comparison is appended to the shadow report ($KYKLOS_STATE_DIR/ssdlc-shadow.jsonl).
 #   on     - the routed operations go to the C# verbs; bash does not decide or write them.
 # Routed operations: new, adopt, requirements (spec authoring), structure, kind, track-finding, set status=..., set of
-# header fields, phase, resume, close, parent, the proof read and writes (--set, --apply, --write), the risk-register
+# header fields, phase (its guard-driven --advance too: in mode 'on' the bridge reads the story and story_phase writes the
+# forward move, so a container with no GitLab token of its own advances like any other), resume, close, parent, the proof read and writes (--set, --apply, --write), the risk-register
 # write (ra --apply), the proof draft (proof --draft, mode 'on' only: the bridge alone holds the evidence), epic set and archive (and the epic desk: list, show, close, reopen, delete, which outside mode 'on' run in bash), reopen-root-cause (mode 'on' only: it has no dry run), and block (mode 'on' only: the bridge alone
 # records a blocker). Anything else
 # stays bash; its reads go through the bridge's story_read verb when the container has no GitLab token of its own.
@@ -232,6 +233,13 @@ ssdlc_verb_for() {
     case "$op" in
         set)
             local kv status="" flags=0 nbranch=0 fields='{}'
+            # The option spelling '--branch <value>' is the field branch=<value>: the same one write by story_field_set.
+            local -a set_args=()
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = --branch ]; then [ "$#" -ge 2 ] || return 0; set_args+=("branch=$2"); shift 2
+                else set_args+=("$1"); shift; fi
+            done
+            set -- "${set_args[@]}"
             while [ "$#" -gt 0 ]; do
                 kv="$1"
                 case "$kv" in
@@ -273,16 +281,24 @@ ssdlc_verb_for() {
                 printf 'story_set_status\t%s' "$(jq -cn --arg id "$id" --arg s "$cs" '{id:$id,status:$s}')"
             fi ;;
         phase)
-            local ph="${1:-}" reason="" a
+            local ph="${1:-}" reason="" advance=0 a
             [ -n "$ph" ] && [ "${ph#--}" = "$ph" ] || return 0
             shift
             while [ "$#" -gt 0 ]; do
                 case "$1" in
                     --reason) reason="${2:-}"; shift 2 || return 0 ;;
+                    --advance) advance=1; shift ;;
                     --dir) shift 2 || return 0 ;;
                     *) return 0 ;;
                 esac
             done
+            # The guard-driven forward-only advance: decided here from the bridge's own reading of the story, then
+            # written by story_phase (see ssdlc_phase_advance_on). An advance carries no reason: it never goes back.
+            if [ "$advance" -eq 1 ]; then
+                [ -z "$reason" ] || return 0
+                printf 'phase_advance\t%s' "$(jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" '{id:$id,phase:$p}')"
+                return 0
+            fi
             a="$(jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" --arg r "$reason" '{id:$id,phase:$p} + (if $r == "" then {} else {reason:$r} end)')"
             printf 'story_phase\t%s' "$a" ;;
         resume)
@@ -595,12 +611,64 @@ ssdlc_transport_failure() {
     fi
 }
 
+# ssdlc_shadow_write_refusal <op> -- dies when a write in shadow mode would be lost: the bridge compares and never saves
+# there, and this container cannot write to GitLab itself (no token of its own, or no GitLab address).
+ssdlc_shadow_write_refusal() {
+    command -v _gl_cannot_write_directly >/dev/null 2>&1 && _gl_cannot_write_directly || return 0
+    die "$1 refused: this project's bridge runs its story stack in shadow mode, where it compares but never saves, and this container cannot write to GitLab itself (no GitLab token of its own, or no GitLab address), so the change would be lost. Nothing was changed. Fix: in the launcher, set KYKLOS_SSDLC_MODE to on for this project, or leave it empty (on is the default when the story token is named), then relaunch." 2
+}
+
+# ssdlc_phase_advance_on <args-json {id,phase,project}> -- `phase <id> <Phase> --advance` in story-stack mode 'on': the
+# bridge reads the story (story_get), the shared rule decides (story_phase_advance_decision: forward only, a blocked or
+# not-started story and the current phase are no-op successes), and only a real forward move is written, by the bridge's
+# story_phase verb. So a container with no GitLab token of its own advances a phase exactly as one with a token does.
+ssdlc_phase_advance_on() {
+    local args="$1" id phase project resp rc text line st cur dec
+    id="$(printf '%s' "$args" | jq -r '.id')"; phase="$(printf '%s' "$args" | jq -r '.phase')"; project="$(printf '%s' "$args" | jq -r '.project')"
+    [ -n "$(story_phase_canon "$phase")" ] || die "phase --advance: invalid target phase '$phase' — one of: $STORY_PHASE_ORDER" 2
+    resp="$(bridge_mcp_call story_get "$(jq -cn --arg id "$id" --arg p "$project" '{id:$id,project:$p}')" 300)"; rc=$?
+    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_get "$rc" "$id")" 3
+    text="$(bridge_mcp_text "$resp")"
+    if bridge_mcp_is_error "$resp"; then
+        [ -n "$text" ] && printf '%s\n' "$text"
+        return 1
+    fi
+    # id|name|status|phase|kind|type|story-or-issue: the name may hold a '|', so the fields are counted from the end.
+    line="$(printf '%s' "$text" | head -1)"
+    [ "$(printf '%s' "$line" | awk -F'|' '{ print NF }')" -ge 7 ] 2>/dev/null \
+        || die "phase --advance: the bridge's story_get answer for story $id is not id|name|status|phase|kind|type|story-or-issue: ${line:0:200}. Nothing was changed." 3
+    st="$(printf '%s' "$line" | awk -F'|' '{ print $(NF-4) }')"
+    cur="$(printf '%s' "$line" | awk -F'|' '{ print $(NF-3) }')"
+    dec="$(story_phase_advance_decision "$(ssdlc_bash_status "$st")" "$cur" "$phase")" || die "phase --advance: invalid target phase '$phase'" 2
+    case "$dec" in
+        noop*) printf '%s\n' "${dec#noop	}"; return 0 ;;
+    esac
+    resp="$(bridge_mcp_call story_phase "$(jq -cn --arg id "$id" --arg ph "${dec#move	}" --arg p "$project" '{id:$id,phase:$ph,project:$p}')" 300)"; rc=$?
+    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_phase "$rc" "$id")" 3
+    text="$(bridge_mcp_text "$resp")"
+    if bridge_mcp_is_error "$resp"; then
+        [ -n "$text" ] && printf '%s\n' "$text"
+        return 1
+    fi
+    printf 'ssdlc:phase::%s\n' "${dec#move	}"
+    return 0
+}
+
 _ssdlc_route_run() {
     local op="$1"; shift
     local routed; routed="$(ssdlc_verb_for "$op" "$@")"
     [ -n "$routed" ] || { "cmd_$op" "$@"; return $?; }
     local mode; mode="$(ssdlc_engine_mode)" || die "the bridge was last reported in story-stack mode 'on' and is unreachable now; refusing to fall back to the bash mechanics. Start the bridge (relaunch the container) and retry." 3
     local verb="${routed%%	*}" args="${routed#*	}"
+    # The guard-driven advance: the bridge reads and writes in mode 'on'; otherwise bash decides and writes, which in
+    # shadow mode would lose the write when this container cannot write itself.
+    if [ "$verb" = phase_advance ]; then
+        case "$mode" in
+            on) ssdlc_phase_advance_on "$(printf '%s' "$args" | jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"; return $? ;;
+            shadow) ssdlc_shadow_write_refusal "$op" ;;
+        esac
+        "cmd_$op" "$@"; return $?
+    fi
     # The root-cause note has no dry run to compare: outside mode 'on' bash alone records it.
     if [ "$verb" = story_reopen_root_cause ] && [ "$mode" != on ]; then "cmd_$op" "$@"; return $?; fi
     # The proof draft exists only in the bridge (it holds the evidence): outside mode 'on' it is refused by name.
@@ -639,9 +707,7 @@ _ssdlc_route_run() {
             # bash is authoritative in shadow mode, and the bridge only compares (it saves nothing): a container that
             # cannot write to GitLab itself would lose the write, so it is refused before anything runs. A read verb loses
             # nothing: it keeps its bash read path (which reads through the bridge's story_read verb).
-            if ! ssdlc_verb_is_read "$verb" && command -v _gl_cannot_write_directly >/dev/null 2>&1 && _gl_cannot_write_directly; then
-                die "$op refused: this project's bridge runs its story stack in shadow mode, where it compares but never saves, and this container cannot write to GitLab itself (no GitLab token of its own, or no GitLab address), so the change would be lost. Nothing was changed. Fix: in the launcher, set KYKLOS_SSDLC_MODE to on for this project, or leave it empty (on is the default when the story token is named), then relaunch." 2
-            fi
+            ssdlc_verb_is_read "$verb" || ssdlc_shadow_write_refusal "$op"
             local resp rc cs_out out brc dir ref="$1"
             resp="$(bridge_mcp_call "$verb" "$args" 300)"; rc=$?
             local spec_refusal

@@ -15,4 +15,6 @@ KYKLOS_RULE_TOPOLOGIES="PriSta PriComPubSou PriSouPubArt PriComPriSou"
 KYKLOS_RULE_COMPANION_TOPOLOGIES="PriComPubSou PriComPriSou"
 KYKLOS_RULE_SECRETS_MODES="env bridge both"
 KYKLOS_RULE_TOPOLOGY_ROWS="PriSta:internal:gitflow:- PriComPubSou:companion:gitflow:Repo PriSouPubArt:internal:gitflow:- PriComPriSou:companion:gitflow:Repo"
+KYKLOS_RULE_ISSUE_LINK_WORDS="issues|work_items"
+KYKLOS_RULE_ITEM_LINK_WORDS="issues|work_items|merge_requests"
 # <<< kyklos rulebook

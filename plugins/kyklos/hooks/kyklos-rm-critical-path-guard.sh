@@ -12,8 +12,21 @@
 # the working directory or any parent of it; a glob under an additional working directory; a glob or a trailing slash
 # directly under a shell variable ("$DIR"/*), or a variable followed by a common top-level name ("$P/usr"); a variable
 # assigned from $(pwd) or $(git rev-parse --show-toplevel); a recursive target that is only command-substitution
-# output; globs ending a path at the root, a root child, home or the working directory. Nested forms are read too:
-# ( rm ... ), $( rm ... ), backticks, bash -c "...", eval, and wrappers such as sudo or env.
+# output; globs ending a path at the root, a root child, home or the working directory; and any path that expands a
+# shell variable without the :? guard, in every spelling and anywhere in the argument ($x, "$D", ${D}, "$S/c",
+# $d/$f, x/$v), which Claude Code asks about as a "possibly-empty variable path". Allowed: ${VAR:?} and
+# ${VAR:?message}, and an argument whose every expansion is guarded so. Nested forms are read too: ; && || pipes,
+# loops, ( rm ... ), $( rm ... ), <( ... ) process substitutions (also glued to text), backticks, bash -c "..." (an
+# option with a value before -c included, separate as in -o pipefail or clustered as in -euo pipefail), su -c and
+# su --command=, script -c, eval, find -exec/-execdir/-ok, and wrappers such as sudo, env (-u NAME, -C dir, -S "..."),
+# xargs, setsid, flock, busybox, parallel, coproc, strace, watch, fakeroot, pkexec, unbuffer, systemd-run or exec -a;
+# chroot, taskset, runuser, sg and ip netns exec read their own plain-word operand (a root, a hex mask, a user, a
+# group, a namespace) first; ssh runs its remote words (after an optional --) as a command. Any other command is read
+# as a wrapper, and judged from its rm word on (chrt -i 0 rm, nsenter -t 1 rm), only when every word before the rm
+# word is an option, an option's value, a number (decimal or 0x hex) or a path. A plain word before it (terraform state rm) or rm as the first
+# argument (docker-compose rm, pm2 rm) names the command's own subcommand and is left alone, as are commands whose
+# arguments are data or that are known to have an rm subcommand (echo, grep, git, docker, kubectl, ...). An rm inside quoted data (an echo or printf argument, a single-quoted string, a heredoc body) is never
+# read as a command, and a $ the shell does not expand ('a$b', \$b) is not a variable.
 #
 # Default ON. The only off switch: KYKLOS_RM_CRITICAL_PATH_GUARD=off (environment or .claude/standards.env); every
 # use is audited. Wired: PreToolUse, matcher Bash.
@@ -58,7 +71,7 @@ cat >&2 <<EOF
 Claude Code stops every rm/rmdir on a critical path for an approval nobody gives in an unattended session (it waits two minutes, then denies; after three denials it denies all at once). Rewrite the command in a safe form:
   - a git worktree: git worktree remove --force <literal path>, then git worktree prune;
   - one literal, full path per call (rm -rf /tmp/work/build), never a glob, a trailing slash, "." or "..";
-  - a variable: "\${D:?}/name" (the :? stops on an empty D), never "\$D"/* or "\$D"/;
+  - a variable: "\${D:?}/name" (the :? stops on an empty D), never "\$D", "\$D/name", "\$D"/* or "\$D"/;
   - a command substitution: run it first, then remove the literal paths it printed.
 Only off switch: KYKLOS_RM_CRITICAL_PATH_GUARD=off (audited).
 EOF

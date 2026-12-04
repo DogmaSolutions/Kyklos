@@ -904,6 +904,36 @@ story_phase_needs_start() {
   case "$st" in Todo|Parked|"") return 0 ;; *) return 1 ;; esac
 }
 
+# story_phase_advance_decision <status> <current-phase> <target-phase> -> the one decision of a guard-driven
+# `phase --advance`, shared by the bash mechanics and the bridge route so both move a story the same way. Prints either
+# "move<TAB><phase>" (write that phase) or "noop<TAB><message>" (leave the story as it is; the message is what the tool
+# prints). rc 2 when the target is not a phase. <status> is the bash status name; "-" when the backend reads none.
+#   - Blocked                               -> noop (a blocked story's phase is frozen; the advance never errors).
+#   - not started and target past Design    -> noop (work starts the story deliberately; the hook does that).
+#   - target before the current phase       -> noop (an advance never goes backward).
+#   - target equal to the current phase     -> noop (already there).
+#   - otherwise                             -> move to the target.
+story_phase_advance_decision() {
+  local st="$1" cur="$2" tgt res
+  tgt="$(story_phase_canon "$3")"; [ -n "$tgt" ] || return 2
+  if [ "$st" = Blocked ]; then
+    printf 'noop\tssdlc:phase::%s (unchanged — story is BLOCKED; --advance is a no-op until you unblock it)' "${cur:-?}"; return 0
+  fi
+  if [ "$st" != "-" ] && story_phase_needs_start "$st" "$tgt"; then
+    printf 'noop\tssdlc:phase::%s (unchanged — story is %s; start it before advancing past Design)' "${cur:-?}" "${st:-not started}"; return 0
+  fi
+  res="$(story_phase_advance "$cur" "$tgt")" || return 2
+  if [ -n "$cur" ] && [ "$res" = "$(story_phase_canon "$cur")" ]; then
+    if [ "$res" = "$tgt" ]; then
+      printf 'noop\tssdlc:phase::%s (unchanged — already at %s)' "$res" "$tgt"
+    else
+      printf 'noop\tssdlc:phase::%s (unchanged — already at/after %s; --advance never regresses)' "$res" "$tgt"
+    fi
+    return 0
+  fi
+  printf 'move\t%s' "$res"
+}
+
 # story_phase_is_preimpl <phase-string> -> rc 0 iff the phase is a PRE-implementation phase
 # (Requirements or Design). A story still in one at close never advanced to Implementation/Testing (the
 # automatic advances are owned by hooks/kyklos-phase-advance.sh), so no work was committed under it — closing it is

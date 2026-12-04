@@ -3,8 +3,8 @@
 # about, one line each:
 #   ask <iid> [<project>]     a question addressed to the owner names this story or issue (the project path only
 #                             when the reference names one, "<group>/<project>#<n>")
-#   linked <iid> [<project>]  the message links a note on this story or issue (an issue web link ending in
-#                             "#note_<n>"; the project path is the link's)
+#   linked <iid> [<project>]  the message links a note on this story or issue (an issue web link, in any form GitLab
+#                             serves, ending in "#note_<n>"; the project path is the link's)
 #
 # A question addressed to the owner is a sentence that ends with a question mark and carries an owner tell (you, your,
 # "should I", "may we", "ok to", approve, agree, confirm, decide, prefer, which, whether), or the owner-blocker form (a
@@ -52,6 +52,22 @@
 # owner-blocker form takes its whole block up to the question mark. The notes a claim's sentence names are reported too.
 use strict;
 use warnings;
+use File::Basename qw(dirname);
+
+# The path words of a GitLab item's web link (every form GitLab serves) come from the one rulebook, read from the
+# generated shell file beside this script; a missing or unreadable rulebook stops the reader, so its callers fail closed
+# ("the question reader failed") instead of reading links with a stale copy.
+sub rule_words {
+    my ($name) = @_;
+    my $file = dirname(__FILE__) . '/rulebook.generated.sh';
+    open(my $fh, '<', $file) or die "story-ask-detect: the rulebook $file cannot be read\n";
+    while (my $line = <$fh>) {
+        return $1 if $line =~ /^\Q$name\E="([A-Za-z_|]+)"\s*$/;
+    }
+    die "story-ask-detect: the rulebook $file holds no $name\n";
+}
+my $ISSUE_WORDS = rule_words('KYKLOS_RULE_ISSUE_LINK_WORDS');
+my $ITEM_WORDS = rule_words('KYKLOS_RULE_ITEM_LINK_WORDS');
 
 local $/;
 my $text = <STDIN>;
@@ -70,13 +86,13 @@ $text = join("\n", @kept);
 $text =~ s/`[^`\n]*`/ /g;
 
 my %linked;
-while ($text =~ m{https?://[^/\s]+/(\S*?)/-/issues/(\d+)#note_\d+}g) { $linked{($2 + 0) . "\t" . $1} = 1; }
+while ($text =~ m{https?://[^/\s]+/(\S*?)/-/(?:$ISSUE_WORDS)/(\d+)#note_\d+}g) { $linked{($2 + 0) . "\t" . $1} = 1; }
 # Every note the message links (any issue), so a note a claim names by number counts as linked when its link is there.
 my %linkednote;
-while ($text =~ m{/-/(?:issues|merge_requests)/\d+#note_(\d+)}g) { $linkednote{$1 + 0} = 1; }
+while ($text =~ m{/-/(?:$ITEM_WORDS)/\d+#note_(\d+)}g) { $linkednote{$1 + 0} = 1; }
 # A sentence mark right after a link (".", ",", ";", ":", "!", "?" or a closing bracket before a blank or the end) ends
 # the sentence, never the link.
-$text =~ s{https?://\S*?/-/issues/(\d+)\S*?(?=[.,;:!?)\]]*(?:\s|$))}{ issue $1 }g;
+$text =~ s{https?://\S*?/-/(?:$ISSUE_WORDS)/(\d+)\S*?(?=[.,;:!?)\]]*(?:\s|$))}{ issue $1 }g;
 $text =~ s{https?://\S+?(?=[.,;:!?)\]]*(?:\s|$))}{ link }g;
 
 my $KEY = 'story' . '-0*';

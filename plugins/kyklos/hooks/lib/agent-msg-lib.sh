@@ -76,12 +76,12 @@ _am_args() {
     # Anything left is not a name/value pair: refuse it instead of dropping it, so no value is ever lost silently.
     if [ "$#" -gt 0 ]; then
         printf 'agent-msg: internal error - unsupported argument for the bridge call: %s\n' "$1" >&2
-        rm -rf "$dir"
+        rm -rf "${dir:?}"
         return 2
     fi
     # jq-exit-flag-ok: args holds only the --rawfile name/file pairs built in the loop above, never an exit-status flag.
     jq -cn --arg version_label "$vl" "${args[@]}" '$ARGS.named | with_entries(select(.value != ""))' || rc=$?
-    rm -rf "$dir"
+    rm -rf "${dir:?}"
     return "$rc"
 }
 

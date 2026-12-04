@@ -425,7 +425,10 @@ label. **A story whose epic milestone is closed becomes adoptable** (it is attac
   every piece already there unchanged (an existing type label and an existing epic win over the arguments; the tool says
   when a requested one was not applied). A body without the template gets it, with every word of the original quoted
   verbatim, so content that does not fit the template is never dropped: you restructure the spec from the quote with
-  `story requirements`. The header's Epic line is set to the epic of the milestone. A free-form type label is replaced by
+  `story requirements`. Restructuring never changes the request: the spec keeps its question, its scope, the sources of
+  truth it names and every premise it states as fact. When a source you read seems to contradict such a premise, ask the
+  requester on the story (`story ask`, quoting both) before you build on either reading; never overrule the premise
+  silently. The header's Epic line is set to the epic of the milestone. A free-form type label is replaced by
   the adopted type, and a legacy status label by its scoped form, never a second label beside it. Adoption is not a start:
   an open status is kept and a missing one becomes to do; in progress is set by the first real start. A closed story is
   never reopened. It reports `done: ...; already there: ...`, and on an adopted story it writes nothing.
@@ -479,8 +482,14 @@ full) terminal form. The bridge checks every row first and reports all refusals 
   fixture name), the type, the kind, the epic's milestone and the parent, and refuses a number far above the highest
   existing one; `adopt` keeps the issue's original words; `requirements` keeps the header and the original request;
   several header fields in one `set` are one write, and a status together with another field is refused (two writes).
-Other operations (gate-bypass flags, `phase --advance`, `proof --template`, reading `ra`, `structure`/`kind` with no
-id, sync, materialize, audit) always stay bash.
+`phase <id> <Phase> --advance` (the forward-only move the phase-advance hook makes after a commit, a push or a
+story-bound test run) reads the story through `story_get`, decides as the bash tool does (a backward target, the
+current phase, a blocked or not-started story change nothing and succeed) and writes a forward move through
+`story_phase`; `set <id> --branch <value>` is the field `branch=<value>`, written by `story_field_set`. So a container
+with no GitLab token of its own moves phases and fields like any other.
+Other operations (gate-bypass flags, `set --reopen`, `proof --template`, reading `ra`, `structure`/`kind` with no
+id, sync, materialize, audit, migrate) always stay bash; in a container with no GitLab token of its own, the ones that
+write are refused, loudly, naming the cause.
 A close under `on` (`close`, or `set <id> status=Done` with at most `branch=` and `summary=`) sends the cited branch and
 summary with it, and the bridge refuses everything the bash close refuses; it is stricter where bash lets a close
 through on an unreadable history or checks a token only at the Stop hook. The shared cases are in
@@ -541,6 +550,15 @@ From here, execution is regulated by the **stories** (the one ACTIVE In-progress
    starts it instead.
    Then fill `requirements.md`: capture the user's **verbatim** request, write Requirements (R1…) and **checkable**
    Acceptance Criteria in Given/When/Then (each AC should name the test/observation that proves it), and fill `tasks.md`.
+   **Write only items you can prove.** Every R, UC, FM, AC and RA item names, on its own line, the check that will
+   prove it: a test file and the check label that will carry the item's id, a tool receipt, or a review that names it
+   (on a story with tests, a review proves R, AC, FAIL and RA items; on a documentation, analysis or ops story, any item). The check runs where this project's tests run (its CI or its host). An item no
+   such check can prove is not a spec item: a once-only observation in the real environment goes under `Target
+   environment`; a statement of what the change does not do ("never reads X") is checked by the review, so keep it
+   short and plain; a wish, a future step or a person's judgement goes under `Out of scope` or the notes. Prefer a few
+   items that each name their proof to many that name none: every item you write is one the close will ask evidence
+   for, and an item nobody can prove ends in an override. Label each check you write with the ids it exercises
+   (`UC3`, `FM2`, `FAIL-HARD`, `AC1`): the close credits an item only by its exact id.
 2. **Activate** — `story set <id> status=In-progress` (the row + the ACTIVE marker are DERIVED from status now, not
    hand-kept). Keep **exactly one** *actively-worked* In-progress story at a time — **with one exception: a story that
    is only AWAITING CI** (its phase is Testing/Deployment, so its branch is pushed and the pipeline is the sole

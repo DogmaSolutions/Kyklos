@@ -12,6 +12,10 @@
 #       subshells, $( ... ) and `...` substitutions are scanned at <depth>+1; a judge scans a -c string or an eval
 #       argument itself, by calling shell_scan again with base -1. Nesting stops at SHELL_SCAN_MAX_DEPTH (default 8).
 #       When SHELL_SCAN_STOP_VAR names a variable, the scan stops as soon as that variable is not empty.
+#       When SHELL_SCAN_LITERAL_DOLLAR is set (one character that never appears in command text), a `$` the shell does
+#       not expand (inside single quotes, or escaped as `\$`) is written as that character instead of `$`, so a judge can
+#       tell a literal dollar from an expansion; a judge that rescans a word as a script (a -c string, an eval argument)
+#       turns it back into `$` first, because that shell expands it.
 #       SHELL_SCAN_HERESTRINGS holds, per call, the unquoted words the simple command reads as a here-string (`<<< word`),
 #       which a judge may read as the standard input of the command (a shell runs it).
 #       SHELL_SCAN_PIPE_IN holds the words of the simple command piped into this one (`a | b`: a's words when b is
@@ -94,13 +98,18 @@ shell_scan() {
         case "$c" in
             "'")
                 local rest="${s:i+1}"; local lit="${rest%%\'*}"
-                w+="$lit"; inw=1; i=$((i + ${#lit} + 2)) ;;
+                [ -n "${SHELL_SCAN_LITERAL_DOLLAR:-}" ] && w+="${lit//\$/$SHELL_SCAN_LITERAL_DOLLAR}" || w+="$lit"
+                inw=1; i=$((i + ${#lit} + 2)) ;;
             '"')
                 inw=1; i=$((i + 1))
                 while (( i < n )); do
                     c="${s:i:1}"
                     case "$c" in
-                        \\) case "${s:i+1:1}" in '"'|'\'|'$'|'`') w+="${s:i+1:1}" ;; *) w+="\\${s:i+1:1}" ;; esac; i=$((i + 2)) ;;
+                        \\) case "${s:i+1:1}" in
+                               '$') w+="${SHELL_SCAN_LITERAL_DOLLAR:-\$}" ;;
+                               '"'|'\'|'`') w+="${s:i+1:1}" ;;
+                               *) w+="\\${s:i+1:1}" ;;
+                           esac; i=$((i + 2)) ;;
                         '"') i=$((i + 1)); break ;;
                         '$') if [ "${s:i+1:1}" = '(' ]; then
                                  shell_scan_match_close "$s" $((i + 1)) '(' ')'; end=$SHELL_SCAN_POS; body="${s:i+2:end-i-2}"
@@ -115,13 +124,25 @@ shell_scan() {
                     esac
                 done ;;
             \\)
-                if [ "$nx" = $'\n' ]; then i=$((i + 2)); else w+="$nx"; inw=1; i=$((i + 2)); fi ;;
+                if [ "$nx" = $'\n' ]; then i=$((i + 2))
+                elif [ "$nx" = '$' ]; then w+="${SHELL_SCAN_LITERAL_DOLLAR:-\$}"; inw=1; i=$((i + 2))
+                else w+="$nx"; inw=1; i=$((i + 2)); fi ;;
             '$')
                 if [ "$nx" = '(' ]; then
                     shell_scan_match_close "$s" $((i + 1)) '(' ')'; end=$SHELL_SCAN_POS; body="${s:i+2:end-i-2}"
                     shell_scan "$body" $((depth + 1)) $(( base < 0 ? -1 : base + i + 2 )); w+="\$($body)"; inw=1; i=$((end + 1))
                 elif [ "$nx" = '{' ]; then
                     shell_scan_match_close "$s" $((i + 1)) '{' '}'; w+="${s:i:SHELL_SCAN_POS-i+1}"; inw=1; i=$((SHELL_SCAN_POS + 1))
+                elif [ "$nx" = "'" ]; then
+                    # $'...' (ANSI-C quoting): literal text with backslash escapes, never an expansion.
+                    local j=$((i + 2))
+                    while (( j < n )); do
+                        case "${s:j:1}" in \\) j=$((j + 2)); continue ;; "'") break ;; esac
+                        j=$((j + 1))
+                    done
+                    local ansi="${s:i+2:j-i-2}"
+                    [ -n "${SHELL_SCAN_LITERAL_DOLLAR:-}" ] && w+="${ansi//\$/$SHELL_SCAN_LITERAL_DOLLAR}" || w+="$ansi"
+                    inw=1; i=$((j + 1))
                 else w+='$'; inw=1; i=$((i + 1)); fi ;;
             '`')
                 shell_scan_match_close "$s" "$i" '`' '`'; end=$SHELL_SCAN_POS; body="${s:i+1:end-i-1}"
@@ -136,6 +157,16 @@ shell_scan() {
                 if [ "$nx" = '>' ]; then _flush_word; skipnext=1; i=$((i + 2)); [ "${s:i:1}" = '>' ] && i=$((i + 1))
                 else _flush_cmd; i=$((i + 1)); fi ;;
             '<'|'>')
+                if [ "$nx" = '(' ] && ! { (( inw )) && [[ "$w" =~ ^[0-9]+$ ]]; }; then
+                    # A process substitution, <(cmd) or >(cmd), also glued to text before it (x<(cmd), a=<(cmd)): its
+                    # body runs as commands, and it is part of one word (an argument, or the target of a redirection
+                    # before it); it is not a redirection itself. Only a file descriptor number before it (2>(cmd))
+                    # leaves it to the redirection reading below.
+                    (( inw )) || wstart=$i
+                    shell_scan_match_close "$s" $((i + 1)) '(' ')'; end=$SHELL_SCAN_POS; body="${s:i+2:end-i-2}"
+                    shell_scan "$body" $((depth + 1)) $(( base < 0 ? -1 : base + i + 2 )); w+="\$($body)"; inw=1; i=$((end + 1))
+                    continue
+                fi
                 # A redirection: the word before it (a file descriptor number) and the word after it (the target) are
                 # not arguments. `>&2` / `2>&1` carry their target in the same token.
                 [[ "$w" =~ ^[0-9]*$ ]] && { w=""; inw=0; }
@@ -152,9 +183,14 @@ shell_scan() {
                     _flush_cmd
                     shell_scan_match_close "$s" "$i" '(' ')'; end=$SHELL_SCAN_POS; body="${s:i+1:end-i-1}"
                     shell_scan "$body" $((depth + 1)) $(( base < 0 ? -1 : base + i + 1 )); i=$((end + 1))
+                    # A redirection operator right before a subshell has no target word: it never takes the next word.
+                    skipnext=0; herenext=0; stdinnext=0
                 fi ;;
             ')'|'{'|'}')
-                if (( inw )) && [ "$c" != ')' ]; then w+="$c"; i=$((i + 1)); else _flush_cmd; i=$((i + 1)); fi ;;
+                # '{' opens a group only as a word of its own; '{}' or '{a,b}' is an ordinary word (find -exec ... {}).
+                if [ "$c" = '{' ] && (( ! inw )) && [ -n "$nx" ] && [[ "$nx" != [[:space:]\;\&\|] ]]; then
+                    wstart=$i; w+="$c"; inw=1; i=$((i + 1))
+                elif (( inw )) && [ "$c" != ')' ]; then w+="$c"; i=$((i + 1)); else _flush_cmd; i=$((i + 1)); fi ;;
             '#')
                 if (( inw )); then w+="$c"; i=$((i + 1))
                 else local rest="${s:i}"; local cm="${rest%%$'\n'*}"; i=$((i + ${#cm})); fi ;;

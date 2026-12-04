@@ -17,9 +17,10 @@
 #
 # What is analysed: every simple command of the text, including the bodies of ( ... ) subshells, $( ... ) and
 # `...` substitutions, `bash|sh|zsh|dash|ksh -c '<script>'` payloads and `eval` arguments, through wrappers such as
-# sudo, env, command, nohup, time and xargs. Heredoc bodies and quoted arguments of other commands are data and are
-# never read as commands (so a script fed to a shell on stdin, `bash <<EOF ... EOF`, is not judged). Nesting is
-# bounded (RMC_MAX_DEPTH).
+# sudo, env, command, nohup, time and xargs, and the commands find runs through -exec, -execdir, -ok and -okdir. A
+# target that expands a shell variable without the :? guard is refused too (_rmc_unguarded_variable). Heredoc bodies
+# and quoted arguments of other commands are data and are never read as commands (so a script fed to a shell on stdin,
+# `bash <<EOF ... EOF`, is not judged). Nesting is bounded (RMC_MAX_DEPTH).
 
 _RMC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$_RMC_DIR/cmd-strip.sh"   # _cmd_strip_heredocs: heredoc bodies are data
@@ -28,6 +29,10 @@ _RMC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 readonly RMC_MAX_DEPTH=8
 # Names a variable is commonly followed by when it points at a system root (e.g. "$PREFIX/usr").
 readonly RMC_TOP_LEVEL_NAMES=' bin boot dev etc home lib lib32 lib64 libx32 media mnt opt proc root run sbin srv sys tmp usr var Users Library System Applications Volumes private Windows '
+# Marks a `$` the shell does not expand (single-quoted or escaped) in a scanned word, so it is never read as a variable.
+readonly RMC_LITERAL_DOLLAR=$'\x01'
+# wrapper:option pairs where the option takes the next word as its value (sudo -u root, xargs -I {}, exec -a name).
+readonly RMC_WRAPPER_VALUE_OPTION_RE='^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp]|exec:-a|stdbuf:-[ioe])$|^strace:-[oepsuEPI]$|^parallel:-[jSa]$'
 readonly RMC_VAR_RE='\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*]|\{[#!]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)([:]?[-?=+%#/^,][^}]*)?\})'
 
 RMC_REASON=""
@@ -40,8 +45,17 @@ _rmc_match_close() { shell_scan_match_close "$@"; RMC_POS=$SHELL_SCAN_POS; }
 # _rmc_scan <text> <depth> - split <text> into simple commands (lib/shell-scan.sh) and judge each with _rmc_simple.
 # Stops at the first refusal (RMC_REASON set).
 _rmc_scan() {
-    SHELL_SCAN_SIMPLE=_rmc_simple SHELL_SCAN_STOP_VAR=RMC_REASON SHELL_SCAN_MAX_DEPTH=$RMC_MAX_DEPTH shell_scan "$1" "$2" -1
+    SHELL_SCAN_SIMPLE=_rmc_simple SHELL_SCAN_STOP_VAR=RMC_REASON SHELL_SCAN_MAX_DEPTH=$RMC_MAX_DEPTH \
+        SHELL_SCAN_LITERAL_DOLLAR=$RMC_LITERAL_DOLLAR shell_scan "$1" "$2" -1
 }
+
+# _rmc_unmark_dollar <variable name> - turn the scanner's literal-dollar marker in that variable back into a `$`.
+_rmc_unmark_dollar() { printf -v "$1" '%s' "${!1//$RMC_LITERAL_DOLLAR/\$}"; }
+
+# _rmc_scan_script <word> <depth> - judge a word that a shell runs as a script (a -c string, an eval argument, a remote
+# command) one nesting level below <depth>. The scanner marks a `$` the shell does not expand in the words it hands to
+# a judge; the shell that runs this script expands it, so the marker is turned back into `$` first.
+_rmc_scan_script() { local script="$1"; _rmc_unmark_dollar script; _rmc_scan "$script" $(($2 + 1)); }
 
 # _rmc_is_cwd_source <value> -> rc 0 when an assigned value is the working directory: $(pwd), $(git rev-parse
 # --show-toplevel), $PWD.
@@ -69,17 +83,80 @@ _rmc_simple() {
     while (( k < n )); do
         cmd="${a[k]##*/}"
         case "$cmd" in
-            sudo|doas|command|builtin|exec|nohup|time|nice|ionice|stdbuf|timeout|xargs|then|do|else|elif|if|while|until|'!')
+            sudo|doas|command|builtin|exec|nohup|time|nice|ionice|stdbuf|timeout|xargs|setsid|busybox|coproc|strace|parallel|fakeroot|pkexec|unbuffer|systemd-run|then|do|else|elif|if|while|until|'!')
                 k=$((k + 1))
                 while (( k < n )) && [[ "${a[k]}" == -* ]]; do
                     # An option that takes the next word as its value (sudo -u root, xargs -I {}, timeout -s KILL).
-                    [[ "$cmd:${a[k]}" =~ ^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp])$ ]] && k=$((k + 1))
+                    [[ "$cmd:${a[k]}" =~ $RMC_WRAPPER_VALUE_OPTION_RE ]] && k=$((k + 1))
                     k=$((k + 1))
                 done
                 [ "$cmd" = timeout ] && (( k < n )) && [[ "${a[k]}" =~ ^[0-9.]+[smhd]?$ ]] && k=$((k + 1)) ;;
+            chroot)
+                # chroot [--userspec u:g] [--groups g] <root> <command...>: the root is an operand, never the command.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^--(userspec|groups)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                k=$((k + 1)) ;;
+            taskset)
+                # taskset [options] <mask> <command...>, or taskset -c <cpu list> <command...>; -p acts on a process.
+                local listed=0
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^-[A-Za-z]*p|^--pid$ ]] && return 0
+                    [[ "${a[k]}" =~ ^(-[A-Za-z]*c|--cpu-list)$ ]] && { listed=1; k=$((k + 1)); }
+                    [[ "${a[k]}" =~ ^-[A-Za-z]*c.+|^--cpu-list= ]] && listed=1   # the list attached: -c0-3, --cpu-list=0-3
+                    k=$((k + 1))
+                done
+                # The mask is skipped only when it has a mask's shape (hex, with or without 0x): any other word stays
+                # judged as the command, so an unexpected form errs toward refusing.
+                (( ! listed )) && (( k < n )) && [[ "${a[k]}" =~ ^(0[xX])?[0-9a-fA-F]+$ ]] && k=$((k + 1)) ;;
+            runuser)
+                # runuser -u <user> [--] <command...>; the other form (runuser <user> -c '<command>') is read like su.
+                local w has_c=0
+                for w in "${a[@]:k+1}"; do [[ "$w" =~ ^(-[A-Za-z]*c[A-Za-z]*|--command(=.*)?)$ ]] && has_c=1; done
+                (( has_c )) && break
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]] && [ "${a[k]}" != -- ]; do
+                    [[ "${a[k]}" =~ ^(-[ugGsw]|--user|--group|--supp-group|--shell|--whitelist-environment)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                [ "${a[k]:-}" = -- ] && k=$((k + 1)) ;;
+            flock)
+                # flock [options] <file|fd> <command...>, or flock [options] <file> -c '<command>'.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^(-[wE]|--timeout|--wait|--conflict-exit-code)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                k=$((k + 1))   # the lock file or descriptor
+                if (( k < n )) && [[ "${a[k]}" =~ ^(-c|--command)$ ]]; then
+                    (( k + 1 < n )) && _rmc_scan_script "${a[k+1]}" "$depth"
+                    return 0
+                fi ;;
+            watch)
+                # watch joins its arguments into one script that a shell runs.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^(-n|--interval|-q|--equexit)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                local watched="${a[*]:k}"
+                _rmc_scan_script "${watched}" "$depth"
+                return 0 ;;
             env)
                 k=$((k + 1))
                 while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; }; do
+                    if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]] || [[ "${a[k]}" =~ ^(-S.+|--split-string=.*)$ ]]; then
+                        # env -S '<command line>': the string is split into the command and its arguments.
+                        local split
+                        if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]]; then split="${a[*]:k+1}"; else split="${a[k]#-S}"; split="${split#--split-string=} ${a[*]:k+1}"; fi
+                        _rmc_scan_script "${split}" "$depth"
+                        return 0
+                    fi
+                    # An option that takes the next word as its value (env -u NAME, env -C dir).
+                    [[ "${a[k]}" =~ ^(-u|-C|--unset|--chdir)$ ]] && k=$((k + 1))
                     [[ "${a[k]}" == -* ]] || _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done ;;
             *) break ;;
         esac
@@ -92,19 +169,117 @@ _rmc_simple() {
             for (( j = k + 1; j < n; j++ )); do [[ "${a[j]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && _rmc_note_assignment "${a[j]}"; done ;;
         rm|rmdir)
             _rmc_rm_args "$cmd" "${a[@]:k+1}" ;;
-        bash|sh|zsh|dash|ksh)
-            local j
+        bash|sh|zsh|dash|ksh|su|runuser|script)
+            local j script_at=-1
             for (( j = k + 1; j < n; j++ )); do
-                if [[ "${a[j]}" =~ ^-[A-Za-z]*c[A-Za-z]*$ ]]; then
-                    (( j + 1 < n )) && _rmc_scan "${a[j+1]}" $((depth + 1))
+                if [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" == --command=* ]]; then
+                    local su_script="${a[j]#--command=}"
+                    _rmc_scan_script "${su_script}" "$depth"
                     break
                 fi
-                [[ "${a[j]}" == -* ]] || break
-            done ;;
+                if [[ "${a[j]}" =~ ^-[A-Za-z]*c[A-Za-z]*$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [ "${a[j]}" = --command ]; }; then
+                    script_at=$((j + 1))
+                    [ "${a[script_at]:-}" = -- ] && script_at=$((script_at + 1))
+                    break
+                fi
+                # An option that takes the next word as its value hides nothing: skip the value and read on
+                # (bash -o pipefail -c, an option cluster ending in o or O such as -euo pipefail, bash -O extglob -c,
+                # bash --rcfile f -c, su -s /bin/sh -c). A cluster holding c was read above as the -c itself.
+                if [[ "${a[j]}" =~ ^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" =~ ^(-[sgGuw]|--shell|--group|--supp-group|--user|--whitelist-environment)$ ]]; }; then
+                    j=$((j + 1)); continue
+                fi
+                [[ "${a[j]}" == [-+]* ]] && continue
+                [[ "$cmd" =~ ^(su|runuser)$ ]] && continue   # the user name
+                break
+            done
+            # The shell that runs the -c string expands every $ in it, single-quoted outside or not.
+            (( script_at >= 0 && script_at < n )) && _rmc_scan_script "${a[script_at]}" "$depth" ;;
         eval)
-            _rmc_scan "${a[*]:k+1}" $((depth + 1)) ;;
+            local script="${a[*]:k+1}"
+            _rmc_scan_script "${script}" "$depth" ;;
+        find)
+            # -exec / -execdir / -ok / -okdir run the words up to ';' or '+' as a command of their own.
+            local j m
+            local -a exec_words
+            for (( j = k + 1; j < n; j++ )); do
+                case "${a[j]}" in -exec|-execdir|-ok|-okdir) ;; *) continue ;; esac
+                exec_words=()
+                for (( m = j + 1; m < n; m++ )); do
+                    case "${a[m]}" in ';'|'+') break ;; esac
+                    exec_words+=("${a[m]}")
+                done
+                (( ${#exec_words[@]} )) && _rmc_simple "$depth" "${exec_words[@]}"
+                [ -n "$RMC_REASON" ] && return 0
+                j=$m
+            done ;;
+        ssh)
+            _rmc_ssh "$depth" "${a[@]:k+1}" ;;
+        sg)
+            # sg [-] <group> -c '<command>', or sg [-] <group> <command words> (run by a shell).
+            local j=$((k + 1)) sg_script
+            [ "${a[j]:-}" = - ] && j=$((j + 1))
+            j=$((j + 1))   # the group
+            if [ "${a[j]:-}" = -c ]; then sg_script="${a[j+1]:-}"; else sg_script="${a[*]:j}"; fi
+            [ -n "$sg_script" ] && _rmc_scan_script "${sg_script}" "$depth" ;;
+        ip)
+            # ip netns exec <name> <command...>: the command runs in that network namespace.
+            if [ "${a[k+1]:-}" = netns ] && [ "${a[k+2]:-}" = exec ] && (( k + 4 < n )); then
+                _rmc_simple "$depth" "${a[@]:k+4}"
+            fi ;;
+        *)
+            _rmc_embedded_rm "$depth" "$cmd" "${a[@]:k+1}" ;;
     esac
     return 0
+}
+
+# Commands whose arguments are data, or that have an rm subcommand of their own (git rm, docker rm): an rm word among
+# their arguments is not the rm command.
+readonly RMC_NOT_A_RUNNER=' echo printf cat grep egrep fgrep rg ag sed awk gawk less more head tail wc sort uniq tr cut man info which type whatis apropos help jq yq test [ [[ true false : git docker podman nerdctl buildah kubectl helm npm yarn pnpm svn hg gh glab cargo conda pip pip3 brew dvc dotnet aws gcloud az gsutil rclone mc s3cmd story agent-msg docker-compose podman-compose terraform tofu pm2 lxc incus ctr crictl nvm rustup bundle composer poetry kustomize sops '
+
+# _rmc_embedded_rm <depth> <command> <arg>... - the class fix for wrappers the guard does not name (taskset, chrt,
+# unshare, runuser, nsenter, chroot, ...): an unknown command that runs its arguments as a command is judged from its
+# rm or rmdir word on, as it would run it. The command is read as such a wrapper only when every word before the rm
+# word is an option, an option's value (the word right after a bare option such as -u or --reuid), a number or a path.
+# A plain word before it (terraform state rm, go mod rm) or rm as the very first argument (docker-compose rm, pm2 rm,
+# lxc rm, $tool rm) names a subcommand of the command's own, so the command is left alone; so are the commands in
+# RMC_NOT_A_RUNNER (data arguments, or an rm subcommand of their own) whatever their options. A refusal on this path
+# says that the rm word was read as the command.
+_rmc_embedded_rm() {
+    local depth="$1" cmd="$2"; shift 2
+    [[ "$RMC_NOT_A_RUNNER" == *" $cmd "* ]] && return 0
+    local -a rest=("$@")
+    local r w prev=""
+    for (( r = 0; r < ${#rest[@]}; r++ )); do
+        w="${rest[r]}"
+        if [[ "$w" =~ ^((/usr)?/bin/)?(rm|rmdir)$ ]]; then
+            (( r == 0 )) && return 0   # rm as the first argument: the command's own subcommand
+            _rmc_simple "$depth" "${rest[@]:r}"
+            [ -n "$RMC_REASON" ] && RMC_REASON+=" (the word '$w' after '$cmd' was read as the command $cmd runs; if it is a subcommand of $cmd, guard the variable all the same)"
+            return 0
+        fi
+        if [[ "$w" == -* ]] || [[ "$w" =~ ^[0-9][0-9.,:]*$|^0[xX][0-9a-fA-F]+$ ]] || [[ "$w" == */* ]] || [[ "$w" == [.~]* ]] \
+            || [[ "$prev" =~ ^(-[A-Za-z]|--[A-Za-z][A-Za-z-]*)$ ]]; then
+            prev="$w"; continue
+        fi
+        return 0   # a plain word: a subcommand name, so the rm after it belongs to the command itself
+    done
+    return 0
+}
+
+# _rmc_ssh <depth> <arg>... - ssh [options] <host> <command words>: the remote shell runs the command words joined.
+_rmc_ssh() {
+    local depth="$1"; shift
+    local -a a=("$@")
+    local k=0 n=$# remote
+    while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+        [[ "${a[k]}" =~ ^-[pilFoJLRDbcEeimOQSWwB]$ ]] && k=$((k + 1))
+        k=$((k + 1))
+    done
+    k=$((k + 1))   # the host
+    [ "${a[k]:-}" = -- ] && k=$((k + 1))   # ssh host -- <command>: the -- only ends ssh's options
+    (( k < n )) || return 0
+    remote="${a[*]:k}"
+    _rmc_scan_script "${remote}" "$depth"
 }
 
 # _rmc_rm_args <rm|rmdir> <arg>... - split options from targets and judge each target.
@@ -120,6 +295,7 @@ _rmc_rm_args() {
     done
     for t in "${targets[@]}"; do
         _rmc_target "$tool" "$recursive" "$t" && return 0
+        _rmc_unguarded_variable "$t" && return 0
     done
     return 1
 }
@@ -217,7 +393,9 @@ _rmc_target() {
             after="${after##/}"
             first="${after%%/*}"
             if [ -z "$first" ]; then RMC_REASON="'$3' ends in a slash directly under a shell variable (an empty variable makes it the filesystem root)"; return 0; fi
-            if [[ "$first" == *[\*\?\[]* ]]; then RMC_REASON="'$3' is a glob directly under a shell variable"; return 0; fi
+            local first_bare="$first"   # a ${VAR:?} expansion holds a '?' that is not a glob
+            while [[ "$first_bare" =~ \$\{[^}]*\} ]]; do first_bare="${first_bare/"${BASH_REMATCH[0]}"/}"; done
+            if [[ "$first_bare" == *[\*\?\[]* ]]; then RMC_REASON="'$3' is a glob directly under a shell variable"; return 0; fi
             if [[ "$RMC_TOP_LEVEL_NAMES" == *" $first "* ]]; then RMC_REASON="'$3' is a shell variable followed by the common top-level name '$first'"; return 0; fi
         fi
         scan="$rest"
@@ -227,6 +405,54 @@ _rmc_target() {
     _rmc_literal "$tool" "$t"
 }
 
+# _rmc_unguarded_variable <target, unquoted> -> rc 0 (RMC_REASON set) when the target expands a shell variable without
+# the :? guard. Claude Code's built-in check asks for approval on an rm whose path holds a variable that may be empty
+# ("possibly-empty variable path"); ${VAR:?} makes the shell stop on an empty VAR instead, so it is the one form that
+# passes. Every expansion counts, wherever it stands in the argument. Not variables of this rule: a `$` the shell does
+# not expand (marked by the scanner), the never-empty special parameters ($$ $! $? $# $-, ${#VAR}), and a command
+# substitution (judged by _rmc_target). ${arr[i]:?} counts as guarded. The reason names the argument and the first
+# unguarded variable; when every unguarded expansion is a plain $NAME or ${NAME}, it gives the argument rewritten with
+# each as ${NAME:?}; otherwise (an operator, a subscript, an indirection, which a rewrite would change) it says to
+# guard the variable first and then derive the path.
+_rmc_unguarded_variable() {
+    local t="$1" i=0 n=${#1} c nx inner name first="" fixed="" ref
+    local guarded_re='^([A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?|[0-9]+|[@*]):[?]' plain=1 never_empty_re='^(#.+|[$!?#-])$'
+    while (( i < n )); do
+        c="${t:i:1}"
+        if [ "$c" != '$' ]; then fixed+="$c"; i=$((i + 1)); continue; fi
+        nx="${t:i+1:1}"; name=""; ref=""
+        case "$nx" in
+            '(')
+                _rmc_match_close "$t" $((i + 1)) '(' ')'
+                fixed+="${t:i:RMC_POS-i+1}"; i=$((RMC_POS + 1)); continue ;;
+            '{')
+                _rmc_match_close "$t" $((i + 1)) '{' '}'
+                ref="${t:i:RMC_POS-i+1}"; inner="${t:i+2:RMC_POS-i-2}"; i=$((RMC_POS + 1))
+                if [[ "$inner" =~ $guarded_re ]] || [[ "$inner" =~ $never_empty_re ]]; then
+                    fixed+="$ref"; continue
+                fi
+                [[ "$inner" =~ ^!?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*]) ]] && name="${BASH_REMATCH[1]}"
+                [ -n "$name" ] || { fixed+="$ref"; continue; }
+                [ "$inner" = "$name" ] || plain=0 ;;   # an operator, a subscript or an indirection
+            [A-Za-z_])
+                [[ "${t:i+1}" =~ ^[A-Za-z_][A-Za-z0-9_]* ]]; name="${BASH_REMATCH[0]}"; ref="\$$name"; i=$((i + 1 + ${#name})) ;;
+            [0-9@*])
+                name="$nx"; ref="\$$name"; i=$((i + 2)) ;;
+            *)
+                fixed+="$c"; i=$((i + 1)); continue ;;
+        esac
+        [ -n "$first" ] || first="$name"
+        fixed+="\${$name:?}"
+    done
+    [ -n "$first" ] || return 1
+    local shown="$t"
+    _rmc_unmark_dollar shown; _rmc_unmark_dollar fixed
+    RMC_REASON="'$shown' expands the shell variable \$$first without the :? guard (Claude Code asks about an rm on a possibly-empty variable path); "
+    if (( plain )); then RMC_REASON+="write the argument as \"$fixed\""
+    else RMC_REASON+="guard the variable first, then derive the path: P=\"$shown\" in one step, then rm \"\${P:?}\""; fi
+    return 0
+}
+
 # [CySec] Refuses deletion of critical filesystem paths named by agent-supplied command text (CWE-73, external control
 # of a file path; CWE-1286). [RiskMitigation RA-01] The command text is only ever read as a string: nothing in it is
 # evaluated or executed, and nesting is bounded by RMC_MAX_DEPTH (CWE-78, CWE-674).
@@ -234,8 +460,11 @@ rm_critical_check() {
     local LC_ALL=C   # byte offsets: substring access stays cheap on long commands; only ASCII characters split words
     RMC_REASON=""; RMC_CWD_VARS=()
     local text="$1" d
-    # Cheap pre-filter: no rm/rmdir word at all -> nothing to judge.
-    [[ "$text" =~ (^|[^A-Za-z0-9_.-])(rm|rmdir)([^A-Za-z0-9_.-]|$) ]] || return 1
+    # Cheap pre-filter: no rm/rmdir at all -> nothing to judge. Quotes and backslashes are dropped first and no word
+    # boundary is required before the name, so a name split by quotes (r''m) or glued to an option (env -Srm) is
+    # still judged by the full scan; the filter only ever lets more text through, never less.
+    local bare="${text//[\'\"\\]/}"
+    [[ "$bare" =~ (rm|rmdir)([^A-Za-z0-9_.-]|$) ]] || return 1
     RMC_HOME_N=""; [ -n "${RMC_HOME:-${HOME:-}}" ] && RMC_HOME_N="$(_rmc_norm "${RMC_HOME:-$HOME}")"
     RMC_CWD_N="$(_rmc_norm "${RMC_CWD:-$PWD}")"
     RMC_WORK_DIRS=("$RMC_CWD_N")

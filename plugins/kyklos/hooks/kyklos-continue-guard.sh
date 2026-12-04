@@ -65,9 +65,12 @@
 # CONTINUE_GUARD_STALE_NUDGE=on|off (default on), CONTINUE_GUARD_NUDGE_READ_MAX (20), CONTINUE_GUARD_NUDGE_TIME_BUDGET (15) ;
 # CONTINUE_GUARD_OWNER_REMINDER_HOURS (4), the window within which the same owner-blocker is accepted once ;
 # SCOPE - a cross-project agent sets CONTINUE_GUARD_PROJECTS (comma project ids) and/or CONTINUE_GUARD_GROUPS (comma
-# group ids) to span its whole backlog; unset => the single CONTINUE_GUARD_PROJECT (defaults to KYKLOS_ISSUES_PROJECT)
-# - back-compat. CONTINUE_GUARD_DIRECTIVE: directive (keep-rolling) is the DEFAULT for every container; set =off to
-# opt out to the narrow "finish what you started" mode. Open work is the deduped union across all sources (known work blocks; a flaked source
+# group ids) to span its whole backlog; unset => the single CONTINUE_GUARD_PROJECT (defaults to KYKLOS_ISSUES_PROJECT);
+# none of them set => the story project (STORY_GITLAB_PROJECT, else the one the bridge serves), the default scope of
+# every agent. A configuration that names no scope and no story project blocks once per session naming the setting to
+# add (a configuration error is never a silent pass); an outage stays fail-open (see _cg_scope_resolve).
+# CONTINUE_GUARD_DIRECTIVE: directive (keep-rolling) is the DEFAULT for every container; set =off to opt out to the
+# narrow "finish what you started" mode. Open work is the deduped union across all sources (known work blocks; a flaked source
 # never hides it; fail-open only when nothing is known open AND a source errored). The open-work lists come from the
 # bridge (coordination_issues via lib/coordination-read.sh); KYKLOS_ISSUES_API + KYKLOS_ISSUES_TOKEN_ENV are only
 # the logged fallback for a bridge without that verb (the token referenced by env-var NAME, dereferenced in-place  -
@@ -288,9 +291,14 @@ _cg_blocker_check_enabled() { ! kyklos_control_off "${KYKLOS_BLOCKER_CHECK:-}"; 
 # starts with a reference the bridge writes (#<n>, !<n>, <project>#<n>, <project>!<n>, or an issue / merge request web
 # link), or is a user or external blocker as the bridge writes it (`user since <yyyy-MM-dd>: <link to the question>`,
 # `external since <yyyy-MM-dd>: <who or what>`). A hand-edited bullet that names neither is not a recorded blocker (the
-# story then counts as open work).
+# story then counts as open work). A web link is read in every form GitLab serves (the path words come from the one
+# rulebook, KYKLOS_RULE_ITEM_LINK_WORDS); a rulebook that cannot be loaded leaves no recorded blocker, so the story
+# counts as open work (fail closed).
 _cg_blocker_recorded() {
-    tr -d '\r' | grep -Ec '^[[:space:]]*[-*][[:space:]]+\*\*Blocked-On:\*\*[[:space:]]*(([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^[:space:]]+/-/(issues|merge_requests)/[0-9]+)([[:space:]]|$)|user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/(issues|merge_requests)/[0-9]+#note_[0-9]+|external since [0-9]{4}-[0-9]{2}-[0-9]{2}: [^[:space:]])' >/dev/null
+    [ -n "${KYKLOS_RULE_ITEM_LINK_WORDS:-}" ] || . "$_CG_HERE/lib/rulebook.sh" 2>/dev/null || return 1
+    [ -n "${KYKLOS_RULE_ITEM_LINK_WORDS:-}" ] || return 1
+    local w="$KYKLOS_RULE_ITEM_LINK_WORDS"
+    tr -d '\r' | grep -Ec "^[[:space:]]*[-*][[:space:]]+\\*\\*Blocked-On:\\*\\*[[:space:]]*(([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^[:space:]]+/-/($w)/[0-9]+)([[:space:]]|\$)|user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/($w)/[0-9]+#note_[0-9]+|external since [0-9]{4}-[0-9]{2}-[0-9]{2}: [^[:space:]])" >/dev/null
 }
 
 # Default ON.
@@ -501,9 +509,10 @@ _cg_open_stories() {   # $1 = mode
     { command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; } || { printf 'ERR'; return 0; }
     # The lists come from the bridge (coordination_issues); a direct token is only the transition path for a bridge
     # without that verb, so it is no longer required up front.
-    local projects="${CONTINUE_GUARD_PROJECTS:-${CONTINUE_GUARD_PROJECT:-${KYKLOS_ISSUES_PROJECT:-}}}"
-    local groups="${CONTINUE_GUARD_GROUPS:-}"
-    { [ -n "$projects" ] || [ -n "$groups" ] || [ -n "${CONTINUE_GUARD_SCOPE_ALL:-}" ]; } || { printf 'ERR'; return 0; }
+    # The scope was decided once, before this call, by _cg_scope_resolve (explicit settings, else the story project).
+    local projects="${_CG_SCOPE_PROJECTS:-}"
+    local groups="${_CG_SCOPE_GROUPS:-}" scope_all="${_CG_SCOPE_ALL:-}"
+    { [ -n "$projects" ] || [ -n "$groups" ] || [ -n "$scope_all" ]; } || { printf 'ERR'; return 0; }
     # Label filter: CONTINUE_GUARD_LABEL (if SET, even to empty) overrides the story default. A cross-project agent
     # whose backlog is label-scoped (e.g. a legacy for:<agent> routing label) sets it; empty => NO label filter (count EVERY open issue in
     # scope, per an "all issues in these groups/projects regardless of label" backlog). Unset keeps the story default.
@@ -573,7 +582,8 @@ _cg_open_stories() {   # $1 = mode
         if [ "$rc" != 4 ] || [ -z "$api" ] || [ -z "$tenv" ] || ! gitlab_token_present "$tenv"; then _cg_err; return 0; fi
         coordination_read_fallback continue-guard "no bridge is configured for this session"
         case "$scope" in
-            project)  u="projects/$id/issues?state=opened" ;;
+            # A project named by its path (group/name) is one URL segment: encoded, never split. [RiskMitigation RA-01]
+            project)  u="projects/$(printf '%s' "$id" | jq -sRr @uri)/issues?state=opened" ;;
             group)    u="groups/$id/issues?state=opened" ;;
             *)        u="issues?scope=all&state=opened" ;;
         esac
@@ -615,12 +625,12 @@ _cg_open_stories() {   # $1 = mode
     # Instance-wide label scope (CONTINUE_GUARD_SCOPE_ALL=<label>): ALSO count every matching issue across the WHOLE
     # instance (GET /issues?scope=all&labels=<label>) - for a cross-project agent whose backlog is "every <label>
     # issue in ANY project" (e.g. for:<agent>). Unioned with the per-project/group results.
-    if [ -n "${CONTINUE_GUARD_SCOPE_ALL:-}" ]; then
+    if [ -n "$scope_all" ]; then
         # dual-read the instance-wide routing label across both schemes (for:<agent> + for::<agent>).
         while IFS= read -r _lbl; do
             acc="$acc$(_cg_query instance "" "$_lbl")
 "
-        done < <(_cg_label_schemes "$CONTINUE_GUARD_SCOPE_ALL")
+        done < <(_cg_label_schemes "$scope_all")
     fi
     IFS="$oldIFS"
     printf '%s' "$acc" | grep -c '^__CG_QUERY_FAILED__$' >/dev/null && any_err=1
@@ -960,6 +970,158 @@ _CG_CLASSIFY=0
 { [ "$_mode" = directive ] && [ -z "${CONTINUE_GUARD_LABEL+x}" ]; } && _CG_CLASSIFY=1
 _CG_BLOCKED_SPLIT=0
 { [ "$_mode" = default ] && [ -z "${CONTINUE_GUARD_LABEL+x}" ]; } && _CG_BLOCKED_SPLIT=1
+# --- Default Scope: which issues count as this agent's work ---------------------------------------------------------
+# The scope is decided here, once per Stop, in this order: the explicit continue-guard settings (CONTINUE_GUARD_PROJECTS,
+# CONTINUE_GUARD_PROJECT, CONTINUE_GUARD_GROUPS, CONTINUE_GUARD_SCOPE_ALL), then KYKLOS_ISSUES_PROJECT, then the story
+# project: STORY_GITLAB_PROJECT (environment or the project's standards.env, loaded above), else the one story project
+# the bridge serves (project_resolve, purpose item: the bridge's one project resolver). A default-on guard must never
+# switch itself off because no scope setting was written, so every agent with a story project is in scope by default.
+# Outcome (_CG_SCOPE_STATE):
+#   scope   -> _CG_SCOPE_PROJECTS holds the projects (possibly empty when only groups or SCOPE_ALL name the scope);
+#   config  -> no scope can be derived from the configuration, a DEFINITE answer: no setting names one, and either no
+#              bridge is configured for the session (bridge client exit 2) or the bridge ANSWERED that it serves no single
+#              story project (PROJECT-REQUIRED, PROJECT-NOT-SERVED, PROJECT-AMBIGUOUS, a bridge that serves no project
+#              list, or a project that holds no stories); a setting whose value is neither a GitLab id nor a path is one too;
+#   none    -> the stories are kept as files (STORY_BACKEND=fs|filesystem) and nothing names a tracker scope: the guard
+#              has no issue list to read, so it does not apply (logged; the doctor says the same);
+#   outage  -> the bridge could not be asked (unreachable, a timeout, an unreadable answer, another session's bridge, a
+#              bridge without the verb), or it answered PROJECT-UNKNOWN (GitLab could not tell) or a code this guard does
+#              not know: nothing definite answered, so nothing is known about the configuration.
+# Every value is read trimmed; a blank value counts as unset, exactly as the doctor reads it.
+# _CG_SCOPE_SOURCE names where the scope came from (explicit | story-project | bridge-story-project); _CG_SCOPE_WHY says
+# why there is none. [CySec] CWE-636 Not Failing Securely: a configuration error is no longer an allowed stop.
+_CG_SCOPE_STATE=scope; _CG_SCOPE_PROJECTS=""; _CG_SCOPE_GROUPS=""; _CG_SCOPE_ALL=""; _CG_SCOPE_SOURCE=explicit; _CG_SCOPE_WHY=""
+# _cg_trim <value> -> the value without leading or trailing white space.
+_cg_trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+# _cg_list <value> -> a comma list with every white space and every empty element removed ("" when nothing is left).
+_cg_list() { printf '%s' "$1" | tr -d '[:space:]' | tr -s ',' | sed 's/^,//; s/,$//'; }
+# _cg_bad_reference <setting> <comma list> -> rc 0 (and _CG_SCOPE_WHY set) when an element is neither a GitLab id nor a
+# group/name path: such a value can name no project, so it is a configuration error, never a query that fails open.
+# [CySec] CWE-20 Improper Input Validation: a setting enters a request only in the shape of a project reference.
+_cg_bad_reference() {
+    local setting="$1" item oldifs="$IFS"
+    IFS=','
+    for item in $2; do
+        if ! printf '%s' "$item" | grep -Ec '^([0-9]+|[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+)$' >/dev/null; then
+            IFS="$oldifs"
+            _CG_SCOPE_WHY="$setting holds '$(printf '%s' "$item" | tr -cd 'A-Za-z0-9._/:@ -' | cut -c1-80)', which is neither a GitLab project id nor a group/name path"
+            return 0
+        fi
+    done
+    IFS="$oldifs"; return 1
+}
+_cg_scope_resolve() {
+    local setting value
+    _CG_SCOPE_PROJECTS=""
+    for setting in CONTINUE_GUARD_PROJECTS CONTINUE_GUARD_PROJECT KYKLOS_ISSUES_PROJECT; do
+        value="$(_cg_list "${!setting:-}")"
+        [ -n "$value" ] || continue
+        _cg_bad_reference "$setting" "$value" && { _CG_SCOPE_STATE=config; return 0; }
+        _CG_SCOPE_PROJECTS="$value"; break
+    done
+    _CG_SCOPE_GROUPS="$(_cg_list "${CONTINUE_GUARD_GROUPS:-}")"
+    [ -n "$_CG_SCOPE_GROUPS" ] && _cg_bad_reference CONTINUE_GUARD_GROUPS "$_CG_SCOPE_GROUPS" && { _CG_SCOPE_STATE=config; return 0; }
+    _CG_SCOPE_ALL="$(_cg_trim "${CONTINUE_GUARD_SCOPE_ALL:-}")"
+    { [ -n "$_CG_SCOPE_PROJECTS" ] || [ -n "$_CG_SCOPE_GROUPS" ] || [ -n "$_CG_SCOPE_ALL" ]; } && return 0
+    value="$(_cg_trim "${STORY_GITLAB_PROJECT:-}")"
+    if [ -n "$value" ]; then
+        case "$value" in *,*) _CG_SCOPE_STATE=config; _CG_SCOPE_WHY="STORY_GITLAB_PROJECT names more than one project"; return 0 ;; esac
+        _cg_bad_reference STORY_GITLAB_PROJECT "$value" && { _CG_SCOPE_STATE=config; return 0; }
+        _CG_SCOPE_PROJECTS="$value"; _CG_SCOPE_SOURCE=story-project; return 0
+    fi
+    # Stories kept as files have no tracker to read: the guard does not apply (said in the log), and the doctor says the
+    # same. A tracker scope can still be named with the explicit settings above.
+    value="$(_cg_trim "${STORY_BACKEND:-}")"
+    case "$value" in
+        fs|filesystem) _CG_SCOPE_STATE=none; _CG_SCOPE_WHY="the stories are kept as files (STORY_BACKEND=${value}) and no continue-guard scope names a tracker project"; return 0 ;;
+    esac
+    local reply brc=0 text code id stories
+    reply="$(bridge_mcp_call project_resolve '{"purpose":"item"}' 30 2>/dev/null)" || brc=$?
+    case "$brc" in
+        0) ;;
+        2) _CG_SCOPE_STATE=config
+           _CG_SCOPE_WHY="no story project is set (STORY_GITLAB_PROJECT) and no bridge is configured for this session to name one"
+           return 0 ;;
+        *) _CG_SCOPE_STATE=outage
+           _CG_SCOPE_WHY="the bridge could not be asked which story project it serves (bridge client exit $brc)"
+           return 0 ;;
+    esac
+    text="$(bridge_mcp_text "$reply")"
+    if bridge_mcp_is_error "$reply"; then
+        _CG_SCOPE_STATE=outage
+        _CG_SCOPE_WHY="the bridge did not answer which story project it serves: $(printf '%s' "${text:-refused}" | tr '\n"\\' '   ' | cut -c1-200)"
+        return 0
+    fi
+    code="$(printf '%s' "$text" | jq -r 'objects | .code // empty' 2>/dev/null)"
+    id="$(printf '%s' "$text" | jq -r 'objects | .project.id // empty | tostring' 2>/dev/null)"
+    stories="$(printf '%s' "$text" | jq -r 'objects | .project.stories // false | tostring' 2>/dev/null)"
+    if [ -n "$code" ]; then
+        local message
+        message="$(printf '%s' "$text" | jq -r '.message // ""' 2>/dev/null | tr '\n"\\' '   ' | cut -c1-200)"
+        # The codes are the bridge's ProjectResolutionCodes. PROJECT-UNKNOWN means GitLab could not tell (an outage), except
+        # the answer of a bridge that serves no project list at all, which is its configuration. A code this guard does not
+        # know says nothing definite about the configuration, so it is never reported as a configuration error.
+        case "$code" in
+            PROJECT-REQUIRED|PROJECT-NOT-SERVED|PROJECT-AMBIGUOUS|PROJECT-NOT-JUDGEABLE) _CG_SCOPE_STATE=config ;;
+            PROJECT-UNKNOWN)
+                case "$message" in
+                    *"serves no project list"*) _CG_SCOPE_STATE=config ;;
+                    *) _CG_SCOPE_STATE=outage
+                       _CG_SCOPE_WHY="the bridge could not tell which story project it serves: $code $message"
+                       return 0 ;;
+                esac ;;
+            *) _CG_SCOPE_STATE=outage
+               _CG_SCOPE_WHY="the bridge answered a code this guard does not know about its story project: $code $message"
+               return 0 ;;
+        esac
+        _CG_SCOPE_WHY="no story project is set (STORY_GITLAB_PROJECT) and the bridge names none: $code $message"
+        return 0
+    fi
+    case "$id" in
+        ''|*[!0-9]*) _CG_SCOPE_STATE=outage; _CG_SCOPE_WHY="the bridge's answer about its story project could not be read"; return 0 ;;
+    esac
+    if [ "$stories" != true ]; then
+        _CG_SCOPE_STATE=config
+        _CG_SCOPE_WHY="no story project is set (STORY_GITLAB_PROJECT) and the bridge's project $id holds no stories"
+        return 0
+    fi
+    _CG_SCOPE_PROJECTS="$id"; _CG_SCOPE_SOURCE=bridge-story-project
+}
+# _cg_no_scope -> a configuration with no derivable scope: block ONCE per session with the setting to add, then allow the
+# later stops of the same session with the same explanation shown (a misconfigured agent is told, never trapped).
+# The marker is one file per session (named by a digest of the session id), so sessions sharing a state folder never
+# overwrite each other's record. A hook input with no session id has no session to remember: it is told every time as a
+# system message and never blocked, so it neither traps that agent nor stands for any other session.
+_cg_no_scope() {
+    local dir="$STATE_DIR/continue-guard-no-scope" sid marker msg
+    sid="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"; sid="$(_cg_trim "$sid")"
+    msg="the continue guard cannot tell which issues are this agent's work: ${_CG_SCOPE_WHY}. Add the story project to the agent's launcher configuration: STORY_GITLAB_PROJECT=<id of the project that holds its stories> (the guard's default scope), or name another scope with CONTINUE_GUARD_PROJECT=<id>, CONTINUE_GUARD_PROJECTS=<ids>, CONTINUE_GUARD_GROUPS=<ids> or CONTINUE_GUARD_SCOPE_ALL=<label>; narrow it to an area with CONTINUE_GUARD_LABEL=<label>. Then launch the agent again."
+    if [ -z "$sid" ]; then
+        _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed: the hook input names no session to report it once in): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
+        allow "configuration error, no session id to report it once in: ${_CG_SCOPE_WHY}"
+    fi
+    marker="$(printf '%s' "$sid" | sha256sum 2>/dev/null | cut -c1-32)"
+    [ -n "$marker" ] || marker="$(printf '%s' "$sid" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-96)"   # no digest tool: the id itself, made a file name
+    marker="$dir/$marker"
+    if [ -e "$marker" ]; then
+        _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed, reported once as a block this session): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
+        allow "configuration error, already reported this session: ${_CG_SCOPE_WHY}"
+    fi
+    mkdir -p "$dir" 2>/dev/null || true
+    # Records of sessions older than a week are dropped, so the folder stays small.
+    find "$dir" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
+    : > "$marker" 2>/dev/null || true
+    emit_block "BLOCKED (continue-guard): CONFIGURATION ERROR - $msg This block appears once per session; your next stop is allowed. Tell the person who configures this agent what to add (opt out of the guard entirely: CONTINUE_GUARD=off)."
+}
+if [ -z "${CONTINUE_GUARD_TEST_OPEN+x}" ]; then
+    _cg_scope_resolve
+    case "$_CG_SCOPE_STATE" in
+        config) _cg_no_scope ;;
+        outage) allow "could not determine the scope of open work (${_CG_SCOPE_WHY})  -  allowing stop (fail-open); re-check when reachable." ;;
+        none)   allow "no tracker scope: ${_CG_SCOPE_WHY}  -  the guard does not apply; allowing stop." ;;
+    esac
+    [ "$_CG_SCOPE_SOURCE" = explicit ] || log "scope: the story project ${_CG_SCOPE_PROJECTS} (${_CG_SCOPE_SOURCE}; no continue-guard scope is set, so the story project is the default)"
+fi
 _open="$(_cg_open_stories "$_mode")"
 [ "$_open" = ERR ] && allow "could not verify open work (GitLab unreachable / not configured)$(_cg_why)  -  allowing stop (fail-open); re-check when reachable."
 # partition the (label-enriched) set: stories + NON-STORY issues force work; routed/parked/blocked/

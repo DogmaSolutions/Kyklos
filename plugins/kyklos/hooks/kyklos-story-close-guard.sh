@@ -12,7 +12,10 @@
 # code below). The sanctioned path — `story close <id>` — runs the proof gate + renders the table itself, so it is
 # NEVER blocked here.
 #
-# FAIL-OPEN only where the command is not a close it can identify (can't parse the command, can't identify the issue).
+# FAIL-OPEN only where the command is not a close it can identify (can't parse the command, no issue number). The
+# project is the one the command names (the issue's address, or glab's repository flag -R / --repo / --repository in any
+# position and form), else the configuration (KYKLOS_ISSUES_PROJECT, then STORY_GITLAB_PROJECT). A repository flag whose
+# value cannot be read as a project path, or an issue number whose project nothing names, is refused as "cannot verify".
 # A close it cannot VERIFY is refused: no GitLab access (no bridge read and no token setting, which the refusal names:
 # STORY_GITLAB_TOKEN_ENV), a bridge that cannot read the issue, an empty answer or a missing GitLab API base. Disable with KYKLOS_STORY_CLOSE_GUARD=0. The only override is the
 # user-applied proof-override label (lib/owner-labels.sh); there is no agent-touchable escape.
@@ -54,6 +57,17 @@ _PO_LABEL="$OWNER_OVERRIDE_LABEL"
 # together with a `state_event` set to `close`; (b) the glab CLI `glab issue close <n>`. The `story` tool's own
 # `story close` is the sanctioned path and self-enforces — never match it here.
 _lc="$(printf '%s' "$CMD" | tr '[:upper:]' '[:lower:]')"
+# glab's repository flag (-R / --repo / --repository, wherever it stands) names the project the issue number belongs to;
+# the command words are read with it removed, and its value is read below. A missing reader is a broken install.
+if ! . "$(dirname "${BASH_SOURCE[0]}")/lib/glab-repo-flag.sh" 2>/dev/null || ! command -v glab_repo_strip >/dev/null 2>&1; then
+  case "$_lc" in *glab*)
+    printf '{"decision":"block","reason":"BLOCKED (story-close-guard): the glab flag reader hooks/lib/glab-repo-flag.sh did not load (broken install), so the project of this glab command cannot be read. Reinstall or repin the kyklos plugin.%s"}' "$(kyklos_help_json_suffix broken-install)"
+    exit 0 ;;
+  esac
+  glab_repo_strip() { printf '%s' "${1:-}"; }
+fi
+_CMD_NOREPO="$(glab_repo_strip "$CMD")"
+_lc_norepo="$(printf '%s' "$_CMD_NOREPO" | tr '[:upper:]' '[:lower:]')"
 IS_CLOSE=0
 # Match the REST close as a UNIT: an `issues/<n>` reference AND `state_event` BOUND to `close`
 # (`state_event=close`, `--data-urlencode state_event=close`, or JSON `"state_event":"close"` — `=`/`:` with
@@ -61,23 +75,61 @@ IS_CLOSE=0
 # in SEPARATE places does not trigger.
 if printf '%s' "$_lc" | grep -Ec 'issues/[0-9]+' \
  >/dev/null   && printf '%s' "$_lc" | grep -Ec 'state_event["'"'"'[:space:]]*[=:]["'"'"'[:space:]]*close' >/dev/null; then IS_CLOSE=1; fi
-if printf '%s' "$_lc" | grep -Ec 'glab[[:space:]]+issue[[:space:]]+close[[:space:]]+[0-9]' >/dev/null; then IS_CLOSE=1; fi
+if printf '%s' "$_lc_norepo" | grep -Ec 'glab[[:space:]]+issue[[:space:]]+close[[:space:]]+[0-9]' >/dev/null; then IS_CLOSE=1; fi
 [ "$IS_CLOSE" = 1 ] || exit 0   # not an issue-close -> nothing to guard
 
 # Resolve the target project + issue iid from the command: the project the closed issue's own address names, by number
 # or by its url-encoded path (projects/group%2Fname/issues/<n>), so the bridge is asked about exactly that issue, never
 # about the same number in the session's project. PROJECT_REF is that segment as the address writes it (the direct-token
 # path puts it back into an address); PROJECT is what the bridge is asked (a path decoded). Without a project in the
-# address, KYKLOS_ISSUES_PROJECT.
+# address, the glab repository flag, then KYKLOS_ISSUES_PROJECT.
 _issue_ref="$(printf '%s' "$CMD" | grep -oE 'projects/[A-Za-z0-9%._-]+/issues/[0-9]+' | head -1 || true)"
 PROJECT_REF="$(printf '%s' "$_issue_ref" | sed -E 's#^projects/##; s#/issues/.*##')"
+# A glab close names its project with the repository flag (-R / --repo / --repository): that project, decoded to its
+# path, never the session's one. A value that cannot be read as a project path is refused as "cannot verify": guessing
+# would judge an unrelated issue with the same number. [CySec] CWE-436 / CWE-636
+if [ -z "$PROJECT_REF" ]; then
+  _glab_seg="$(printf '%s\n' "$CMD" | tr ';|&' '\n\n\n' | while IFS= read -r _s; do
+      glab_repo_strip "$_s" | grep -Eic 'glab[[:space:]]+issue[[:space:]]+close[[:space:]]+[0-9]' >/dev/null && { printf '%s' "$_s"; break; }
+    done)"
+  _glab_repo="$(glab_repo_flag_values "$_glab_seg" 2>/dev/null | tail -n1)"
+  if [ -n "$_glab_seg" ] && glab_repo_flag_present "$_glab_seg" 2>/dev/null; then
+    _api_host="${STORY_GITLAB_API:-${KYKLOS_ISSUES_API:-}}"; _api_host="${_api_host#*://}"; _api_host="${_api_host%%/*}"; _api_host="${_api_host%%:*}"
+    if ! _glab_path="$(glab_repo_project "$_glab_repo" "$_api_host")"; then
+      printf '{"decision":"block","reason":"BLOCKED (story-close-guard): cannot verify this close: the glab command names its project with the repository flag as %s, which cannot be read as a GitLab project path (group/name) on this GitLab, so the issue cannot be read. Name the project plainly (glab issue close <n> -R group/name), or close the story with story close <id>.%s"}' "$(kyklos_json_escape "'$(printf '%s' "$_glab_repo" | cut -c1-120)'")" "$(kyklos_help_json_suffix story-close-blocked)"
+      exit 0
+    fi
+    PROJECT_REF="$(printf '%s' "$_glab_path" | sed 's#/#%2F#g')"
+  fi
+fi
 [ -n "$PROJECT_REF" ] || PROJECT_REF="$(printf '%s' "$CMD" | grep -oE 'projects/[0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
-[ -n "$PROJECT_REF" ] || PROJECT_REF="${KYKLOS_ISSUES_PROJECT:-}"
+# Then the configuration: KYKLOS_ISSUES_PROJECT, then the session's story project, the default project of every agent
+# (the environment, else the project's own settings file, read as data, never sourced). Without it a close of a bare
+# issue number named no project, and the guard let it through unchecked (a scope from configuration, silently off when
+# unset). Each value is read trimmed, and a blank one counts as unset, as the continue guard and the doctor read them.
+_cfg_trim() { local v="${1:-}"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+if [ -z "$PROJECT_REF" ]; then
+  PROJECT_REF="$(_cfg_trim "${KYKLOS_ISSUES_PROJECT:-}")"
+  [ -n "$PROJECT_REF" ] || PROJECT_REF="$(_cfg_trim "${STORY_GITLAB_PROJECT:-}")"
+  if [ -z "$PROJECT_REF" ] && . "$(dirname "${BASH_SOURCE[0]}")/lib/standards-env.sh" 2>/dev/null; then
+    PROJECT_REF="$(_cfg_trim "$(standards_env_value "${CLAUDE_PROJECT_DIR:-$(pwd)}/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null)")"
+  fi
+  # A project from a setting enters an address as one segment: only an id or a path shape (an already encoded path
+  # included). [CySec] CWE-20 / CWE-88
+  case "$PROJECT_REF" in *[!A-Za-z0-9._/%-]*) PROJECT_REF="" ;; esac
+  PROJECT_REF="$(printf '%s' "$PROJECT_REF" | sed 's#/#%2F#g')"
+fi
 PROJECT="$(printf '%s' "$PROJECT_REF" | sed -E 's#%2[Ff]#/#g')"
 IID="${_issue_ref##*/}"
 [ -n "$IID" ] || IID="$(printf '%s' "$CMD" | grep -oE 'issues/[0-9]+' | head -1 | grep -oE '[0-9]+' || true)"
-[ -n "$IID" ] || IID="$(printf '%s' "$CMD" | grep -oE 'glab[[:space:]]+issue[[:space:]]+close[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | head -1 || true)"
-{ [ -n "$PROJECT" ] && [ -n "$IID" ]; } || exit 0   # cannot identify the issue -> fail-open
+[ -n "$IID" ] || IID="$(printf '%s' "$_CMD_NOREPO" | grep -oE 'glab[[:space:]]+issue[[:space:]]+close[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | head -1 || true)"
+[ -n "$IID" ] || exit 0   # no issue number -> not a close this guard can name (fail-open)
+# An issue number whose project neither the command nor the configuration names is a configuration error, never a
+# silent pass: the close is refused, naming the settings that give the project. [CySec] Prevents CWE-636.
+if [ -z "$PROJECT" ]; then
+  printf '{"decision":"block","reason":"BLOCKED (story-close-guard): cannot verify the close of issue %s: the command names no project and none is configured, so the issue cannot be read. Name the project in the command (projects/<id>/issues/%s), or add the story project to the launcher configuration of the agent (STORY_GITLAB_PROJECT=<id>, or KYKLOS_ISSUES_PROJECT=<id>). Or close the story with story close <id>.%s"}' "$(kyklos_json_escape "$IID")" "$(kyklos_json_escape "$IID")" "$(kyklos_help_json_suffix story-close-blocked)"
+  exit 0
+fi
 
 # READ the issue and its notes. The bridge reads them with its own token (coordination_show / coordination_notes), so
 # the container needs none. Only a session with no bridge (a CI job) reads with a direct token, logged on the fallback

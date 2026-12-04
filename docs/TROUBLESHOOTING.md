@@ -104,7 +104,7 @@ Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full
 
 **Fix (agent):** add the missing sections, fill every row (see [the Proof Table](PROOF.md)), and close with `story close <id>`, not by closing the issue directly. If the work is not development at all, close it through the tool with its reason (`story set <id> status=wontfix|duplicate|invalid`).
 
-Other close refusals name their own cause: a commit citing the story that is not yet on the trunk (merge it first), a deliverable not on the remote (push it), or `cannot verify the close` (the Bridge or tracker did not answer: retry; `BLOCKED (story-close-guard): ... JSON reader ... did not load` is a [broken install](#broken-install)). A gap in a measured row (coverage below the floor) is settled by tests; an override is the owner's decision.
+Other close refusals name their own cause: a commit citing the story that is not yet on the trunk (merge it first), a deliverable not on the remote (push it), or `cannot verify the close` (the Bridge or tracker did not answer: retry; `BLOCKED (story-close-guard): ... JSON reader ... did not load` is a [broken install](#broken-install)). A glab close is read in the project its repository flag (`-R`, `--repo`, `--repository`) names; `cannot verify this close: the glab command names its project with the repository flag as ...` means that value is not a plain project path on this GitLab (a shell variable, a single word, another host): write it as `group/name`, or use `story close <id>`. A gap in a measured row (coverage below the floor) is settled by tests; an override is the owner's decision.
 
 ## Story close blocked: a companion that declares no topology
 
@@ -214,7 +214,7 @@ and launch the project again. The removal is then only reported, never refused. 
 **Why:** the message says, in any wording, that something waits on the owner: a sentence addressed to the owner (you, your, or the role and account names in `KYKLOS_OWNER_NAMES`) that carries an obligation, a decision, a wait or a request ("still waits on you", "your call", "until you answer", "please tick ...", a list of note numbers, the `Blocked on you:` line). A sentence addressed to the owner that names an item counts too when its kind is unclear. The owner sees what waits on them as the items blocked on them in the tracker, so the claim is accepted only when it is true now, with or without open work:
 
 - **it names no item**: the claim names no story or issue (only bare numbers, or nothing). Name each item as `story <n>` or with its link.
-- **note <n> is named by its number only**: give the full link of each asking note (`.../-/issues/<item>#note_<n>`).
+- **note <n> is named by its number only**: give the full link of each asking note as the tracker prints it (`.../-/issues/<item>#note_<n>`, or `.../-/work_items/<item>#note_<n>` on current GitLab versions).
 - **<item> is not blocked on you**: the item is read live in its own project and must carry `status::blocked-on-user` with that asking note as its recorded blocker. The same causes as above apply (status unreadable, an open task you can work, another blocker). When it truly waits on the owner, block it with the command the message prints.
 - **<item> is blocked on you, but the message does not carry the full link of its asking note**: write the link the message names.
 

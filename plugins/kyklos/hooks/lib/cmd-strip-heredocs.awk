@@ -10,7 +10,8 @@
 # the body is the usual commit shape). A `<<X` written inside quoted text (`echo '<<X'; git push`) or a comment is text,
 # and must not swallow the commands after it. Only the operator and its delimiter word are removed from the line: the
 # rest of the line is still command text (`cat <<X && git push`, the body following on the next lines, runs the push).
-# Several heredocs on one line are read in order. Quote state carries across lines, as in the shell.
+# A << inside arithmetic ($(( ... )), unquoted or inside double quotes, or a (( ... )) command) is a shift, never a heredoc start: it must not swallow the
+# lines after it. Several heredocs on one line are read in order. Quote state carries across lines, as in the shell.
 # The delimiter is one shell word (EOF, 'EOF', "EOF", \EOF, END.); any quoting in it makes the body plain text.
 # Without quoting, the shell still runs the $(...) and `...` substitutions of the body, so those are kept as command
 # text (one line for each body line that has any), and the rest of the body is dropped.
@@ -51,9 +52,15 @@ function delim_word(rest,    i, n, c, k) {
     }
     DW = substr(rest, 1, i - 1)
 }
+# arith_end(line, k): the index of the ) that closes the ( at index k (nesting counted); the line's end when unclosed.
+function arith_end(line, k,    d, n, ch) {
+    d = 0; n = length(line)
+    for (; k <= n; k++) { ch = substr(line, k, 1); if (ch == "(") d++; else if (ch == ")" && --d == 0) return k }
+    return n
+}
 # scan(line): the line with every heredoc operator the shell reads and its delimiter word removed; each delimiter is
 # queued with whether its body is plain text (a quoted delimiter).
-function scan(line,    i, n, c, s, out, rest, m) {
+function scan(line,    i, n, c, s, out, rest, m, j) {
     out = ""; n = length(line); esc = 0
     for (i = 1; i <= n; i++) {
         c = substr(line, i, 1); s = st[sp]
@@ -63,6 +70,8 @@ function scan(line,    i, n, c, s, out, rest, m) {
             out = out c
             if (c == "\\") { out = out substr(line, i + 1, 1); i++; continue }
             if (c == "\"") { pop(); continue }
+            # "$(( ... ))": arithmetic inside double quotes, copied whole (a << in it is a shift, not a heredoc).
+            if (c == "$" && substr(line, i + 1, 2) == "((") { j = arith_end(line, i + 1); out = out substr(line, i + 1, j - i); i = j; continue }
             if (c == "$" && substr(line, i + 1, 1) == "(") { out = out "("; i++; push("C"); pd[sp] = 1; continue }
             if (c == "`") push("B")
             continue
@@ -77,6 +86,10 @@ function scan(line,    i, n, c, s, out, rest, m) {
         if (c == "'") { push("S"); out = out c; continue }
         if (c == "$" && substr(line, i + 1, 1) == "'") { push("A"); out = out "$'"; i++; continue }
         if (c == "\"") { push("D"); out = out c; continue }
+        # Arithmetic, $(( ... )) or a (( ... )) command: a << in it is a shift, never a heredoc start.
+        if ((c == "$" && substr(line, i + 1, 2) == "((") || (c == "(" && substr(line, i + 1, 1) == "(" && (i == 1 || substr(line, i - 1, 1) ~ /[[:space:];&|]/))) {
+            j = arith_end(line, (c == "$") ? i + 1 : i); out = out substr(line, i, j - i + 1); i = j; continue
+        }
         if (c == "<" && substr(line, i, 3) == "<<<") { out = out "<<<"; i += 2; continue }
         if (c == "<" && substr(line, i + 1, 1) == "<") {
             rest = substr(line, i + 2); m = 2

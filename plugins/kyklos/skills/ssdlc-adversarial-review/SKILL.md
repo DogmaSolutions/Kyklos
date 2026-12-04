@@ -38,6 +38,14 @@ escape a review are usually outside the lines it read, so the review also covers
 - **Conditions** — the target environment the spec names, a busy machine, stale or concurrent data, a restart in the
   middle.
 
+**Check against the request, not only the spec.** When the story holds the requester's own words (an `## Original
+request (verbatim)` section, or the issue text a person wrote), read them first and check two things before anything
+else: that the spec keeps the request's question, scope, named sources of truth and stated premises, and that the
+deliverable answers that question. A spec item or a conclusion that reframes, narrows or contradicts the request, or
+that replaces a premise the requester states as fact with the author's own reading, is at least a **major** finding,
+quoting the request's sentence. A spec that the deliverable meets is not enough when the spec itself drifted from the
+request.
+
 **Every finding names its class, not only its instance.** A defect found once is usually one case of a mistake made
 more than once. For each finding, name the class in general words (the kind of mistake, e.g. "a refused connect is
 read as 'not open' after the caller cancelled", "a test depends on which drives the machine has"), then search the
@@ -128,6 +136,18 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    - **Severity:** `blocker` (must be fixed before the merge), `major` (a real defect or gap), `minor` (small, low
      impact). Findings are listed blocker first, then major, then minor, numbered F1, F2, ... in that order, so a
      search for `· blocker ·` finds every blocker.
+   - **Severity follows how it happens in practice.** A `blocker` or `major` finding states, on an indented continuation line
+     `How it happens: <the way>`, a concrete way it is reached in normal use or through an ordinary mistake (a wrong
+     input, a missed step, a busy machine, a restart, a stale file), plausible for this project. The threat model is
+     mistakes, not hostile agents. A case that needs deliberate forgery, a chain of several unlikely faults, or has no
+     path you can describe is a `### Hygiene` item, which never removes cover and never blocks; every finding, `minor`
+     included, holds up the close until it is fixed or rebutted, so `minor` is for a real gap of small impact, not for an
+     improbable one. A real exposure and a check that fails open by accident still count in full. Report odd inputs and
+     edge cases, but do not inflate them: a review whose findings cannot happen costs rounds and teaches nothing. A spec
+     item that no check can realistically prove is a problem of the spec, reported as a `minor` finding naming the item.
+   - **Judge the author's rebuttals.** The author may answer an earlier finding with a rebuttal in its class matrix note
+     (step 3). Read each one against its evidence: when it holds, do not repeat the finding and name its items in
+     `### Checked, no finding`; when it does not, repeat the finding and say why the rebuttal fails.
    - A list section with no item holds the single line `- none`; the counts in the summary's first line must equal
      the lines listed. A new test is `expected to PASS` when it already holds and is kept as a guard.
    - A line indented with spaces or a tab continues the bullet above it. A bold item number (`**F2**`) or a severity
@@ -179,12 +199,17 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
 3. **If the report has findings** (anything relevant to fix):
    - the story goes back to Implementation (`story phase <id> Implementation --reason "<the findings>"`) — you may
      NOT skip phases.
-   - **fix ALL the findings, each as a whole class.** For every finding, search the code yourself for every
+   - **fix ALL the findings you do not rebut (below), each as a whole class.** For every such finding, search the code yourself for every
      occurrence of the class it names (the review's list is a start, not the limit), fix them all, preferably at one
      chokepoint, and add a test that would catch the class, not only the reported line. In the note that announces
      the fix, list per finding the occurrences found and fixed and where you searched. Only after they are fixed does
      the workflow resume — then go back to step 1 (a fresh review over the new diff). Each iteration posts its OWN
      comment.
+   - **You may push back.** A finding is a claim to verify, not an order. When you can show, with evidence (code, a
+     test, a captured run, the spec's own words), that a finding is wrong, cannot happen in practice, or asks for
+     something the spec does not, do not "fix" it: write its class matrix line as `- F<n> · class: <the class claimed> ·
+     sweep: rebuttal: <the evidence>`. The next fresh reviewer judges the rebuttal and drops the finding when it holds.
+     Fixing an impossible finding adds code nobody needs and teaches the next review to ask for more.
    - **Post the class matrix before the next round.** From round 2 on, `advreview_mint` refuses the report until a note
      posted after the previous review (with `story_note`) holds the author's class matrix:
      ```
