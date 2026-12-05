@@ -28,6 +28,10 @@ wants to end its turn (Stop), when a session starts (SessionStart) and when the 
 there.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     E["Claude Code event: tool call,<br/>stop, session start, prompt"] --> H["kyklos-event.sh reads the event"]
     H --> F["Collects container facts:<br/>branch, status, remotes,<br/>standards.env, switch<br/>values, never a secret"]
@@ -131,6 +135,10 @@ At the end of a turn the guard also names each open story of the agent, Blocked 
 How the Stop is judged:
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     S["Agent tries to end its turn"] --> B{"Bridge answers?"}
     B -->|"no"| U["Stop let through with the<br/>bridge-down message, recorded<br/>as unjudged and judged at the<br/>next answered Stop"]

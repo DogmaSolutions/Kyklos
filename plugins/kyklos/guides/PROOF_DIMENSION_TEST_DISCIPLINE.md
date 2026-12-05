@@ -101,6 +101,10 @@ while it reads.
 ### Signatures, the key, and when they are checked
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     subgraph Host["Host machine (never<br/>mounted in the container)"]
         L["Launcher: first launch creates<br/>KYKLOS_PROOF_HMAC_KEY<br/>(32 random bytes) in the<br/>OS credential store"] --> B["Bridge process environment<br/>(the only process that<br/>receives the key)"]
@@ -246,6 +250,10 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
 ### What the close applies to this row
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     S["story_close"] --> K{"Kind exempt?<br/>(documentation, analysis)"}
     K -- yes --> OK["Row not required"]

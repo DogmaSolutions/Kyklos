@@ -156,6 +156,32 @@ Under Test Discipline the owner may also set a **`Mutation Level`** (and, option
 - A Bridge older than these lines reads them as unreadable lines: it names them and refuses nothing. Update the Bridge
   before using them.
 
+Under Adversarial Review the owner sets the **`Blocking Severity`**: how severe an open review finding must be before it
+holds the close. The line carries its allowed values after its name:
+
+```markdown
+* [x] **Adversarial Review**
+  * Blocking Severity (Blocker|Major|Minor|Hygiene): Minor
+```
+
+- The values are ordered `Hygiene` < `Minor` < `Major` < `Blocker`. An open finding (one no note has settled) holds the
+  close, and takes the review's cover from the spec items it names, only when its severity is at or above the value:
+  - `Blocker`: only blockers hold the close.
+  - `Major`: majors and blockers hold it.
+  - `Minor` (the default): every finding holds it.
+  - `Hygiene`: every finding and every hygiene item hold it, so a hygiene item must be settled too, with the same notes as a
+    finding (for example `Finding H1 of review round 3 accepted`).
+- A finding below the value, and below `Hygiene` every open hygiene item, holds nothing and is never hidden: the Adversarial
+  Review row lists the newest review's open ones under `Below the blocking severity`, for example
+  `F3 (minor), H1 (hygiene): open, below the blocking severity Major`.
+- A new or adopted story is written with `Minor`. A story without the line, every story written before it existed
+  included, reads as `Minor`, so nothing changes until the owner changes the value. The value is matched in any letter case.
+- A value that cannot be read (`Mnior`, a number, a second line) is never replaced by a more lenient one: the Adversarial
+  Review row stays open and the close is refused, both naming the allowed values, until the owner writes one of them.
+- Only the owner's change counts, as for every other line: an agent's edit is put back to the signed value, and the
+  owner's change is shown on the Adversarial Review row with the original value, the new value, who decided and when.
+  Raising the value (`Major`, `Blocker`) lets more findings through, so only the owner can make it.
+
 The section belongs to the owner of the project, and it applies to that one story. Unticking a dimension disables it, ticking one
 requires it, and writing a number changes a threshold, relaxed or tightened. The [Bridge](COMPONENTS.md#kyklos-bridge) alone reads it. An agent can read it and
 ask for a change, and cannot change it: an edit by the agent's own account is no change, and the section is restored.

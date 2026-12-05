@@ -46,6 +46,10 @@ the close judges what it wrote.
 The checks that apply to the row, in the order they run:
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Agent writes the row with<br/>story proof --set<br/>(verdict, evidence, metrics)"] --> B{"Verdict?"}
     B -- UNPROVEN --> X["Close refused:<br/>prove it or justify NOT_PERTINENT"]

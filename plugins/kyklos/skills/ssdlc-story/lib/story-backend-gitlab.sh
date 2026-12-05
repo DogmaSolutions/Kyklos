@@ -829,7 +829,7 @@ backend_new() {
     # the description (that was redundant — and doubled, since $id already embeds the title slug). The requirements.md
     # SSoT still needs the H1: _gl_write_requirements re-derives it from the issue title when materializing.
     desc="$(printf -- '- **Status:** Todo\n- **Story-Type:** %s\n- **Epic:** %s\n- **Branch:** -\n- **Summary:** %s\n\n' \
-        "$type" "${epic:--}" "$title")$(story_emit_spec_skeleton "$type")"
+        "$type" "${epic:--}" "$title")$(story_emit_spec_skeleton "$type" "$kind")"
     labels="$_GL_STORY_LABEL,status::todo"; [ -n "$type" ] && labels="$labels,type::$type"
     labels="$labels,kind::${kind:-development}"   # no creation path yields a kind-less story
     [ -n "$severity" ] && labels="$labels,severity::$severity"   # 'story new' requires it; migration has none to give
@@ -1219,7 +1219,11 @@ backend_adopt() {
         [ "$_has_ep" = 1 ] || newdesc="$(_gl_put_header_bullet "$newdesc" Epic "$epic")"
         _adopt_done="${_adopt_done:+$_adopt_done; }completed the story template (its missing $( [ "$_has_st" = 1 ] && printf 'Epic' || printf 'Story-Type' ) line)"
     else
-        newdesc="$(_story_adopt_body "$type" "$epic" "$title" "$desc" "$_adopt_status_word")"
+        # The skeleton follows the kind the adoption will apply (the requested one, else the issue's own, else development);
+        # only "analysis" changes it, so the label value read here is never written anywhere.
+        local _skel_kind
+        _skel_kind="${want_kind:-$(printf '%s' "$body" | jq -r '([.labels[]? | select(startswith("kind:"))][0] // "development") | sub("^kind::?"; "")' 2>/dev/null)}"
+        newdesc="$(_story_adopt_body "$type" "$epic" "$title" "$desc" "$_adopt_status_word" "$_skel_kind")"
         _adopt_done="${_adopt_done:+$_adopt_done; }wrote the story template, quoting the original words verbatim"
     fi
     local _vl; _vl="$(command -v kyklos_version_label >/dev/null 2>&1 && kyklos_version_label || true)"
@@ -1761,6 +1765,7 @@ type::library|#5843ad|Story type: library
 type::service|#5843ad|Story type: service
 type::infra|#5843ad|Story type: infrastructure
 type::plugin|#5843ad|Story type: plugin
+type::analysis|#5843ad|Story type: analysis (an investigation or decision; the deliverable is an answer, not a change)
 kind::development|#3d5afe|Story kind: development (full SSDLC rigor; the default — all proof dimensions)
 kind::analysis|#ff6f00|Story kind: analysis (research; proof = Completeness + Adversarial Review; soft no-code nudge)
 kind::documentation|#00796b|Story kind: documentation (docs; proof = Completeness + Documentation + Adversarial Review; soft no-code nudge)

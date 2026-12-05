@@ -30,6 +30,10 @@ The diagram below is also available in [Yed GRAPHML format](https://github.com/D
 ## How the checks work in this scenario
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     C["Agent commits on the story branch<br/>and measures on the host"] --> P{"Agent tries to push"}
     P --> X1["Refused: this session may not push"]

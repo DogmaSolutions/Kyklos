@@ -27,6 +27,10 @@ and the list of requirements evidence already names; the agent writes the row; t
 at the close.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that each<br/>requirement is delivered and<br/>reachable by its user;<br/>evidence names R1 by a test;<br/>no evidence names R2"]
     B --> C["Agent writes the row:<br/>story proof id --set"]

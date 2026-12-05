@@ -67,7 +67,7 @@ backend_fs_emit_requirements_template() { # $1=id $2=title $3=type $4=epic $5=ki
 - **Summary:** $2
 
 EOF
-  story_emit_spec_skeleton "$3"   # the shared 2a-2f skeleton (DRY with the gitlab backend)
+  story_emit_spec_skeleton "$3" "${5:-development}"   # the shared skeleton of the story's kind (DRY with the gitlab backend)
 }
 
 backend_fs_emit_tasks_template() { story_emit_tasks_template "$1"; }   # shared with the gitlab backend (DRY)

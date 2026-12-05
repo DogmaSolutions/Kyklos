@@ -9,7 +9,7 @@ def values($ns): [labels[]
       elif startswith($ns + ":") and ((.[($ns + ":" | length):] | startswith(":")) | not) then .[($ns + ":" | length):]
       else empty end
     | select(length > 0)];
-def type_words: ["feat","fix","docs","ci","perf","test","build","chore","infra","style","plugin","revert","library","service","refactor"];
+def type_words: ["feat","fix","docs","ci","perf","test","build","chore","infra","style","plugin","revert","library","service","refactor","analysis"];
 def type_aliases: {"bug": "fix", "feature": "feat"};
 def status_words: ["todo","doing","blocked","wontfix","archived","parked","duplicate","invalid"];
 # the type the codec reads (canonical word), or empty

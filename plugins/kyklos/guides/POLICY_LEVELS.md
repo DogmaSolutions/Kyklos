@@ -74,6 +74,10 @@ Corporate settings, and at **launch**, when it:
 ### How the check runs
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     L["Launch, Save or Check"] --> R{"Corporate repository configured?"}
     R -->|"no"| F{"Local Corporate file configured?"}

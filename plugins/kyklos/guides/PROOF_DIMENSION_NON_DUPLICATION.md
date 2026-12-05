@@ -34,6 +34,10 @@ The doer is the `kyklos:ssdlc-deduplicate` skill (see [Skills](HOOKS_AND_SKILLS.
 row only audits what it did.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Clone detector over the scope<br/>(for example jscpd)"] --> B["Agent triages each<br/>candidate by meaning"]
     B --> C["Real duplicates centralised;<br/>tests re-run, still green"]

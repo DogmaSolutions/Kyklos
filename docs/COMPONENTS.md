@@ -28,6 +28,10 @@ where it is checked, logged and attributed. Logic lives once, in the `Kyklos Bri
 ### How a request crosses the three parts
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart LR
     subgraph Container["Agent's container"]
         AG["Agent"] --> PL["Kyklos Plugin: one hook per event"]

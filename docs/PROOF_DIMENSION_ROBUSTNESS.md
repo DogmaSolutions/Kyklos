@@ -32,6 +32,10 @@ Robustness is a **judgement row with a mechanical spine**: the failure modes are
 looks for tests that name them, and the close demands each one cited in this row.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Specification: Failure modes<br/>section declares FM1, FM2"] --> B["Bridge proof_draft scans<br/>the changed tests"]
     B --> C["Row left OPEN: judge that each<br/>failure mode is handled;<br/>evidence names FM1 by a test;<br/>no evidence names FM2"]

@@ -28,6 +28,10 @@ Observability is a **judgement row** ("reasoning signal"): the method asks for f
 verdict.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that a<br/>failure of the change is<br/>diagnosable (its messages,<br/>logs, answers); findings first"]
     B --> C["Agent lists every failure<br/>path the diff adds"]

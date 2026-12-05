@@ -39,6 +39,10 @@ Two things are **not** part of the role. No bridge can widen the folders it serv
 How each switch is checked, and by whom:
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["A privileged action"] --> K{"Which action?"}
     K -->|"CI administration, CI write on a<br/>trunk, full process view"| B{"Bridge role read from the<br/>settings file is<br/>Infrastructure?"}

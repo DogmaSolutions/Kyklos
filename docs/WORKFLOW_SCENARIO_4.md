@@ -41,6 +41,10 @@ The diagram below is also available in [Yed GRAPHML format](../assets/workflow/A
 ## How the checks work in this scenario
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     S["Story in the companion"] --> C{"Commit in the nested source"}
     C -->|"source read-only for the agent"| X1["Refused: the person commits there"]

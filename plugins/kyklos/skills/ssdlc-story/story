@@ -55,6 +55,9 @@ require_lib "$HERE/../../hooks/lib/item-project.sh" item_project_of item_story_p
 require_lib "$HERE/lib/story-trunk-reach.sh" story_trunk_reach_problem trunk_reach_trunks \
   || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/lib/story-trunk-reach.sh" >&2; exit 1; }
 # The record of the closes this session makes with `story close`: the only closes the Stop-time proof check judges.
+# shellcheck source=lib/story-file.sh
+require_lib "$HERE/lib/story-file.sh" story_file \
+  || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/lib/story-file.sh" >&2; exit 1; }
 # shellcheck source=../../hooks/lib/session-closes.sh
 require_lib "$HERE/../../hooks/lib/session-closes.sh" session_close_record session_close_scope_gitlab session_close_scope_fs \
   || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/../../hooks/lib/session-closes.sh" >&2; exit 1; }
@@ -2310,12 +2313,17 @@ cmd_requirements() {
   # PRESERVE the `## Original request (verbatim)` provenance section across the spec-replace — adopt
   # wrote it to keep a user-created issue's original words, and a spec-replace must keep it.
   original=""
-  command -v _story_extract_original_request >/dev/null 2>&1 && original="$(_story_extract_original_request "$cur")"
+  # The readers need the shared boundary file (sl-chars.awk); one that fails stops the write, so a spec write never drops
+  # the original request, nor the spec, on a reader that did not run.
+  local _unread="requirements: refusing: the original request could not be read (boundary file: ${STORY_REQUEST_BOUNDARY:-unset})"
+  if command -v _story_extract_original_request >/dev/null 2>&1; then
+    original="$(_story_extract_original_request "$cur")" || { printf '%s\n' "$_unread" >&2; exit 2; }
+  fi
   # IDEMPOTENCE on the provenance section: when a canonical copy exists in the CURRENT body, an
   # incoming copy in the spec FILE is DROPPED (the adoption-written text wins — a transcribed copy can differ); a differing incoming copy is surfaced on stderr so a deliberate rewrite is never silent. When NO
   # canonical exists, the incoming copy is kept (it becomes the canonical).
   if command -v _story_strip_original_request >/dev/null 2>&1; then
-    local _spec_orig; _spec_orig="$(_story_extract_original_request "$spec" 2>/dev/null || true)"
+    local _spec_orig; _spec_orig="$(_story_extract_original_request "$spec")" || { printf '%s\n' "$_unread" >&2; exit 2; }
     if [ -n "$(printf '%s' "$_spec_orig" | tr -d '[:space:]')" ]; then
       if [ -n "$(printf '%s' "$original" | tr -d '[:space:]')" ]; then
         [ "$(printf '%s' "$_spec_orig" | tr -d '[:space:]')" != "$(printf '%s' "$original" | tr -d '[:space:]')" ] \
@@ -2375,10 +2383,13 @@ cmd_requirements() {
 # read+check happens, shared by `story structure` (reports it) and the adopt-time pickup check (warns) so the two
 # can never diverge. Empty output = the story conforms.
 _story_missing_items() {
-  local dir="$1" handle="$2" text=""
-  command -v backend_body_read >/dev/null 2>&1 && text="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
+  local dir="$1" handle="$2" text="" body="" kind analysis=0
+  command -v backend_body_read >/dev/null 2>&1 && body="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
+  text="$body"
   command -v backend_ra_read   >/dev/null 2>&1 && text="${text}"$'\n'"$(backend_ra_read "$dir" "$handle" 2>/dev/null || true)"
-  story_min_structure_problem "$text"
+  # The kind chooses which skeleton judges the body (an analysis story with the development skeleton keeps it).
+  kind="$(_story_kind_of "$dir" "$handle")"
+  story_min_structure_problem "$text" "$kind"
   # A `story new` SKELETON has every required SECTION but every value is a `<FILL: …>` sentinel — the story is
   # structurally present yet NOT AUTHORED, so it is not ready to be worked. Flag it HERE (the shared work-time check
   # `story structure` + the adopt-pickup warning both use), so the RESTRUCTURE-BEFORE-WORK gate blocks implementation
@@ -2386,6 +2397,9 @@ _story_missing_items() {
   # `<FILL:` sentinel is matched (a legitimately-authored `<word>` never does), same discriminator as the close gate.
   command -v story_has_unfilled_placeholder >/dev/null 2>&1 && story_has_unfilled_placeholder "$text" \
     && printf '%s\n' "unfilled <FILL: ...> template placeholder(s) - author the story content before working"
+  # The request check: every path the original request names must still be named by the spec (the bridge's StoryRequestScope).
+  story_body_is_analysis "$body" "$kind" && analysis=1
+  story_request_scope_problems "$body" "$analysis"
 }
 
 # _story_awaiting_ci_ids <stories-dir> -> the STORY-NNN ids of In-progress stories that are only AWAITING CI
@@ -2472,6 +2486,15 @@ cmd_attach() {
     || die "attach: '$file' holds ${size:-0} bytes; a report must hold 1 to $STORY_ATTACH_MAX_BYTES"
   command -v backend_attach >/dev/null 2>&1 || die "attach: the ${STORY_BACKEND:-local} backend keeps no attachments (use STORY_BACKEND=gitlab)"
   backend_attach "$file" || exit 1
+}
+
+# cmd_file <list|get|attach|replace|delete> ... - an issue's files (the description's and every note's), through the
+# bridge's item-file verbs; the bridge owns every rule, lib/story-file.sh only moves the bytes (see there).
+cmd_file() {
+  [ "${STORY_BACKEND:-local}" = gitlab ] || die "file: an issue's files live on the tracker (use STORY_BACKEND=gitlab)"
+  local rc=0
+  story_file "$@" || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
 }
 
 # Keeps the cobertura root attributes and sources, and only the classes whose file is one of the changed scripts (names
@@ -2598,7 +2621,16 @@ cmd_structure() {
     printf 'Add any missing section(s) AND author every unfilled <FILL: ...> placeholder (see the ssdlc story _TEMPLATE) BEFORE working, then re-check.\n'
     return 1
   fi
-  printf 'STORY %s has all 7 required SSDLC-story items and every spec section the close requires (OK).\n' "$ref"
+  local body=""
+  command -v backend_body_read >/dev/null 2>&1 && body="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
+  if story_body_is_analysis "$body" "$(_story_kind_of "$dir" "$handle")"; then
+    printf 'STORY %s has every analysis spec section filled (OK).\n' "$ref"
+  else
+    printf 'STORY %s has all 7 required SSDLC-story items and every spec section the close requires (OK).\n' "$ref"
+  fi
+  # Say when the request check had nothing to compare (no original request, or a request that names no path).
+  story_request_scope_note "$body"
+  return 0
 }
 
 # _story_kind_of <dir> <handle> -> the story's NORMALIZED kind (development|analysis|documentation|ops).
@@ -2798,6 +2830,14 @@ Usage:
   $PROG migrate [--from-dir <StoriesDir>] [--prune NNN,NNN] [--preserve-numbers] [--faithful] [--start-at N] [--apply]
   $PROG track-finding [--type <t>] [--dir <StoriesDir>]   (reads one AI-review finding JSON on stdin)
   $PROG attach <file>   (attach a proof report - .json, .txt, .md, .xml, .csv, .html or .log - and print its link)
+  $PROG file list <id>                                   (the files issue <id> links, description and every note)
+  $PROG file get <id> <file> [--note <n>] [--out <path>] [--force]
+                                                          (download a linked file into the workspace; SHA-256 checked)
+  $PROG file attach <id> <path> [--name <n>] [--note <n> | --new-note [--text <t>]]
+                                                          (upload a workspace file; the bridge links it, description by default)
+  $PROG file replace <id> <file> <path> [--name <n>] [--note <n> | --place description]
+  $PROG file delete <id> <file> [--note <n> | --place description]
+                                                          (<file>: the name, the upload path or the link; any file type)
   $PROG attach-coverage <id> <bashcov report or folder> [--tree <host tree>]
                                                         (attach a SHELL coverage receipt through the bridge: one comment on
                                                          the story with the summary, the changed scripts' coverage lines and
@@ -2895,6 +2935,7 @@ main() {
     ask)       cmd_ask "$@" ;;   # ask the owner on a story and block the story on that ask, in one step (bridge only)
     note)      cmd_note "$@" ;;   # post any other note on a story (a status line, an answer) and print its link (bridge only)
     attach)    cmd_attach "$@" ;;   # attach a proof report and print its markdown link
+    file)      cmd_file "$@" ;;     # list, get, attach, replace or delete an issue's files through the bridge
     attach-coverage) cmd_attach_coverage "$@" ;;   # attach a shell (bashcov) coverage receipt through the bridge
     audit)     cmd_audit "$@" ;;
     kind)     ssdlc_route kind "$@" ;;   # print a story's kind (development|analysis|documentation|ops)

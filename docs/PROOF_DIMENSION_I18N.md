@@ -42,6 +42,10 @@ translated into. See [Supported languages and tools](SUPPORT_MATRIX.md).
 ## How it is checked
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["scan-strings.sh --repo src<br/>(changed lines since<br/>the merge base)"] --> B{"Changed file in a language<br/>the scanner cannot read?"}
     B -- yes --> X0["Exit 3: build a scanner for it,<br/>keep it in the project, cite it"]

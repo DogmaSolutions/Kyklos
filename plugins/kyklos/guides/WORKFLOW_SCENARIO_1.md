@@ -31,6 +31,10 @@ The diagram below is also available in [Yed GRAPHML format](https://github.com/D
 ## How the checks work in this scenario
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     C["Commit on the story branch: Refs<br/>footer, story in progress"] --> T["Bridge runs builds, tests and<br/>coverage on the host"]
     T --> K["Bridge records the evidence<br/>and signs the tokens"]

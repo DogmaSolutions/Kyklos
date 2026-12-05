@@ -34,6 +34,10 @@ The diagram below is also available in [Yed GRAPHML format](../assets/workflow/A
 ## How the checks work in this scenario
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     K{"Story kind"} -->|"documentation"| DOC["Documents changed on<br/>the story branch"]
     K -->|"analysis"| AN["Analysis recorded on the story"]

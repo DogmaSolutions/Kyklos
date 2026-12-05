@@ -54,6 +54,9 @@ Before we start, let's clarify some terms used in the diagrams below:
   lint then checks that each document suits its audience, so a public document never carries internal details.
 - **[Adversarial review](ADVERSARIAL_REVIEW.md)**: a fresh reviewer, preferably on a different model, tries to break the change. Findings send the work back to development; the loop runs at most **3 rounds** (see [Adversarial
   reviews](ADVERSARIAL_REVIEW.md)). For code that coverage measures, the review on record must be newer than the last change of that code the remote received, so it runs on the pushed change.
+- **[Design review](#design-reviews-what-they-check-when-they-block)**: a fresh reviewer, preferably on a different model, reads the story's written design in the Design phase, before any
+  code, and posts its own report on the story. It checks that every goal can be reached and every test scenario can be reproduced. It is advisory: its findings block nothing by themselves, and it
+  is required in one case only, after a code review round repeats a finding in the same mechanism (see [Design reviews](#design-reviews-what-they-check-when-they-block)).
 - **Proof generation**: at the end, the [Bridge](COMPONENTS.md) assembles the story's [*Proof Table*](PROOF.md) from the evidence it holds (receipts, tool tokens, the [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked), the pipeline) and
   leaves only the judgement
   rows to the agent; the close verifies every token before the story can be closed. The proof is drafted from the **remote, merged** state: the deliverable must be merged into the trunk on the
@@ -140,6 +143,10 @@ rule it violated and where else the same mistake was looked for.
 The agent closes a story with the story tool (`story close <id>`), which hands the request to the [Bridge](COMPONENTS.md)'s close verb. The Bridge gathers every fact first, then judges every gate, and answers with one list of findings: an empty list is the only green light.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Agent runs story close"] --> B["Bridge resolves the story's<br/>project and repository"]
     B -->|"project not served"| X1["Refused: PROJECT-NOT-SERVED"]
@@ -162,6 +169,57 @@ flowchart TD
 - **What the user does.** Usually nothing: the agent fixes what the findings name. A person is needed only for a genuine exception, through the owner's [override label](#the-owners-proof-override-label), never through a switch the agent sets. The agent offers the user only options the close can read: for a review that still has findings, one more review round or the override label, never "accept the review as it is" or "cite the run instead", which the close would refuse after the user agreed.
 
 The repository the rules judge is always the **item's own** repository: the Bridge maps the repository's origin address to one of the projects it serves (a renamed project's old address is accepted with a warning that names the command to repoint it). A command run in a repository the Bridge does not serve (a scratch clone, another team's repository) is **not judgeable**: the story rules are skipped for it with a named notice ("not judgeable here: story rules not checked"), recorded in the audit log, and never reported as passed.
+
+## Design reviews: what they check, when they block
+
+Many stories that fail to close were designed that way: a goal the story cannot reach with the tools it has, or a test scenario nobody can reproduce. A design review catches this before any
+code is written. A fresh reviewer, preferably on a different model from the author, reads the story's description and spec in the Design phase and posts its report on the story itself, with the
+[Bridge](COMPONENTS.md#kyklos-bridge) verb `designreview_post`. The author never carries the report, so it reaches the story as the reviewer wrote it. A reviewer without that verb returns its
+report, and the author posts it with a line saying it was transcribed.
+
+```mermaid
+---
+config:
+  htmlLabels: false
+---
+flowchart TD
+    A["Requirements and Design:<br/>the spec and the approach<br/>are written"] --> B{"Design review?<br/>Optional, advisory"}
+    B -->|"yes"| C["A fresh reviewer posts<br/>its report on the story"]
+    C --> D["The author fixes or rebuts<br/>each finding in the description"]
+    D --> E["Implementation"]
+    B -->|"no"| E
+    E --> F["Adversarial review round<br/>on the code"]
+    F --> G{"A finding repeats an earlier<br/>one in the same mechanism?"}
+    G -->|"no"| H["Fix and review again,<br/>or clean: on to the close"]
+    G -->|"yes"| I["The author posts a design note<br/>naming the authoritative source"]
+    I --> J["Design review of that note:<br/>required here, only its<br/>posting is checked"]
+    J --> K["The next review round<br/>can be minted"]
+```
+
+**When it blocks.** A design review is advisory. Its report is a note on the story: it has no token and no row in the [Proof Table](PROOF.md), and its findings block nothing by themselves.
+The Bridge requires one in a single case. When a code review round finds a defect in the same mechanism as an earlier round (see [Adversarial reviews](ADVERSARIAL_REVIEW.md)), the next code
+review round is minted only after the author posted a design note naming the authoritative source the redesign uses, and a design review was posted after that note. Only that the design review
+was posted is checked, not that it found nothing, so a design review can never hold a story on its own findings. Running a design review before every piece of code is a choice a team may make;
+Kyklos does not require it.
+
+**What the design reviewer checks.** The reviewer's instructions (the `ssdlc-adversarial-review` skill) say, in short:
+
+- **Ordinary mistakes, not attackers.** A finding is serious (*blocker* or *major*) only when the reviewer states a practical way it happens, such as a wrong input, a missed step, a busy machine
+  or a restart. A contrived or improbable case is *minor* or a hygiene note and never holds up the code.
+- **Every goal is reachable.** Each requirement and acceptance criterion can be met with the project's real tools, permissions and environment, by this story alone. A part that waits on another
+  team's release, an outage or a person's hardware must be named as a step for the owner.
+- **Every test scenario is reproducible.** Each use case and failure mode names a check that runs the same way every time where the story is proven (its CI or a named machine), using fake clocks
+  or waits for a state instead of timing races. A forged record, a real outage or a promise that something never happens is not a test scenario.
+- **A spec item that fails these is a finding**, serious when it would stop the close, and the finding proposes a realistic replacement: a narrower criterion, a check that can run, or an owner step.
+- **No nitpicks and no over-engineering.** Wording, style and taste are not findings. The reviewer does not propose a new gate, setting, switch, mode or abstraction unless a stated practical failure
+  needs it, and prefers the smallest change that removes the failure.
+- **No new traps.** Before proposing anything, the reviewer checks that it adds no new blocking condition, no manual step the agent cannot do, no state that can get stuck and no control that is off
+  by default. A proposal that adds one says so and why it is worth it.
+- **Bounded.** One round, plus at most one confirming round.
+
+**How the author answers.** The author answers every finding in the story's description: fixed (the spec changed), or rebutted with evidence. The next reviewer judges each rebuttal and does not
+repeat a finding whose rebuttal holds. The story authoring guidance (the `ssdlc-story` skill) asks the author for the same thing up front: only goals that can be reached and scenarios that can be
+reproduced.
 
 ## Which Proof Table rows depend on the remote
 
@@ -206,6 +264,10 @@ This section lists **every** kind of override the product offers, from the stron
 | [Launcher opt-outs](#launcher-opt-outs) | a launch or Bridge start check | the person at the launcher | the launcher configuration or its `appsettings.Production.json` | until changed back | the launch output, the Bridge or launcher log |
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     R["A check refuses"] --> Q1{"Is the refusal right?"}
     Q1 -->|"yes"| FIX["Fix the cause: no override"]
@@ -232,6 +294,10 @@ with one command parser, runs every rule that applies to it, and answers with on
 An override is applied in **two phases**, so it is never wasted:
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 sequenceDiagram
     participant Agent
     participant Hook as kyklos-event.sh

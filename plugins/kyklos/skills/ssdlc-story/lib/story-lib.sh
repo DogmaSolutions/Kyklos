@@ -235,9 +235,20 @@ story_num3_from_id() {
 # lack them by construction; this checker catches a hand-authored or drifted story before it is worked/closed.
 _story_has_section() { printf '%s\n' "$1" | LC_ALL=C grep -ciE "$2" >/dev/null; }
 
-# story_min_structure_problem TEXT -> print each MISSING required-item name, one per line; empty output = conforms.
+# story_min_structure_problem TEXT [KIND] -> print each MISSING required-item name, one per line; empty output = conforms.
+# An analysis-shaped TEXT (story_body_is_analysis) is judged on the analysis sections and the risk assessment instead, and
+# one on a story of another known KIND gets a line of its own.
 story_min_structure_problem() {
-  local text="$1" items
+  local text="$1" kind="${2:-}" items
+  if story_body_is_analysis "$text" "$kind"; then
+    if [ -n "$kind" ] && [ "$kind" != analysis ]; then
+      printf "the analysis skeleton belongs to an analysis story; this story's kind is %s\n" "$kind"
+    fi
+    story_spec_unfilled "$text" "$kind" \
+      | sed -n -e 's/^MISSING dimension: //p' -e 's/^EMPTY dimension: \([^(]*[^ (]\) (.*/\1 (section has no content)/p'
+    _story_has_section "$text" '^#{1,3}[[:space:]].*[Rr]isk[[:space:]]+[Aa]ssessment' || printf '%s\n' "Risk assessment"
+    return 0
+  fi
   items="$(
     _story_has_section "$text" '^##[[:space:]]+Requirements([[:space:]]|$)'           || printf '%s\n' "Requirements"
     _story_has_section "$text" '^##[[:space:]]+Use cases'                             || printf '%s\n' "Use cases to test"
@@ -752,11 +763,20 @@ story_generate_backlog() {
 # The sections themselves are described in the ssdlc-story SKILL.md.
 STORY_SPEC_MARKER='<!-- spec:2a-2f -->'
 
-# story_emit_spec_skeleton [<story-type>] — a fix-type story (fix|hotfix) also gets the "## Fix the class" section the
-# close requires (the bridge's StoryBodyTemplate.SkeletonFor emits the same text), after the 2f section.
+# The marker the analysis skeleton starts with (the bridge's StoryBodyTemplate.AnalysisMarker): it tells every reader to
+# judge the body as an analysis spec.
+STORY_ANALYSIS_MARKER='<!-- spec:analysis -->'
+
+# story_emit_spec_skeleton [<story-type>] [<kind>] — a fix-type story (fix|hotfix) also gets the "## Fix the class" section
+# the close requires (the bridge's StoryBodyTemplate.SkeletonFor emits the same text), after the 2f section. A story of
+# kind analysis gets the analysis skeleton instead (story_emit_analysis_skeleton).
 story_emit_spec_skeleton() {
   local type
   type="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+  if [ "$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')" = analysis ]; then
+    story_emit_analysis_skeleton "$type"
+    return 0
+  fi
   cat <<EOF
 $STORY_SPEC_MARKER
 ## User story
@@ -805,6 +825,146 @@ EOF
 EOF
 }
 
+# story_emit_analysis_skeleton [<story-type>] — the spec skeleton of a story of kind analysis, byte for byte the bridge's
+# StoryBodyTemplate.AnalysisSkeleton: the requester's question, premises, sources and scope, the deliverable and how it
+# is judged, and what must be asked first; no development section and no item to tick. A fix-type story also gets the
+# "## Fix the class" section at its end, because that rule follows the type.
+story_emit_analysis_skeleton() {
+  cat <<EOF
+$STORY_ANALYSIS_MARKER
+## Question (verbatim)
+> <FILL: the requester's question, quoted word for word>
+
+## Stated premises
+- <FILL: each fact the requester states as true, quoted, or "none stated">
+
+## Sources of truth
+- <FILL: a file, folder, system or person the answer rests on> — role: <FILL: what it decides>
+
+## Scope
+- **In:** <FILL: what the analysis covers>
+- **Out:** <FILL: what it deliberately leaves out>
+
+## Deliverable
+- <FILL: what is handed over, and in which form (a note on the story, a document, a table)>
+
+## Criteria
+- <FILL: how the requester can tell the question is answered>
+
+## Open questions for the requester
+- <FILL: what must be asked before the answer can be trusted, or "none">
+EOF
+  case "${1:-}" in
+    fix|hotfix)
+      cat <<EOF
+
+## Fix the class
+- **Invariant violated:** <FILL: the rule that was broken, stated so it holds for the whole class>
+- **Sweep:** <FILL: the other call sites where the same mistake could recur, and how each was checked>
+- **Chokepoint:** <FILL: the one place that now closes the whole class, and the test that locks it>
+EOF
+      ;;
+  esac
+}
+
+# story_analysis_spec_dims -> the sections an analysis spec must fill (the risk assessment, which every story carries in
+# its body or its register note, is checked on its own).
+story_analysis_spec_dims() {
+  printf '%s\n' 'Question' 'Stated premises' 'Sources of truth' 'Scope' 'Deliverable' 'Criteria' \
+                'Open questions for the requester'
+}
+
+# story_body_is_analysis <body> [<kind>] -> rc 0 when the body is judged as an analysis spec, the same rule as the
+# bridge's StorySpecCompleteness.IsAnalysisShaped: it carries the analysis marker or a "Stated premises" heading, or the
+# story's kind is analysis and the body carries neither the development marker nor any development section heading
+# (the risk assessment, which both skeletons have, does not count). An open analysis story whose body has the
+# development skeleton keeps it and is judged as a development spec, so no body is rewritten.
+# The development section headings that body may not carry, read from the shared fixture spec-parity.json
+# (developmentHeadings: the bridge's StorySpecCompleteness.RequiredSections without the risk assessment, which a bridge
+# test and test-story-spec-parity.sh both compare), never a list of its own. Read once per shell.
+STORY_SPEC_PARITY="$_SL_DIR/../tests/fixtures/spec-parity.json"
+_STORY_DEVELOPMENT_HEADINGS=""
+# _story_development_headings -> sets _STORY_DEVELOPMENT_HEADINGS to the headings joined by | (call it directly, not
+# in $(...), so the value is kept for the next call); rc 2 (and a message) when the fixture cannot be read.
+_story_development_headings() {
+  if [ -z "$_STORY_DEVELOPMENT_HEADINGS" ]; then
+    _STORY_DEVELOPMENT_HEADINGS="$(jq -r '.developmentHeadings | join("|")' "$STORY_SPEC_PARITY" 2>/dev/null)"
+    case "$_STORY_DEVELOPMENT_HEADINGS" in ''|null)
+      _STORY_DEVELOPMENT_HEADINGS=""
+      printf 'story: cannot read developmentHeadings from %s (jq and the plugin fixture are required)\n' "$STORY_SPEC_PARITY" >&2
+      return 2 ;;
+    esac
+  fi
+}
+story_body_is_analysis() {
+  local body="$1" kind visible
+  kind="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')"
+  printf '%s' "$body" | grep -cF "$STORY_ANALYSIS_MARKER" >/dev/null && return 0
+  # Headings are looked for only where a reader sees them: not inside fenced code or an HTML comment (sl-rendered.awk).
+  visible="$(_story_text_awk -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-visible-lines.awk" <<<"$body")" || return 2
+  printf '%s\n' "$visible" | LC_ALL=C grep -ciE '^ {0,3}#{1,3}[[:space:]]+stated[[:space:]]+premises' >/dev/null && return 0
+  [ "$kind" = analysis ] || return 1
+  printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null && return 1
+  # A heading counts when its letters and digits start with a section's, as the bridge's StorySpecCompleteness.Section
+  # matches it (sl-has-heading.awk): "## Use cases" is not "Use cases to test", "## Poka yoke" is "Poka-yoke".
+  _story_development_headings || return 2
+  ! LC_ALL=C awk -v keys="$_STORY_DEVELOPMENT_HEADINGS" -f "$_SL_DIR/sl-has-heading.awk" <<<"$visible"
+}
+
+# --- the request check of `story structure` (the bridge's StoryRequestScope; shared cases:
+# plugins/kyklos/tests/fixtures/request-scope-cases.txt) ---------------------------------------------------------------
+# Every file or folder path the original request names (lib/sl-request-paths.awk says what counts as a path) must still
+# be named by the spec: a development spec in its User story, Requirements or Out of scope sections, an analysis spec in
+# its Sources of truth or Scope sections. A story with no original request, or a request that names no path, has
+# nothing to compare: it passes, and the note says so.
+STORY_REQUEST_NO_REQUEST_NOTE='request check: no original request section, nothing to compare'
+STORY_REQUEST_NO_PATH_NOTE='request check: the original request names no path'
+# The sections that keep a requested path (the bridge's StoryRequestScope.DevelopmentKeepingSections and
+# AnalysisKeepingSections); test-story-spec-parity.sh keeps both equal to tests/fixtures/spec-parity.json.
+STORY_REQUEST_KEEP_DEVELOPMENT='User story|Requirements|Out of scope'
+STORY_REQUEST_KEEP_ANALYSIS='Sources of truth|Scope'
+# The boundary rule's characters (does the spec name a requested path whole?), shared with the bridge's
+# StoryRequestBoundary, which embeds the same file; sl-request-paths.awk reads it and stops (exit 2) without it.
+STORY_REQUEST_BOUNDARY="$_SL_DIR/../../../tests/fixtures/request-path-boundary.txt"
+
+# _story_text_awk [awk options] -f <reader>.awk ... -> an awk reader of request or spec text over stdin, loaded after the
+# shared characters (sl-chars.awk: the white-space set of the boundary file) and the fence rule (sl-fence.awk), under
+# LC_ALL=C so characters are UTF-8 byte strings. Every word, space and trim decision of these readers uses the boundary
+# file's white-space set, the bridge's own set; a missing boundary file fails the reader (rc 2), never a silent guess.
+_story_text_awk() {
+  LC_ALL=C awk -v boundary="$STORY_REQUEST_BOUNDARY" -f "$_SL_DIR/sl-chars.awk" -f "$_SL_DIR/sl-fence.awk" "$@"
+}
+
+# _story_request_paths [awk options] -> sl-request-paths.awk over stdin, with the fence rule and the boundary file.
+_story_request_paths() {
+  _story_text_awk "$@" -f "$_SL_DIR/sl-request-paths.awk"
+}
+
+# story_request_scope_note <body> -> the note of a request check that compared nothing, or nothing when it compared paths.
+# A reader that fails (no boundary file) fails the call, never reads as "no path".
+story_request_scope_note() {
+  local req paths; req="$(_story_extract_original_request "$1")" || return 2
+  if [ -z "$(printf '%s' "$req" | tr -d '[:space:]')" ]; then printf '%s\n' "$STORY_REQUEST_NO_REQUEST_NOTE"; return 0; fi
+  paths="$(_story_request_paths <<<"$req")" || return 2
+  [ -n "$paths" ] || printf '%s\n' "$STORY_REQUEST_NO_PATH_NOTE"
+}
+
+# story_request_scope_problems <body> <analysis: 1|0> -> one line per path the original request names and the spec drops.
+story_request_scope_problems() {
+  local body="$1" keys="$STORY_REQUEST_KEEP_DEVELOPMENT" req kept out
+  [ "${2:-0}" = 1 ] && keys="$STORY_REQUEST_KEEP_ANALYSIS"
+  # A reader that fails (no boundary file) is a problem line, so the story is not judged ready on a check that never ran.
+  if ! req="$(_story_extract_original_request "$body")"; then :
+  elif [ -z "$(printf '%s' "$req" | tr -d '[:space:]')" ]; then return 0
+  elif ! kept="$(_story_strip_original_request "$body" | _story_text_awk -v keys="$keys" -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-section-text.awk")"; then :
+  elif out="$(STORY_REQUEST_KEPT="$kept" _story_request_paths -v check=1 <<<"$req")"; then
+    [ -z "$out" ] || printf '%s\n' "$out"
+    return 0
+  fi
+  printf 'request check: the boundary file could not be read: %s\n' "$STORY_REQUEST_BOUNDARY"
+  return 2
+}
+
 # OFF-MODE REMAINDER. The spec-completeness rule lives in the bridge (StorySpecCompleteness: every section of the
 # story skeleton filled before a story leaves Requirements, and at close). story_spec_dims and story_spec_unfilled
 # below are the older 2a-2f close check, kept unchanged ONLY for projects whose bridge serves no story stack (mode
@@ -844,12 +1004,15 @@ story_has_unfilled_placeholder() {
 
 # Off-mode remainder (see story_spec_dims): tests/fixtures/spec-parity.json locks its verdicts.
 story_spec_unfilled() {
-  local body="$1" d gated=0
+  local body="$1" d gated=0 dims
+  dims="$(story_spec_dims)"
+  # An analysis-shaped body ([kind] as the second argument) is judged on the analysis sections instead.
+  if story_body_is_analysis "$body" "${2:-}"; then gated=1; dims="$(story_analysis_spec_dims)"; fi
   if printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null; then gated=1; fi
   while IFS= read -r d; do
     if printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null; then gated=1; fi
   done <<DIMS
-$(story_spec_dims)
+$dims
 DIMS
   [ "$gated" -eq 1 ] || return 0   # legacy / not a spec'd story -> grandfathered
   while IFS= read -r d; do
@@ -857,7 +1020,7 @@ DIMS
     elif ! _story_dim_has_content "$body" "$d"; then printf 'EMPTY dimension: %s (header present, no content)\n' "$d"
     fi
   done <<DIMS
-$(story_spec_dims)
+$dims
 DIMS
   if story_has_unfilled_placeholder "$body"; then printf 'PLACEHOLDER: unfilled <FILL: …> token(s) remain\n'; fi
   return 0
@@ -885,6 +1048,7 @@ story_proof_has_proven() {
 story_body_has_spec() {
   local body="$1" d
   printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null && return 0
+  story_body_is_analysis "$body" && return 0
   printf '%s' "$body" | grep -cE '^##[[:space:]]+(Requirements|Acceptance criteria)([[:space:]]|$)' >/dev/null && return 0
   while IFS= read -r d; do
     printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null && return 0
@@ -988,7 +1152,7 @@ _story_metadata_header() {
   printf '%s\n' "$1" | awk -f "$_SL_DIR/sl-extract-header.awk"
 }
 
-# _story_adopt_body <type> <epic> <title> <original-desc> [status] -> the body `story adopt` writes for a NEWLY-adopted
+# _story_adopt_body <type> <epic> <title> <original-desc> [status] [kind] -> the body `story adopt` writes for a NEWLY-adopted
 # issue: the canonical metadata bullet block (its Status line carries [status], Todo when none is given: adoption is not
 # a start), then — when the original description is non-empty — a `## Original request
 # (verbatim)` section quoting the original as a markdown blockquote (`> ` on every line, blanks included, so it stays
@@ -999,15 +1163,15 @@ _story_metadata_header() {
 # replaces everything from the first `## `) must carry it across a spec re-author instead of wiping it, or a
 # `requirements --file` that drops this section would destroy the user's original request.
 _story_extract_original_request() {
-  printf '%s\n' "$1" | awk -f "$_SL_DIR/sl-extract-original-request.awk"
+  printf '%s\n' "$1" | _story_text_awk -f "$_SL_DIR/sl-extract-original-request.awk"
 }
 
-# _story_strip_original_request <text> -> TEXT with every `## Original request (verbatim)` section
+# _story_strip_original_request <text> -> TEXT with every `## Original request` section (any heading the extractor reads)
 # removed. The inverse of the extractor, so cmd_requirements can be IDEMPOTENT on the tool-owned provenance
 # section: an authored spec file that (reasonably) includes it can never duplicate it against the adoption-written
 # canonical copy.
 _story_strip_original_request() {
-  printf '%s\n' "$1" | awk -f "$_SL_DIR/sl-strip-original-request.awk"
+  printf '%s\n' "$1" | _story_text_awk -f "$_SL_DIR/sl-strip-original-request.awk"
 }
 
 # _story_strip_title_h1 <text> -> TEXT with a LEADING `# STORY-<n>: ...` title H1 (and one following
@@ -1019,13 +1183,14 @@ _story_strip_title_h1() {
 }
 
 _story_adopt_body() {
-  local type="$1" epic="$2" title="$3" orig="$4" status="${5:-Todo}" meta quoted skel
+  local type="$1" epic="$2" title="$3" orig="$4" status="${5:-Todo}" kind="${6:-development}" meta quoted skel
   meta="$(printf -- '- **Status:** %s\n- **Story-Type:** %s\n- **Epic:** %s\n- **Branch:** -\n- **Summary:** %s' "$status" "$type" "$epic" "$title")"
   # SCAFFOLD the SSDLC section skeleton on ADOPT — the SAME one `story new` emits (story_emit_spec_skeleton),
   # plus a Risk-assessment section — so an adopted user-issue is STRUCTURALLY COMPLETE by construction: the sections can never be
   # MISSING; the agent only fills the <FILL:> placeholders
   # (genuine authoring), and `story structure` flags unfilled placeholders, not absent sections.
-  skel="$(story_emit_spec_skeleton "$type"; printf '\n## Risk assessment\n- <FILL: RA-## register per the ssdlc-risk-assessment dimension, or NOT_PERTINENT with a stated reason (e.g. a docs/test story)>\n')"
+  # The kind chooses the skeleton: a story adopted as analysis gets the analysis one (the bridge's AdoptedStory does the same).
+  skel="$(story_emit_spec_skeleton "$type" "$kind"; printf '\n## Risk assessment\n- <FILL: RA-## register per the ssdlc-risk-assessment dimension, or NOT_PERTINENT with a stated reason (e.g. a docs/test story)>\n')"
   if [ -n "$(printf '%s' "$orig" | tr -d '[:space:]')" ]; then
     quoted="$(printf '%s\n' "$orig" | sed 's/^/> /')"
     printf '%s\n\n## Original request (verbatim)\n\n%s\n\n%s' "$meta" "$quoted" "$skel"

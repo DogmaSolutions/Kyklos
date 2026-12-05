@@ -16,6 +16,25 @@ A Kyklos unit of work is a *story*, an issue in the tracker (see [Storages](STOR
     - Acceptance criteria
 - a [risk register](PROOF_DIMENSION_RISK_ASSESSMENT.md)
 
+**An analysis story has its own specification.** An analysis answers a question rather than changing code, so a new or
+newly adopted story of kind `analysis` gets a different skeleton: the question, quoted word for word; the premises the
+requester states as fact; the sources of truth, each with its role; the scope, in and out; the deliverable and its form;
+the criteria that tell the question is answered; and the open questions for the requester. It has no requirements to
+tick, so the question cannot be recast as a list of tasks. An analysis story that already has the development skeleton
+keeps it; a heading counts as part of that skeleton only when it carries the section's full name (a shortened
+*Use cases* heading does not count as *Use cases to test*). The story type `analysis` exists for such stories too.
+
+**The spec keeps what the requester named.** When a story was adopted from an issue, its description keeps the
+requester's own words in an *Original request (verbatim)* section. `story structure`, and every move of the story out of
+the Requirements phase, check that the spec still names each file or folder path the request names. A development spec
+keeps a path in its user story, requirements or out-of-scope sections; an analysis spec keeps it in its sources of truth or
+scope, as the text renders (words inside an HTML comment or a code block do not count), and must name it whole (the word *library* does not keep the folder `lib/`, and neither does the longer path `src/lib/`;
+a file inside the folder, such as `lib/foo.cs`, does keep it, and so does a path wrapped in markdown such as
+`**lib/**`). Upper and lower case ASCII letters count as the same, and a backslash counts as a slash. A quoted name or version such as
+`Story.Id` or `v1.2` is not a path; a file name such as `README.md` is. A dropped path is refused by name, and is called a scope limit when a word such as *only*, *except* or *not*
+comes before it. A story with no original request, or a request that names no path, passes, and the answer says there was
+nothing to compare.
+
 The agent works through it in **phases** that it cannot skip (see the [complete workflow](WORKFLOW.md)):
 
 ```
@@ -45,6 +64,10 @@ A story's phase is a label ([`ssdlc:phase::`](STORAGES.md#gitlab-storage-the-sso
 the work appears, and the gates read it.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     N["story new: kind, severity<br/>and epic required"] --> RQ["Requirements"]
     RQ -->|"spec complete: requirements,<br/>use cases, failure modes,<br/>fail-open decisions,<br/>poka-yoke, acceptance<br/>criteria, risk register"| DS["Design"]
@@ -70,6 +93,28 @@ flowchart TD
   evidence of the work when every other gate passed.
 - **Impact on the user.** None, unless the agent needs a decision only the user can make, which it asks on the story itself. The [one-shot markers](WORKFLOW.md#one-shot-override-markers) that lift a story-start refusal are listed in
   [Overrides](WORKFLOW.md#one-shot-override-markers).
+
+## Files attached to an issue
+
+An issue's description and its comments often carry files: an input spreadsheet, a screenshot, a report. The agent reaches
+them through the bridge, because its container holds no GitLab token:
+
+- `story file list <id>` lists the files the issue's description and comments link.
+- `story file get <id> <file> [--out <path>]` downloads one (any file type) into the workspace, in chunks, and keeps it
+  only when its SHA-256 matches the stored file.
+- `story file attach <id> <path> [--note <n> | --new-note [--text <t>]]` uploads a workspace file and adds GitLab's own
+  link to the description (under a `## Files` section) or to a comment.
+- `story file replace <id> <file> <path>` and `story file delete <id> <file>` change or remove a file; the stored copy is
+  deleted too when nothing else on the issue links it, and the answer says plainly when GitLab keeps it (deleting stored
+  files takes the Maintainer role). Only the issue is searched for other links to the stored copy: a copy of its link in
+  another issue of the project no longer opens once it is deleted.
+- Paths are taken from the workspace root, wherever the command runs; a path outside the workspace is refused.
+
+`<file>` is the file's name, its upload path or its link. Paths outside the workspace, and file names that are paths, are
+refused before anything is sent, a story assigned to
+another person stays theirs (Own Lane), every change is recorded in the bridge's log, and the largest file and the memory
+the bridge holds for files in transit are settings (`Agile:ItemFiles:MaxFileBytes`, default 25 MiB;
+`Agile:ItemFiles:MaxHeldBytes`, default 100 MiB).
 
 ## Related pages
 

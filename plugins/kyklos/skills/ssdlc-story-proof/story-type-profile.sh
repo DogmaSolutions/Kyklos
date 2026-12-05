@@ -8,7 +8,7 @@
 # Review while its gate is on).
 #
 # Usage: story-type-profile.sh <type>
-#   types: library | service | ci (alias: ci-template) | infra | plugin | docs | test
+#   types: library | service | ci (alias: ci-template) | infra | plugin | docs | test | analysis
 #   unknown/empty -> the full set (no profile narrowing).
 #
 # Note: Documentation, Poka-Yoke, Non-Duplication and i18n are pertinent in EVERY profile. Risk Assessment is pertinent
@@ -38,6 +38,11 @@ case "$type" in
   docs)
     # a pure docs change has no risk surface -> Risk Assessment is LIKELY_N/A (no waiver required).
     PERT="Non-Duplication|Documentation|Poka-Yoke" ;;
+  analysis)
+    # an investigation or decision: the deliverable is an answer, not a change, so Completeness (every part of the
+    # question answered) is live; Risk Assessment stays live because the risk-register rule asks every type but docs and
+    # test for a register; Adversarial Review joins below while its gate is on.
+    PERT="Completeness|Risk Assessment" ;;
   test)
     # a test-only change (coverage / test infra) has no runtime risk surface -> Risk Assessment +
     # Security are LIKELY_N/A. Test Discipline is the live dimension.
@@ -49,7 +54,8 @@ esac
 # i18n is pertinent for EVERY type: it can never be NOT_PERTINENT on a development story. A change with no
 # user-facing strings still proves it, with zero candidates and the scanner cited. The profile only
 # pre-seeds verdicts, so without this the row of a narrow type would be pre-waived.
-case "|$PERT|" in *"|i18n|"*) : ;; *) PERT="${PERT}|i18n" ;; esac
+# An analysis changes no code, so it has no user-facing strings to promote: the one type that leaves i18n out.
+[ "$type" = analysis ] || case "|$PERT|" in *"|i18n|"*) : ;; *) PERT="${PERT}|i18n" ;; esac
 
 # While its gate is on, the mandatory "Adversarial Review" dimension joins ALL and is PERTINENT for EVERY type (it
 # can NEVER be NOT_PERTINENT). The gate (KYKLOS_ADVREVIEW_GATE) and its default are owned by

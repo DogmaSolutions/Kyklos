@@ -82,10 +82,11 @@ to produce the managed policy.
 <!-- kyklos:rule tier1.threat-model-mistakes -->
 - **The threat model is mistakes, not hostile agents.** Every check, requirement, review finding and fix guards against
   an ordinary mistake: a wrong input, a missed step, a busy machine, a restart, a stale file. A case that needs
-  deliberate forgery, a chain of several unlikely faults, or has no path anyone can describe does not block: a reviewer
-  lists it as a hygiene item (a finding, even a minor one, still holds up the close until it is fixed or rebutted), an
-  author answers such a finding with evidence instead of code, and a spec does not promise to prevent it. A real
-  exposure and a check that fails open by accident still block.
+  deliberate forgery, a chain of several unlikely faults, or has no path anyone can describe does not block at the
+  default Blocking Severity (a story's owner may set it to Hygiene in its Proof Discipline, and then hygiene items hold
+  the close too): a reviewer lists it as a hygiene item (a finding, even a minor one, still holds up the close until it
+  is fixed or rebutted), an author answers such a finding with evidence instead of code, and a spec does not promise to
+  prevent it. A real exposure and a check that fails open by accident still block.
 <!-- kyklos:rule tier1.session-identity-not-alias -->
 - **The session account's identity is never an alias.** The name or e-mail address of the account the agent session
   runs under (as the agent's harness may show it) is never used as an identity, alias, author, mention, recipient or
@@ -167,6 +168,10 @@ to produce the managed policy.
   `feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert` (scope optional; `!` for a breaking change).
   The Conventional-Commits **subject** is enforced by `kyklos-commit-message-guard` locally (mirroring the CI
   `validate-commit-message` job); `kyklos-gitflow-branch-guard` additionally blocks a non-conforming inline `-m` message.
+  **The type is the release note.** The public release notes are built from commit subjects in three lists: `feat:`
+  is **New** (a capability that did not exist), `feat(improve):` is **Improved** (a better version of an existing
+  feature: clearer wording, a wider rule, a faster path), `fix:` is **Fixed** (a bug: existing behaviour that was
+  wrong). An improvement is never typed `fix:`. Write the subject as the sentence a user reads in the notes.
   **Refs footer (EVERY commit).** Every `-m` commit MUST carry a `Refs: #<id>` trailer (a blank line, then the
   footer) citing the pertinent issue — the branch name is lost on a squash/FF-merge and absent in a non-GitFlow
   repo, so the link must live in the message. On a story branch (`feature/story-<N>-…`) the EXACT `Refs: #<N>` is
@@ -397,7 +402,10 @@ project; it never repeats these steps.
    memorable name in its title.
 4. **Author the spec.** Write in the story's description the requirements, the use cases to test, the failure modes,
    the acceptance criteria, the risk assessment (skill `ssdlc-risk-assessment`) and the target environment, where the
-   change must be proven (`story requirements`, then `story structure` to check it). A bulk or irreversible change is
+   change must be proven (`story requirements`, then `story structure` to check it). An analysis story's spec is its own
+   skeleton instead (the question word for word, the stated premises, the sources of truth, the scope, the deliverable,
+   the criteria and the open questions for the requester). The spec keeps every file or folder path the original
+   request names; `story structure` refuses one that drops a path. A bulk or irreversible change is
    listed in the spec and approved there. A change of plan is written into the description, not only into a note. Once
    the story is past Design, never delete an item (R, AC, UC, FM, FAIL-*, RA) from the description: to drop one, leave its
    line in place and post a tickable owner ask (`story ask`) proposing that the owner untick it.
@@ -419,18 +427,33 @@ project; it never repeats these steps.
    `run_tests` (skill `running-tests`; `get_failures` and `get_logs` on a red run). Never run a bare `dotnet` build or
    test where the bridge is the declared build channel (`BUILD_EXECUTION=bridge`); if the bridge is unreachable, stop
    and tell the owner. Paths you give the bridge are host paths. One run at a time; a long run goes to the background
-   and is polled about once a minute (`get_status`, `get_job_result`). A long suite always runs as short shard runs, one
-   call per shard, and a time limit is never raised to fit a long run. Shard a long suite by declaring its test shards
-   (`CoverageShards` in the committed run settings), and test a change by the scoped route by default: `test_facts` names
-   the test projects that reach the changed lines, and `run_tests` or `get_coverage` with those `projects` runs only
-   them; every test launch prints a one-line shard check (in the bridge's answer, or from a hook on a raw `dotnet test`)
-   that informs and never blocks. A missing prerequisite (a package feed, a service) is reported, never
-   retried in a loop. Tests use throwaway data, never production data; every user-interface fix gets its own browser
-   test that finds elements by role, label or text and asserts what the page shows, and a user-interface change is
-   tested element by scenario, with a forced failure for every path that writes data (skill `running-tests`,
-   "User-interface tests"). Commit only after a green run. Report each leftover process by name and process id
-   (`list_processes`), saying whether it is alive; a process of another project is reported, not waited for, and its
-   command line is never read out.
+   and is polled about once a minute (`get_status`, `get_job_result`). **A bridge call that times out in the client is
+   not an answer.** When a bridge call ends with the client's own timeout (for example "The operation timed out."), it
+   has neither failed nor answered: the bridge may still be working on it. Never call it again at once. First read the
+   state it would change with a read-only verb (`story_get`, `story_read` or `proof_get`; from a shell, `bridge
+   story_get '{"id":<id>,"project":<project>}'`, the project named as for every bridge call; for a close: is the story
+   still open, does it carry a close note). If the state already shows the call's effect, the call succeeded: never run
+   it again, report it. If it shows nothing yet, the first call may still be running: wait a few minutes and read the
+   state once more. Only when it still shows nothing, run the verb once through its shell form in the background, with a
+   time limit of at most 20 minutes (`timeout 1200 story close <id> ...`), and read its answer there. The shell form
+   waits about 5 minutes for a plain verb; for a verb the bridge runs as a job (`proof_draft`) it keeps collecting the
+   job for up to 30 minutes, and the time limit only ends that wait: the job goes on running on the bridge. If the shell
+   form stops on a wait or on the time limit, the verb may still finish on the bridge: read the state again a few
+   minutes later, never run the verb a third time, and report the times on the story. A verb that writes (a close, a
+   proof, a note) is never retried before that check. The proof verbs (`story_close`, `proof_draft`, `proof_validate`)
+   can take several minutes on a story with many notes or a deliverable in another project: on such a story start them
+   through the shell form in the background from the start.
+   A long suite always runs as short shard runs, one call per shard, and a time limit is never raised to fit a long run.
+   Shard a long suite by declaring its test shards (`CoverageShards` in the committed run settings), and test a change
+   by the scoped route by default: `test_facts` names the test projects that reach the changed lines, and `run_tests` or
+   `get_coverage` with those `projects` runs only them; every test launch prints a one-line shard check (in the bridge's
+   answer, or from a hook on a raw `dotnet test`) that informs and never blocks. A missing prerequisite (a package feed,
+   a service) is reported, never retried in a loop. Tests use throwaway data, never production data; every
+   user-interface fix gets its own browser test that finds elements by role, label or text and asserts what the page
+   shows, and a user-interface change is tested element by scenario, with a forced failure for every path that writes
+   data (skill `running-tests`, "User-interface tests"). Commit only after a green run. Report each leftover process by
+   name and process id (`list_processes`), saying whether it is alive; a process of another project is reported, not
+   waited for, and its command line is never read out.
 8. **Measure coverage.** `get_coverage`, or `run_tests` with the story, following the skill `measuring-test-coverage`.
    A long suite always runs as short shard runs, one call per shard, and a time limit is never raised to fit a long run:
    where the suite is sharded, each call of the story's run runs the next declared shard at one commit, and the call
@@ -470,9 +493,10 @@ project; it never repeats these steps.
     <id>` (`story_close`) citing the merge. The close is refused until the proof is complete, the merge is on the trunk
     and the evidence comes from the merged result. Never override a gate yourself; if a gate seems wrong, say so and
     ask. When you report a commit, push, branch or merge, name the repository ("the companion", "the source
-    repository"): a bare "pushed" is ambiguous. Right after the close, post one wrap-up comment on the story (see
-    "Write for people" in Response style): what was done, how to use it (a few lines a newcomer can follow), what is
-    left to do, and, when you know them, the next steps.
+    repository"): a bare "pushed" is ambiguous. A close can take minutes; when its call times out in the client,
+    follow step 7 ("A bridge call that times out in the client is not an answer") before anything else. Right after
+    the close, post one wrap-up comment on the story (see "Write for people" in Response style): what was done, how
+    to use it (a few lines a newcomer can follow), what is left to do, and, when you know them, the next steps.
 12. **Ask the owner well.** When a decision is theirs, ask it as a tickable comment on the story (one question per
     item, context from the start in plain words, the references, why it is theirs, the effect of each option; never a
     label or enum name without saying what it means), and point to it from the terminal. Post it with `story ask <id>

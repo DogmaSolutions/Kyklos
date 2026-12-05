@@ -29,6 +29,10 @@ Resilience is a **judgement row with a mechanical spine**: the fail-open and fai
 the [Bridge](COMPONENTS.md#kyklos-bridge) looks for evidence of each, and the close demands each one cited in this row.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Specification: Fail-open vs<br/>fail-hard section, e.g.<br/>FAIL-HARD for writes,<br/>FAIL-OPEN for the cache"] --> B["Bridge proof_draft"]
     B --> C{"Evidence for each marker: a<br/>changed test naming it, a tool<br/>receipt, or the verified<br/>review stating it holds"}

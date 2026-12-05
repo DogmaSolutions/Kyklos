@@ -147,9 +147,14 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
      `How it happens: <the way>`, a concrete way it is reached in normal use or through an ordinary mistake (a wrong
      input, a missed step, a busy machine, a restart, a stale file), plausible for this project. The threat model is
      mistakes, not hostile agents. A case that needs deliberate forgery, a chain of several unlikely faults, or has no
-     path you can describe is a `### Hygiene` item, which never removes cover and never blocks; every finding, `minor`
-     included, holds up the close until it is fixed or rebutted, so `minor` is for a real gap of small impact, not for an
-     improbable one. A real exposure and a check that fails open by accident still count in full. Report odd inputs and
+     path you can describe is a `### Hygiene` item, which never removes cover and never blocks at the default Blocking
+     Severity; every finding, `minor` included, holds up the close until it is fixed or rebutted, so `minor` is for a real gap of small impact, not
+     for an improbable one. The owner may change that line per story with the `Blocking Severity` line of the Adversarial
+     Review item of its Proof Discipline (`Blocker`, `Major`, `Minor` the default, or `Hygiene`; read it with
+     `proof_discipline_get`): only an open finding at or above that value holds the close, a finding below it (and below `Hygiene`
+     a hygiene item) is listed on the proof as below the blocking severity, and at `Hygiene` every hygiene item holds the close too. Grade the severity
+     as it happens in practice whatever the value is: the value is the owner's, never a reason to grade a finding down.
+     A real exposure and a check that fails open by accident still count in full. Report odd inputs and
      edge cases, but do not inflate them: a review whose findings cannot happen costs rounds and teaches nothing. A spec
      item that no check can realistically prove is a problem of the spec, reported as a `minor` finding naming the item.
    - **Judge the author's rebuttals.** The author may answer an earlier finding with a rebuttal in its class matrix note
@@ -269,6 +274,8 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    an open story already owns its class, fold it there with `story_fold` (it becomes that story's next requirement)
    and move the finding to that story, instead of opening a new one.
    A note for another round, for a finding the report does not list, or written before the review settles nothing.
+   On a story whose Blocking Severity is `Hygiene`, a hygiene item is settled the same way with its own number
+   (`Finding H<n> of review round <r> accepted`, `... moved to #<issue>`, `... fixed in <commit>`).
    **Name the head you reviewed.** Put one line ``Reviewed head: `<full 40-character commit id>` `` in the report (for
    example under the summary). The token signs the report, so the line proves the commit existed when the review was
    minted. At the close, a story commit the remote received after the review still counts as reviewed when that head is a
@@ -324,3 +331,38 @@ the author never handles it; the verb claims no detection (any agent holding the
   text through the coordinator.
 - The agent prompt for a design review therefore says: "post your report yourself with `designreview_post`; on
   `unknown tool: designreview_post`, return the report text instead; the coordinator never carries it."
+
+### What the design reviewer checks, and what it never does
+
+Most refused closes start in the design: a goal the story cannot reach, or a test scenario nobody can reproduce. A
+review that asks for more than the change needs costs as much. The agent prompt for a design review carries this part
+in full:
+
+- **Threat model: ordinary mistakes, not hostile agents** (policy `tier1.threat-model-mistakes`). A finding is
+  `blocker` or `major` only with a stated practical path, on an indented line `How it happens: <the way>` (a wrong
+  input, a missed step, a busy machine, a restart, a stale file). A contrived or improbable case (deliberate forgery, a
+  chain of unlikely faults, no path you can describe) is `minor` or goes under `### Hygiene`, and never holds up the
+  code.
+- **Reachability first.** Every requirement and acceptance criterion can be achieved with the project's real tools,
+  permissions and environment, and closed by this story alone: no wait on another team's release, an outage or a
+  person's hardware, unless the spec names that part as an owner step.
+- **Every use case and failure mode names a check that can run deterministically** where the story says it is proven
+  (its CI or the named host), with fake clocks or explicit waits for a state instead of real timing races. A forged
+  record, a real outage or a claim to prove that something never happens is not a test scenario.
+- **An item that fails these is a finding against the spec**: `major` when it would stop the close, naming the item
+  and a realistic replacement (a narrower criterion, a check that can run, or moving the item to an owner step).
+- **No nitpicks.** Wording, style and taste are not findings.
+- **No over-engineering.** Never propose a new gate, setting, switch, mode, mechanism or abstraction unless a stated
+  practical failure needs it; prefer the smallest change that removes the failure.
+- **No footguns.** Before proposing anything, check that it adds no new blocking condition, no manual step the agent
+  cannot do, no state that can stay stuck, and no opt-in control (new controls ship on by default). A proposal that
+  adds one says so, and why it is worth it.
+- **Bounded.** One round, plus at most one confirming round. The author answers each finding in the story's
+  description (fixed, or rebutted with evidence); the next reviewer judges each rebuttal and does not repeat a finding
+  whose rebuttal holds.
+
+**When a design review blocks.** Its findings block nothing by themselves: `designreview_post` only posts a note, with
+no token and no Proof row. The bridge requires a design review in one case only: after a code review round repeats a
+finding in the same mechanism, the next code review round is minted only once a repeat design note and a design review
+posted after it exist. Only that a design review was posted is checked, not that it found nothing, so it never sticks
+on its own findings. A design review before every piece of code is a choice a team may make, not a Kyklos rule.

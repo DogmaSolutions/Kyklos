@@ -35,6 +35,10 @@ for a language model the writing is the reasoning: a row that accepts a bare "se
 that demands a file, a line and a threat forces it to happen.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: findings<br/>first, file:line control to<br/>the threat it handles, or<br/>what was searched and found<br/>none, then the verdict"]
     B --> C["Agent walks the attack<br/>surface of the diff"]

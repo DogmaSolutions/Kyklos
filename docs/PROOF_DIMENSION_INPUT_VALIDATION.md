@@ -26,6 +26,10 @@ Input Validation is a **judgement row**. No program can list every input a chang
 with named evidence, and the [Bridge](COMPONENTS.md#kyklos-bridge) and the [adversarial review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) hold it to that evidence.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that every<br/>untrusted input the change reads<br/>is validated; name the test that<br/>rejects bad input"]
     B --> C["Agent lists the entry<br/>points of the change and<br/>their rejection tests"]

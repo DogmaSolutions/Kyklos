@@ -47,6 +47,10 @@ that the tools read; the risks themselves may be written in any language. See [S
 ## How it is checked
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     C["First use in a project: interview,<br/>criteria saved in CLAUDE.md<br/>'## Risk assessment criteria'"] --> W["Agent writes the register:<br/>story ra id --apply file"]
     W --> RS{"Bridge ra_set: at least<br/>one RA-nn item,<br/>or a<br/>'Risk-Assessment-Waived:' line?"}

@@ -29,6 +29,10 @@ Defense in Depth is a **judgement row** ("reasoning signal"), and its findings h
 bypass, then fallback.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: for each control,<br/>what happens when it is bypassed<br/>and which inner layer catches<br/>it; findings first"]
     B --> C["Agent takes each control from<br/>the Security Posture row"]

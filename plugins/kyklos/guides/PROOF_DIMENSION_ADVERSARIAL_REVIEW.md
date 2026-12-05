@@ -162,7 +162,8 @@ like a review note. See [The Proof Table](PROOF.md).
 | `Report` | **required**: a link (URL) to the review note on the story |
 | `Token` | **required**: the 64-character token the [Bridge](COMPONENTS.md#kyklos-bridge) minted for that report; it must verify |
 | `Rounds` | how many review rounds ran (at most 3 before a person decides) |
-| `Open findings (any severity)` | must be 0 |
+| `Open findings (any severity)` | must be 0 at or above the story's Blocking Severity (default `Minor`: every finding; see [the owner's Proof Discipline](PROOF.md#the-owners-proof-discipline)) |
+| `Below the blocking severity` | written by the draft: the newest review's open findings below the story's Blocking Severity, and its open hygiene items below `Hygiene`, which hold nothing and are listed so they are never hidden |
 | one metric per specification item the review covers | the review covers the items its *Checked, no finding* section names (`R`, `AC`, `FAIL-`, `RA-`; for documentation, analysis and ops stories also use cases and failure modes), item by item: an item named in a finding or marked not checked is not covered, and a finding that names no item takes the cover from every item until a note settles it (moved to an open story, or accepted by the owner's tick; see [Completeness](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked)) |
 
 ## Why it exists

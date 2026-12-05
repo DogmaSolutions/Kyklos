@@ -16,10 +16,10 @@ and the close verifies that token (see the [Proof Table](PROOF.md)): a story can
 change to that code** (the time the merge request carrying it received it, recorded by the server). In practice the review runs on the change once it is pushed with its merge request, and a fix
 pushed after the review needs a new review before the close (see [The Kyklos Workflow](WORKFLOW.md)). Documentation, analysis and ops stories are not held to this timing, but still need their review.
 
-**Loops:** each finding is classified *blocker*, *major*, *minor* or *hygiene*. Every finding must be fixed or rebutted with evidence, and the next round reviews it; a hygiene item is listed only. The loop ends when a review finds nothing relevant to
+**Loops:** each finding is classified *blocker*, *major*, *minor* or *hygiene*. Every finding must be fixed or rebutted with evidence, and the next round reviews it; a hygiene item is listed only, at the default Blocking Severity (a story whose owner set the `Blocking Severity` line of its [Proof Discipline](PROOF.md#the-owners-proof-discipline) to `Hygiene` holds its close on every open hygiene item too, until it is fixed or settled with a note). The loop ends when a review finds nothing relevant to
 fix, or after **3 rounds**; whatever is left is listed for the people to decide, never silently dropped. If findings remain after the last round (any severity: each holds up the close until it is fixed or rebutted), the story cannot close on its own: a person can allow more review rounds, or accept the residual risks and let the workflow continue, and that decision is recorded. Each round is posted on the story as its own numbered note.
 
-**Severity follows how a finding happens in practice.** The threat model is mistakes, not hostile agents. A *blocker* or *major* finding states, on an indented line `How it happens:`, a concrete way it is reached in normal use or through an ordinary mistake (a wrong input, a missed step, a busy machine, a restart). A case that needs deliberate forgery, a chain of several unlikely faults, or has no path anyone can describe is a *hygiene* item: it is listed, but never removes the review's cover and never blocks. Every finding, *minor* included, holds up the close until it is fixed or rebutted, so *minor* is for a real gap of small impact, not for an improbable one. A real exposure and a check that fails open by accident still count in full.
+**Severity follows how a finding happens in practice.** The threat model is mistakes, not hostile agents. A *blocker* or *major* finding states, on an indented line `How it happens:`, a concrete way it is reached in normal use or through an ordinary mistake (a wrong input, a missed step, a busy machine, a restart). A case that needs deliberate forgery, a chain of several unlikely faults, or has no path anyone can describe is a *hygiene* item: it is listed, but at the default Blocking Severity it never removes the review's cover and never blocks (a story whose owner set the `Blocking Severity` line of its [Proof Discipline](PROOF.md#the-owners-proof-discipline) to `Hygiene` holds its close on every open hygiene item too). Every finding, *minor* included, holds up the close until it is fixed or rebutted, so *minor* is for a real gap of small impact, not for an improbable one. A real exposure and a check that fails open by accident still count in full.
 
 **The author may push back.** A finding is a claim to verify, not an order. When the author can show with evidence that a finding is wrong or cannot happen, it writes a rebuttal instead of a fix, in its class matrix line (`- F<n> · class: <the class claimed> · sweep: rebuttal: <the evidence>`). The next fresh reviewer judges the rebuttal: when it holds, the finding is not repeated and its items regain their cover; when it does not, the finding stays and the reviewer says why.
 
@@ -69,7 +69,13 @@ check writes the single line `- none — <why no check changed>`.
 ## The brief: where each round looks
 
 Before a round, the agent asks the Bridge for the round's brief (`advreview_brief`) and hands it to the fresh reviewer
-unchanged. The brief lists, first, the story's risk items, failure modes, use cases and data changes, each with the
+unchanged. The brief opens with the requester's own words: the story's *Original request (verbatim)* section, quoted, or
+a line saying the story has none, so the reviewer reads the request before the spec. An analysis story without one has
+no user story to judge against: its brief quotes the story's *Question (verbatim)* and *Stated premises* sections in
+their place. Its first instruction is to check
+that the spec keeps the request's question, scope, named sources of truth and stated premises, and that the deliverable
+answers that question: a spec item or conclusion that reframes, narrows or contradicts the request is at least a major
+finding, quoting the request's sentence. Then the brief lists the story's risk items, failure modes, use cases and data changes, each with the
 evidence the Bridge recorded for it (a test that names it, a run on the host, a tool receipt), or "no recorded evidence:
 check it by reading or it stays open"; then every earlier round, with its findings, the items it checked and left not
 checked, its repeats in the same mechanism and the class matrix and design notes posted after it; then the whole change,
@@ -113,6 +119,10 @@ A review only counts when the close can tell that it really ran, on this story, 
 [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) row of the [Proof Table](PROOF.md) presents it.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 sequenceDiagram
     participant Reviewer as Fresh reviewer
     participant Agent

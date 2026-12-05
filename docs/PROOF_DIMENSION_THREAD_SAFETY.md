@@ -33,6 +33,10 @@ Thread Safety is a **judgement row** whose evidence comes from a mechanical tool
 run under a controlled load and reports how many repeats passed under live load.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge the<br/>state the change shares<br/>between threads, tasks or<br/>processes; name the test, or<br/>why there is none"]
     B --> C["Agent classifies each added<br/>or changed test file:<br/>timing-dependent or not"]

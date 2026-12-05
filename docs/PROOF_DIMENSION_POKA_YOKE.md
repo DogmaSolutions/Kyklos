@@ -40,6 +40,10 @@ it?" gate would be noise. Kyklos therefore enforces it in three places that each
 the judgement itself to the agent and to the reviewer.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     S["Story specification"] --> P{"Section 'Poka-yoke:<br/>prevent agent misuse' filled?"}
     P -- no --> X1["Close refused: the spec<br/>is not complete"]

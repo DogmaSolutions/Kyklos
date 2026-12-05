@@ -76,6 +76,56 @@ the work-time check is never refused at close for a missing section. **Enforced 
 incomplete (fail-open on any uncertain state; disable per-container with `KYKLOS_STRUCTURE_GATE=0`). Restructure
 the story to clear it.
 
+**An analysis story has its own skeleton.** A story of kind analysis (an investigation or a decision, whose deliverable
+is an answer, not a change) is created and adopted with the analysis skeleton instead of the development one. It starts
+with the marker `<!-- spec:analysis -->` and has these sections:
+- Question (verbatim): the requester's question, quoted word for word.
+- Stated premises: each fact the requester states as true, quoted, or "none stated".
+- Sources of truth: each file, folder, system or person the answer rests on, with its role.
+- Scope: what is in and what is out.
+- Deliverable: what is handed over, and in which form.
+- Criteria: how the requester can tell the question is answered.
+- Open questions for the requester: what must be asked before the answer can be trusted.
+
+It has no requirements to tick, so the question cannot be recast as a list of items. `story structure` asks each of these
+sections, plus the risk assessment, to hold real text. A body counts as an analysis spec when it carries the marker or a
+`## Stated premises` heading, or when the story's kind is analysis and the body has no development section (a heading
+inside fenced code or an HTML comment does not count). A heading is a development section when its letters and digits,
+in any case, start with the section's full name: `## Poka yoke` is the Poka-yoke section, while a shortened
+`## Use cases`, `## Failure modes` or `## Fail-open` is not. The story tool reads the list of development sections from
+the shared fixture `tests/fixtures/spec-parity.json`, which a bridge test keeps equal to the bridge's own list. The question and premises headings are the requester's own
+words: the review brief and the Completeness prompt read them by the same rule, and the story tool's copy of the
+skeleton is kept equal to the bridge's by a shared test fixture, so renaming one fails a test. An open
+analysis story whose body already has the development skeleton keeps it and is judged as before: nothing rewrites a
+body. The story type `analysis` (`--type analysis`) suits such a story.
+
+**The spec keeps the paths the requester named.** When the story carries the requester's own words (the
+`## Original request (verbatim)` section an adoption writes), `story structure` and every move out of Requirements check
+that the spec still names every file or folder path those words name:
+- What counts as a path: a code span without spaces that holds a slash (`` `docs/` ``) or ends in a known file extension
+  (`` `README.md` ``; a quoted name such as `` `Story.Id` `` or a version such as `` `v1.2` `` is not a path), or a bare
+  word that holds a slash and starts with `./`, `../`, `/` or `~/`, ends with a slash, or ends in a file extension. A web
+  address is never a path, and lines inside a fenced code block of the request (pasted logs) are skipped; a line such as
+  ```` ```src/foo.cs``` is the file ```` is inline code, not a fence.
+- Where the spec must name it: in a development spec, the User story, Requirements or Out of scope section; in an
+  analysis spec, the Sources of truth or Scope section, read as they render: words inside an HTML comment or a fenced
+  code block do not keep a path, and a heading inside fenced code (in the request or the spec) neither starts nor ends a
+  section. The comparison ignores the case of ASCII letters (other letters are compared as written), reads `\` as `/`,
+  and drops a leading `./` and a trailing `/` from the requested path. The spec must name the path whole: "library" does
+  not keep `lib/`, nor "database" `data/`, and a longer path that ends with it is another path: `src/lib/` does not keep
+  `lib/`, nor `docs/README.md` `README.md` (a leading `./`, as in `./lib/` or `././lib/`, still keeps it). Before the
+  path, a letter or digit of any script, `_`, `-`, a full stop or a slash blocks it; every other character keeps it
+  (white space, punctuation, markdown such as `**src/lib/**` or `|lib/|`, typographic quotes). After the path, a name
+  character blocks it, and so does a full stop followed by one (an extension, as in `lib.cs`); a slash keeps a requested
+  folder (`lib/foo.cs` names `lib/`) but not a requested file (`docs/a.md/old` does not name `docs/a.md`). These
+  characters live once in the shared file `tests/fixtures/request-path-boundary.txt`, which the story tool reads and
+  the bridge embeds, so the two cannot judge a character differently; without that file the check stops and the story
+  is not judged ready.
+- What a dropped path gives: one line naming it, as a source, or as a scope limit when a limiting word (only, except,
+  excluding, exclude, without, not, never, outside) comes before it on its line.
+- A story with no original request, or a request that names no path, passes, and the answer says there was nothing to
+  compare. The close does not run this check.
+
 On first use in a repo that has no `Stories/`, seed it by copying the template shipped with this skill:
 `cp -r "${CLAUDE_PLUGIN_ROOT}/skills/ssdlc-story/_TEMPLATE" Stories/_TEMPLATE` (and create `Stories/BACKLOG.md`).
 
@@ -100,6 +150,8 @@ story note <id> --file <file|->                                  # any other not
 #   --kind <k>: development (default) | analysis | documentation | ops — the story KIND right-sizes the SSDLC rigor
 #   (analysis/documentation carry a reduced Proof set + a soft no-code nudge; ops carries the full set minus i18n and makes
 #   Test Discipline metrics optional for untestable/destructive ops work). Absent -> development.
+#   An analysis story gets the analysis skeleton (Question, Stated premises, Sources of truth, Scope, Deliverable,
+#   Criteria, Open questions for the requester) instead of the development sections; --type analysis suits it.
 story parent <child> <N>                                         # set/re-point <child>'s parent to #N (self/cycle-rejected)
 story adopt <N> --type <t> --epic <E0N> [--kind <k>] [--severity <s>]   # GITLAB: adopt story #N (completes only the missing pieces of the four; --severity required unless it has one)
 #   On adopt, a MECHANICAL structure check runs (no AI): if the issue lacks any of the 7 required SSDLC-story items
@@ -111,6 +163,10 @@ story set <id> status=In-progress                                # edit the ONE 
 #   --reason goes with --reopen only (the reopen's root cause); a plain status or field change with --reason is refused.
 story set <id> summary="<one concise line>" branch="<ref>"       # any of: status,type,epic,kind,target,branch,summary,title
 story close <id> --branch "<ref>" --summary "<one-liner>"        # = set status=Done (+fields), then sync
+story file list <id>                                             # the files an issue's description and notes link (any issue, through the bridge)
+story file get <id> <file> [--note <n>] [--out <path>] [--force]  # download one into the workspace; <file>: name, upload path or link; SHA-256 checked
+story file attach <id> <path> [--note <n> | --new-note [--text <t>]]  # upload a workspace file; the bridge writes GitLab's link (description by default)
+story file replace <id> <file> <path> / story file delete <id> <file>  # the stored copy goes too unless another place links it; GitLab's refusal is named
 story attach-coverage <id> <bashcov report or folder> [--tree <host tree>]  # SHELL coverage receipt: the bridge reads the change from its tree, posts ONE comment on the
 #   story (summary, the changed scripts' coverage lines, the compressed report) and records its fingerprint in the story's
 #   Test Discipline token; link the printed archive in the Test Discipline row. A report over the bridge's request limit is
@@ -559,6 +615,12 @@ From here, execution is regulated by the **stories** (the one ACTIVE In-progress
    items that each name their proof to many that name none: every item you write is one the close will ask evidence
    for, and an item nobody can prove ends in an override. Label each check you write with the ids it exercises
    (`UC3`, `FM2`, `FAIL-HARD`, `AC1`): the close credits an item only by its exact id.
+   **Write only goals you can reach and scenarios you can reproduce.** Each requirement and acceptance criterion can
+   be achieved with the project's real tools, permissions and environment, and closed by this story alone; a part that
+   needs another team's release, an outage or a person's hardware is named as an owner step or left out. Each use case
+   and failure mode names a check that runs deterministically where the story is proven (fake clocks or waits for a
+   state, never a real timing race); a forged record, a real outage or a claim that something never happens is not a
+   test scenario. A design reviewer checks exactly this (skill `ssdlc-adversarial-review`, "Design reviews").
    **Write the story for a person.** The description and the spec are read by people who were not in your session:
    the owner, a reviewer, the next agent. When you create or adopt a story, open it with two or three plain sentences
    saying what the problem is, who has it and what changes for them when the story is done. Write each requirement,

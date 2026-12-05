@@ -170,6 +170,13 @@ judges the stored proof with every gate unchanged; the draft only fills what it 
       content=<report JSON in base64>`. The close reads only the signed receipt note it posts (refusals
       `MUTATION-NONE`, `MUTATION-LEVEL`, `MUTATION-UNVERIFIED`, `MUTATION-SCORE`, `MUTATION-CANNOT-TELL` name the next
       step); the score is judged only when the owner wrote a `Min Mutation Score` line.
+    - **Blocking Severity** — the Adversarial Review item of the Proof Discipline carries
+      `  * Blocking Severity (Blocker|Major|Minor|Hygiene): Minor`. An open review finding holds the close, and takes the
+      review's cover from the items it names, only at or above that value (Hygiene < Minor < Major < Blocker); at
+      `Hygiene` the hygiene items hold it too. A finding below the value, and below `Hygiene` an open hygiene item, is
+      listed on the Adversarial Review row under `Below the blocking severity`, never hidden. No line, a new story and an adopted story read as `Minor`. A value
+      that cannot be read keeps the row open and refuses the close, naming the allowed values. Only the owner's signed
+      edit counts; the row shows the decision. Never ask to raise it to get past a finding: fix the finding.
 12. **Non-Duplication** — the story introduces no duplicated constants or logic, and resolves duplication its
     work exposes. Tooling is language-specific, so the agent **adopts or creates** a project-appropriate
     duplication detector as the mechanical pre-filter, then triages candidates **semantically** (coincidental
@@ -289,6 +296,20 @@ gate demand exactly the kind's set, both directions: a lighter table can never s
 full table on an analysis story is refused (no mixed sets). A kind that cannot be read — or an issue carrying
 two `kind::` labels — resolves to `development`, the FULL set: an error can only raise rigor. Adversarial
 Review is in every kind's set and can never be waived by kind.
+
+**Completeness of an analysis story answers the requester's question.** An analysis story's deliverable is an answer,
+not a change, so `proof_draft` never marks its Completeness row PROVEN on its own: only a reader can tell whether an
+answer answers. For a story whose body carries the analysis skeleton, the draft leaves the row open and quotes the
+story's Question and Stated premises. Write the row yourself:
+- quote the question, and for each part of it cite where the deliverable answers it (the link of the note that holds
+  the answer, or the path of the document);
+- for each stated premise, write `kept` when the answer rests on it as stated, or link the story note that questioned
+  it (the ask posted with `story ask` when a source seemed to contradict it);
+- a part of the question left unanswered, or a premise replaced by your own reading without a note, keeps the row
+  UNPROVEN.
+
+The draft keeps the row you wrote, and the adversarial review checks it against the request (its brief quotes the
+request first). An analysis story whose body still has the development skeleton is judged as before.
 
 ## Writing the evidence for a person
 

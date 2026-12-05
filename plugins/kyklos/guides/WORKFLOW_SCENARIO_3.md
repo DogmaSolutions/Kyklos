@@ -28,6 +28,10 @@ The diagram below is also available in [Yed GRAPHML format](https://github.com/D
 ## How the checks work in this scenario
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     C["Commit and measure on the host"] --> P["Push the branch, merge<br/>request created unarmed"]
     P --> Q{"GitLab reports the request<br/>mergeable, and the branch holds<br/>the trunk's head or no overlap?"}

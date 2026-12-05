@@ -58,6 +58,10 @@ A Bridge reads the key when it starts, so a change takes effect at its next star
 ## How the secrets travel, and where they are checked
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart LR
     CM[("Credential store: Windows<br/>Credential Manager, or a<br/>secrets manager or the<br/>encrypted vault on Linux")] --> L["Kyklos Launcher, at every launch"]
     L --> C1{"Push credential: GitLab<br/>asked what it can do"}

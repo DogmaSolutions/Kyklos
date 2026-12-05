@@ -37,6 +37,10 @@ Completeness is an **evidence row**: the [Bridge](COMPONENTS.md#kyklos-bridge) f
 the agent never types it by hand.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Agent: story proof id --draft,<br/>cites the deliverable"] --> B["Bridge proof_draft"]
     B --> C{"Cited deliverable on the remote?"}
@@ -146,6 +150,22 @@ the row format, opens the merge request and drafts the proof. The draft answers:
 names AC3`. `AC3` was "an empty result writes only the header line". The agent had covered it in its head, never in a test.
 It adds `AC3_empty_result_writes_only_the_header`, the test fails (the export wrote nothing at all), the agent fixes the code,
 pushes, and the next draft proves the row. Without the gate, the bug would have shipped with a PROVEN table.
+
+## An analysis story
+
+An analysis story's deliverable is an answer to the requester's question, not a change, and only a reader can tell
+whether an answer answers. So for a story whose body carries the [analysis skeleton](AGILE.md), the draft never marks
+Completeness PROVEN: it leaves the row open, quoting the story's question and its stated premises, and the agent writes
+the row:
+
+- the question, quoted, and for each part of it where the deliverable answers it (the link of the note that holds the
+  answer, or the path of the document);
+- for each premise the requester stated as fact, `kept` when the answer rests on it as stated, or the link of the story
+  note that questioned it (the agent asks on the story before building on a source that seems to contradict a premise).
+
+A part of the question left unanswered, or a premise replaced by the agent's own reading without a note, keeps the row
+UNPROVEN. The draft keeps the row the agent wrote, and the [adversarial review](ADVERSARIAL_REVIEW.md) checks it against
+the request, which its brief quotes first.
 
 ## Practical examples
 

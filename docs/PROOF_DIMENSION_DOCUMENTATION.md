@@ -40,6 +40,10 @@ The doer is the `kyklos:update-docs` skill (see [Skills](HOOKS_AND_SKILLS.md#how
 audits what it did.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["update-docs: find the documents<br/>the change affects"] --> B["Bring each to the four criteria"]
     B --> C["audience-lint.sh on every<br/>consumer-facing file"]

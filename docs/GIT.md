@@ -55,6 +55,10 @@ before it runs. The rules read the command once (one command parser, so `git -C 
 repository the push goes to, not the folder the session started in.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     P["git push"] --> T{"Target repository served<br/>by this Bridge?"}
     T -->|"no"| NJ["Story rules not judgeable<br/>here: named and skipped,<br/>local checks still run"]

@@ -20,6 +20,10 @@ How the push, the pipeline and the merge decide when a story can close, in each 
 ## How the closed loop is checked
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+---
 flowchart TD
     A["Agent pushes its story branch<br/>with the merge request, armed"] --> B{"Arm admitted?"}
     B -->|"no: trunk moved under the<br/>branch, or a C Sharp change<br/>without test evidence"| U["Merge request created<br/>unarmed, reason shown"]
