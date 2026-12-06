@@ -482,9 +482,10 @@ label. **A story whose epic milestone is closed becomes adoptable** (it is attac
   when a requested one was not applied). A body without the template gets it, with every word of the original quoted
   verbatim, so content that does not fit the template is never dropped: you restructure the spec from the quote with
   `story requirements`. Restructuring never changes the request: the spec keeps its question, its scope, the sources of
-  truth it names and every premise it states as fact. When a source you read seems to contradict such a premise, ask the
-  requester on the story (`story ask`, quoting both) before you build on either reading; never overrule the premise
-  silently. The header's Epic line is set to the epic of the milestone. A free-form type label is replaced by
+  truth it names and every premise it states as fact. When a source you read seems to contradict such a premise, first
+  check it yourself (read the source again, run the command): most such mismatches settle there. Ask the requester on
+  the story (`story ask`, quoting both) only when it stays unsettled and the answer changes what you build; meanwhile go
+  on with the work that does not depend on it, and never overrule the premise silently. The header's Epic line is set to the epic of the milestone. A free-form type label is replaced by
   the adopted type, and a legacy status label by its scoped form, never a second label beside it. Adoption is not a start:
   an open status is kept and a missing one becomes to do; in progress is set by the first real start. A closed story is
   never reopened. It reports `done: ...; already there: ...`, and on an adopted story it writes nothing.

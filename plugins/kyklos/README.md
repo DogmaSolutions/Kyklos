@@ -215,6 +215,18 @@ verbs and its settings are in `bridge/README.md`.
 All project specifics are externalized to `.claude/standards.env` (see `standards.env.sample`): a plain file the hooks
 parse at runtime. No forks: one canonical script + per-project values.
 
+### Conversation languages
+
+The stop rule (`kyklos-continue-guard.sh`), the question rule (`kyklos-ask-user-guard.sh`) and the story-ask rule read
+the agent's own words: a "which next?" question, a claim that something waits on the owner, the owner-blocker line, an
+always-stop question. They recognise English, Italian and Spanish (informal and formal address, with or without
+accents); `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`, codes separated by `;`) narrows the list, and English is
+always kept. The phrases are not written in the hooks: they come from one catalog per language in the shared rulebook,
+through the generated table `hooks/lib/conversation-phrases.generated.tsv`, read by `hooks/lib/rulebook.sh`
+(`kyklos_phrase_match`, `kyklos_phrase_pattern`) and by `hooks/lib/conversation-phrases.pl`. The sample sentences every
+engine runs are in `hooks/tests/fixtures/conversation-phrases/`. Adding a language is a catalog, its sample-sentence file
+and the table written again; no hook changes (the public guide's "Adding a language" has the steps).
+
 ### The Test Discipline token and its receipt
 
 The bridge judges a story's coverage on its story lines (at least 95 % of them run under a test or carry a limit); the

@@ -8,7 +8,14 @@
 #   kyklos_ci_driven_source         -> rc 0 when the source's branches close through the pipeline
 #   kyklos_rule_word_in <list> <w>  -> rc 0 when word <w> is in the space-separated <list>
 #   kyklos_topology_row <topology>  -> "<shape> <workflow> <source-folder|->" on stdout; rc 1 for an unknown topology
-# Missing data fails closed: a hook that sources this file without the generated file stops with a message naming it.
+# The conversation phrases (what a guard matches in the agent's or the person's words, one catalog per language under
+# Rules/Phrases) come from conversation-phrases.generated.tsv, which the C# tests write and check the same way:
+#   kyklos_conversation_languages   -> the active language codes, one per line, English first
+#   kyklos_phrase_pattern <key>     -> the key's patterns in the active languages, joined as "(p1)|(p2)" (grep -E, awk)
+#   kyklos_phrase_normalize         -> stdin to stdout: line ends, typographic apostrophes and accents in composed form
+#   kyklos_phrase_match <key> <text> -> rc 0 when the text matches, 1 when not, 2 when the table or the key is missing
+# Missing data fails closed: a hook that sources this file without the generated file stops with a message naming it;
+# a missing phrase table stops only the phrase functions (rc 2, naming the file), so a hook that reads no phrase loads.
 
 # Pure helper, defined before the data check so a caller that survives a missing rulebook never meets an undefined function.
 kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
@@ -55,4 +62,141 @@ kyklos_topology_row() {
         fi
     done
     return 1
+}
+
+# ---- Conversation phrases ------------------------------------------------------------------------------------------
+# The table is read once per shell, on the first phrase call (a hook that reads no phrase never reads it). A caller that
+# asks for a pattern inside a command substitution may call kyklos_phrases_load first, so the subshell inherits the
+# loaded table and an unknown language code is reported once.
+_kyklos_phrase_table="$_kyklos_rulebook_dir/conversation-phrases.generated.tsv"
+
+# kyklos_phrases_load -> rc 0 when the table is loaded; rc 2, naming the file, when it is missing or holds no default.
+kyklos_phrases_load() {
+    [ "${_KYKLOS_PHRASES_LOADED:-}" = 1 ] && return 0
+    # [RiskMitigation RA-03] a missing or broken table stops the phrase reader by name; a guard never matches with no
+    # phrases (which would let every disguised stop through) and never with a stale copy of its own.
+    if [ ! -r "$_kyklos_phrase_table" ]; then
+        printf 'kyklos: the conversation phrase table %s is missing; reinstall the plugin.\n' "$_kyklos_phrase_table" >&2
+        return 2
+    fi
+    declare -gA _KYKLOS_PHRASES=() _KYKLOS_PHRASE_ENGINES=()
+    local key lang pattern default='' known=' ' tab=$'\t'
+    while IFS=$'\t' read -r key lang pattern || [ -n "$key" ]; do
+        case "$key" in
+            ''|'#'*) continue ;;
+            @default-languages) default="$pattern"; continue ;;
+            @engines) _KYKLOS_PHRASE_ENGINES["$lang"]="$pattern"; continue ;;
+        esac
+        _KYKLOS_PHRASES["$key$tab$lang"]="$pattern"
+        _KYKLOS_PHRASES["$key"]=1
+        kyklos_rule_word_in "$known" "$lang" || known="$known$lang "
+    done < "$_kyklos_phrase_table"
+    if [ -z "$default" ]; then
+        printf 'kyklos: the conversation phrase table %s holds no default language list; reinstall the plugin.\n' "$_kyklos_phrase_table" >&2
+        return 2
+    fi
+    # The active languages: the setting, or the table's default when it is unset or blank; codes trimmed and folded to
+    # lower case, an unknown code ignored with one warning line naming it, English always first (the same rule as
+    # ConversationLanguages.Parse).
+    local value="${KYKLOS_CONVERSATION_LANGUAGES:-}" raw name code chosen=' en ' listed
+    [ -n "${value//[[:space:];]/}" ] || value="$default"
+    listed="${known# }"; listed="${listed% }"
+    # Split on ';' with read -ra, never an unquoted expansion: a '*' in the value is a code, not a file name pattern.
+    local -a raws
+    IFS=';' read -ra raws <<<"$value"
+    for raw in "${raws[@]}"; do
+        name="${raw#"${raw%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+        [ -n "$name" ] || continue
+        code="${name,,}"
+        if ! kyklos_rule_word_in "$known" "$code"; then
+            printf 'kyklos: KYKLOS_CONVERSATION_LANGUAGES names the unknown language code "%s"; it is ignored (known: %s).\n' "$name" "$listed" >&2
+        elif ! kyklos_rule_word_in "$chosen" "$code"; then
+            chosen="$chosen$code "
+        fi
+    done
+    _KYKLOS_PHRASE_LANGUAGES="${chosen# }"; _KYKLOS_PHRASE_LANGUAGES="${_KYKLOS_PHRASE_LANGUAGES% }"
+    _KYKLOS_PHRASES_LOADED=1
+}
+
+kyklos_conversation_languages() {
+    kyklos_phrases_load || return 2
+    local code
+    for code in $_KYKLOS_PHRASE_LANGUAGES; do printf '%s\n' "$code"; done
+}
+
+# kyklos_phrase_pattern <key> -> the key's pattern of every active language that uses it, each as a group, joined as
+# alternatives: "(p1)|(p2)", the same text as ConversationPhrases.Pattern for a grep or awk key. A caller that puts it
+# inside a longer expression wraps it in a group of its own. rc 2 for an unknown key, for a key that neither grep nor
+# awk reads (its pattern is written for Perl or .NET, which read constructs grep does not), and for a key that no
+# active language fills (an empty pattern would match every text).
+kyklos_phrase_pattern() {
+    kyklos_phrases_load || return 2
+    local key="${1:-}" code joined='' one tab=$'\t'
+    if [ -z "$key" ] || [ -z "${_KYKLOS_PHRASES[$key]:-}" ]; then
+        printf 'kyklos: the conversation phrase table %s holds no key "%s".\n' "$_kyklos_phrase_table" "$key" >&2
+        return 2
+    fi
+    case ",${_KYKLOS_PHRASE_ENGINES[$key]:-}," in
+        *,grep,*|*,awk,*) ;;
+        *)
+            printf 'kyklos: the conversation phrase key "%s" is read by %s, not by grep or awk; read it with its own engine.\n' "$key" "${_KYKLOS_PHRASE_ENGINES[$key]:-no engine}" >&2
+            return 2 ;;
+    esac
+    for code in $_KYKLOS_PHRASE_LANGUAGES; do
+        one="${_KYKLOS_PHRASES[$key$tab$code]:-}"
+        [ -n "$one" ] || continue
+        joined="${joined:+$joined|}($one)"
+    done
+    if [ -z "$joined" ]; then
+        printf 'kyklos: no active language fills the conversation phrase key "%s".\n' "$key" >&2
+        return 2
+    fi
+    printf '%s\n' "$joined"
+}
+
+# kyklos_phrase_normalize: stdin to stdout. Windows and old Mac line ends become LF, the typographic apostrophes (U+2019,
+# U+2018, U+02BC) a straight one, and a letter followed by a combining accent its composed form, as
+# ConversationPhrases.Normalize does. Perl does it where Perl is found (the hooks require it); without Perl only the
+# line ends and the apostrophes are handled, in bash alone, so the text survives on a host with no other tool.
+kyklos_phrase_normalize() {
+    if command -v perl >/dev/null 2>&1; then
+        perl -e 'use strict; no warnings; use Unicode::Normalize qw(NFC); binmode(STDIN, ":encoding(UTF-8)"); binmode(STDOUT, ":encoding(UTF-8)"); local $/; my $t = <STDIN>; $t = "" unless defined $t; $t =~ s/\r\n?/\n/g; $t =~ tr/\x{2019}\x{2018}\x{02BC}/\x27\x27\x27/; print NFC($t);'
+    else
+        local t='' q="'"
+        IFS= read -r -d '' t || true
+        t="${t//$'\r\n'/$'\n'}"; t="${t//$'\r'/$'\n'}"
+        t="${t//$'\342\200\231'/$q}"; t="${t//$'\342\200\230'/$q}"; t="${t//$'\312\274'/$q}"
+        printf '%s' "$t"
+    fi
+}
+
+# The matching engine, chosen once per shell: grep under a UTF-8 locale (it folds accented capitals); else Perl, decoding
+# the text; else grep on plain bytes, with one warning line (English matches exactly as before, accented capitals may be
+# missed). The probe asks grep to fold a real accented capital, so a locale that is named but not installed is not taken.
+_kyklos_phrase_engine_pick() {
+    [ -n "${_KYKLOS_PHRASE_ENGINE:-}" ] && return 0
+    local loc upper lower
+    upper="$(printf '\303\210')"; lower="$(printf '\303\250')"
+    for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if printf '%s\n' "$upper" | LC_ALL="$loc" grep -iq -- "$lower" 2>/dev/null; then
+            _KYKLOS_PHRASE_ENGINE=grep; _KYKLOS_PHRASE_LOCALE="$loc"; return 0
+        fi
+    done
+    if command -v perl >/dev/null 2>&1; then _KYKLOS_PHRASE_ENGINE=perl; return 0; fi
+    _KYKLOS_PHRASE_ENGINE=bytes
+    printf 'kyklos: neither a UTF-8 locale nor Perl is available; conversation phrases are matched on plain bytes, so accented capitals may be missed.\n' >&2
+}
+
+kyklos_phrase_match() {
+    local pattern text rc
+    pattern="$(kyklos_phrase_pattern "${1:-}")" || return 2
+    text="$(kyklos_phrase_normalize <<<"${2:-}")"
+    _kyklos_phrase_engine_pick
+    case "$_KYKLOS_PHRASE_ENGINE" in
+        grep)  LC_ALL="$_KYKLOS_PHRASE_LOCALE" grep -iEc -- "$pattern" <<<"$text" >/dev/null; rc=$? ;;
+        perl)  KYKLOS_PHRASE_RE="$pattern" perl -e 'use strict; no warnings; binmode(STDIN, ":encoding(UTF-8)"); my $p = $ENV{KYKLOS_PHRASE_RE}; utf8::decode($p); my $re = eval { qr/$p/i } or exit 2; while (my $l = <STDIN>) { chomp $l; exit 0 if $l =~ $re; } exit 1;' <<<"$text"; rc=$? ;;
+        *)     printf '%s\n' "$text" | LC_ALL=C grep -iEq -- "$pattern"; rc=$? ;;
+    esac
+    [ "$rc" -le 1 ] || printf 'kyklos: the conversation phrase key "%s" could not be matched (status %s).\n' "${1:-}" "$rc" >&2
+    return "$rc"
 }

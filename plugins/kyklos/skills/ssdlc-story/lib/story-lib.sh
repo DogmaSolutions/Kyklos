@@ -807,13 +807,8 @@ As a **<FILL: role>**, I want **<FILL: capability>**, so that **<FILL: benefit>*
 EOF
   case "$type" in
     fix|hotfix)
-      cat <<EOF
-## Fix the class
-- **Invariant violated:** <FILL: the rule that was broken, stated so it holds for the whole class>
-- **Sweep:** <FILL: the other call sites where the same mistake could recur, and how each was checked>
-- **Chokepoint:** <FILL: the one place that now closes the whole class, and the test that locks it>
-
-EOF
+      story_emit_fix_the_class
+      echo
       ;;
   esac
   cat <<EOF
@@ -822,6 +817,17 @@ EOF
 
 ## Out of scope / non-goals
 - <FILL: what this story deliberately does NOT do>
+EOF
+}
+
+# story_emit_fix_the_class: the "## Fix the class" section a fix or hotfix story carries, written once for both the
+# development and the analysis skeleton (the bridge keeps the same block once, in StoryBodyTemplate).
+story_emit_fix_the_class() {
+  cat <<EOF
+## Fix the class
+- **Invariant violated:** <FILL: the rule that was broken, stated so it holds for the whole class>
+- **Sweep:** <FILL: the other call sites where the same mistake could recur, and how each was checked>
+- **Chokepoint:** <FILL: the one place that now closes the whole class, and the test that locks it>
 EOF
 }
 
@@ -856,13 +862,8 @@ $STORY_ANALYSIS_MARKER
 EOF
   case "${1:-}" in
     fix|hotfix)
-      cat <<EOF
-
-## Fix the class
-- **Invariant violated:** <FILL: the rule that was broken, stated so it holds for the whole class>
-- **Sweep:** <FILL: the other call sites where the same mistake could recur, and how each was checked>
-- **Chokepoint:** <FILL: the one place that now closes the whole class, and the test that locks it>
-EOF
+      echo
+      story_emit_fix_the_class
       ;;
   esac
 }

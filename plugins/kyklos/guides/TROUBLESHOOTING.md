@@ -207,6 +207,8 @@ and launch the project again. The removal is then only reported, never refused. 
 
 **What to do:** fix the named cause and end the turn again. The guard's only off switch is `CONTINUE_GUARD=off`.
 
+The line is recognised in English (`Blocked on you:`), Italian (`Bloccato su di te:`, `Bloccato da te:`) and Spanish (`Bloqueado por ti:`, `Bloqueado por usted:`), for each language that `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) turns on. A line in a language that is off, or without its colon, is not read as the owner-blocker question at all: the stop is then judged like any other.
+
 ## Stop blocked: your closing message says something waits on the owner
 
 **Message:** `BLOCKED (continue-guard): your closing message says something waits on the owner, and that claim does not hold now: <cause> ...`, or `BLOCKED (ask-user-guard): your question says something waits on the owner, and that claim does not hold now: <cause> ...` for a question asked through Claude Code's question tool.
@@ -219,6 +221,8 @@ and launch the project again. The removal is then only reported, never refused. 
 - **<item> is blocked on you, but the message does not carry the full link of its asking note**: write the link the message names.
 
 Every refusal ends with the owner's items blocked on them now, each with its asking note's link, or says that nothing is blocked on them.
+
+The claim is read in English, Italian and Spanish, for each language that `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) turns on ("La storia 12 aspetta la tua decisione.", "La historia 12 espera tu decisión."). An Italian or Spanish claim is refused for the same causes as an English one.
 
 **What to do:** ask on the story first with `story ask <n> --file <file> --searched "<what you looked at>"`, which posts the note and blocks the story on it in one step; then name the story and link the note in full. If nothing really waits on the owner, remove the claim from the message, or say so plainly in the same clause ("nothing is waiting on you", "items waiting on you: none"). A status report that claims nothing ("still waiting on the pipeline") is never checked. The guard's only off switch is `CONTINUE_GUARD=off`.
 

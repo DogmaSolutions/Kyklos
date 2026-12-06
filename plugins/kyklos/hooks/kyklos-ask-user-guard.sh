@@ -26,7 +26,8 @@ kyklos_control_off "${KYKLOS_ASK_USER_GUARD:-}" && exit 0
 INPUT="$(cat || true)"
 command -v jq >/dev/null 2>&1 || exit 0
 # SHARED prohibited-prioritization detector — the SAME one the continue-guard applies to plain-prose questions
-# at Stop. If the lib is unavailable, the inline pattern below is used instead; it is NOT kept in step with the lib.
+# at Stop; its phrases (and the ones this guard asks through it, from rulebook.sh) come from the catalogs of the shared
+# rulebook. A detector that does not load refuses every question below, naming the file (fail closed).
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ask-detect.sh" 2>/dev/null || true
 
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/override-marker.sh"   # override_take: the scoped, expiring one-shot override
@@ -53,7 +54,10 @@ _ask_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The question as written (case kept, so links and project paths read as they are), one line per part.
 _ask_raw="$(printf '%s' "$INPUT" | jq -r '[(.tool_input.questions[]? | .question, (.options[]?.label // empty), (.options[]?.description // empty))] | join("\n")' 2>/dev/null || true)"
 if ! { . "$_ask_here/lib/require-lib.sh" && require_lib "$_ask_here/lib/owner-block-check.sh" owner_claim_verify owner_block_verify; } 2>/dev/null; then
-  if printf '%s' "$_ask_raw" | grep -ciE '(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)' >/dev/null; then
+  # A question that reads as addressed to the owner (or that cannot be read, the phrase reader missing too) is refused.
+  _ask_hint=0
+  if command -v kyklos_phrase_match >/dev/null 2>&1; then kyklos_phrase_match owner-claim-hint "$_ask_raw"; _ask_hint=$?; fi
+  if [ "$_ask_hint" -ne 1 ]; then
     ask_block "your question says something waits on you, but the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so the claim cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
   fi
 elif ! { command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$Q"; } && ! owner_claim_verify "$_ask_raw"; then
@@ -69,12 +73,11 @@ fi
 # AUTHORIZATION — that was the exact hole a real user hit. A genuine authorization is a DIRECT yes/no on ONE action
 # ("Should I publish X to nuget.org?" / "How should I proceed?" + a destructive option) and carries none of these
 # preference tells, so it still passes. Escape for a true edge case: the one-shot ask-user-ok marker above.
-_ask_hit=1
-if command -v ask_prohibited_prioritization >/dev/null 2>&1; then
-  ask_prohibited_prioritization "$Q" && _ask_hit=0
-else
-  printf '%s' "$Q" | grep -cE 'prefer|keep rolling|prioriti|in (what|which) order|(which|what|where) .{0,40}(next|first)|which (of (these|those|the|them)|would you|one )|(next|first) (task|item|story|issue|step)|should i (continue|keep going|keep rolling)|(do|would) you want me to|continue autonomous|pause here|take on next|which should i (do|take|start|work|tackle|proceed)' >/dev/null && _ask_hit=0
+if ! command -v ask_prohibited_prioritization >/dev/null 2>&1; then
+  ask_block "the question detector (hooks/lib/ask-detect.sh) did not load, so no question can be judged (a broken install: reinstall or repin the kyklos plugin)."
 fi
+_ask_hit=1
+ask_prohibited_prioritization "$Q" && _ask_hit=0
 if [ "$_ask_hit" = 0 ]; then
   reason="this reads as a PRIORITIZATION / PREFERENCE question (which task next · in what order · your preference · keep-rolling-or · continue-autonomous-or-pause) — a DISGUISED stop. Naming an always-stop task as one of the options does NOT make it an always-stop question. The standing directive: YOU decide the sequence by DEPENDENCY + EFFICIENCY and KEEP ROLLING; the user does not rank your queue and intervenes proactively. If you genuinely must AUTHORIZE a SINGLE always-stop ACTION, ask a DIRECT yes/no on THAT action (never a which/prefer/next/order choice), or bash ${OVERRIDE_MARKER_CLI} set ask-user-ok <your-working-folder> in a SEPARATE prior step."
   reason="$(kyklos_json_escape "$reason")"
@@ -102,7 +105,8 @@ if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker
 fi
 
 # Genuine ALWAYS-STOP / hard-blocker signals -> ALLOW the question.
-if printf '%s' "$Q" | grep -cE 'publish|nuget\.org|make .*(public|private)|public (mirror|github)|revoke|destroy|delete .*(project|token|branch|tag|subgroup|repo)|drop .*(project|token|branch|tag)|rename .*(project|subgroup)|move .*(project|subgroup)|fleet-wide (block|gate|hard)|new .*blocking gate|irreversib|break-glass|production (deploy|secret)|force[- ]?push' >/dev/null; then
+# (A phrase table that cannot be read allows none: the question is refused below, the stricter answer.)
+if kyklos_phrase_match always-stop-action "$Q"; then
   exit 0
 fi
 

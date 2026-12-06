@@ -75,6 +75,24 @@ _owner_block_note() { printf '[kyklos] owner-block check: %s\n' "$1" >&2; }
 
 owner_block_home_project() { printf '%s' "${STORY_GITLAB_PROJECT:-${CONTINUE_GUARD_PROJECT:-${KYKLOS_ISSUES_PROJECT:-}}}"; }
 
+# _owner_block_budget -> the overall read time in whole seconds (OWNER_BLOCK_BUDGET_SECONDS; 40 when unset or not a
+# number).
+_owner_block_budget() {
+    case "${OWNER_BLOCK_BUDGET_SECONDS:-}" in ''|*[!0-9]*) printf '40' ;; *) printf '%s' "$OWNER_BLOCK_BUDGET_SECONDS" ;; esac
+}
+
+# _owner_block_clock_ms -> the time in milliseconds the read budget is measured on: the shell's EPOCHREALTIME (bash 5),
+# so the first read, made a few milliseconds after the clock is taken, is never counted as a whole second spent; where
+# the shell has no EPOCHREALTIME, SECONDS in whole seconds, as before.
+_owner_block_clock_ms() { _owner_block_ms_of "${EPOCHREALTIME:-}"; }
+
+# _owner_block_ms_of <EPOCHREALTIME text or empty> -> milliseconds: the text kept to its digits (its separator follows
+# the locale, a dot or a comma; six decimals), or SECONDS times 1000 when the text is empty.
+_owner_block_ms_of() {
+    local now="${1//[!0-9]/}"
+    if [ -n "$now" ]; then printf '%s' "$((10#$now / 1000))"; else printf '%s' "$((SECONDS * 1000))"; fi
+}
+
 owner_block_command() {
     local prefix=""
     [ -n "${3:-}" ] && [ "${3:-}" != "$(owner_block_home_project)" ] && prefix="STORY_GITLAB_PROJECT=$3 "
@@ -184,17 +202,19 @@ _owner_block_judge() {
 
 owner_block_judge() {
     local closing="${1:-}" links="${1:-}
-${2:-}" strict="${3:-0}" items started="$SECONDS" budget="${OWNER_BLOCK_BUDGET_SECONDS:-40}"
+${2:-}" strict="${3:-0}" items budget
     [ -n "$closing" ] || return 0
-    case "$budget" in ''|*[!0-9]*) budget=40 ;; esac
     if ! command -v jq >/dev/null 2>&1 || ! command -v perl >/dev/null 2>&1; then
         printf 'refuse\t?\t\t\tjq or perl is missing, so the items it names cannot be checked\n'; return 0
     fi
     items="$(owner_block_items "$closing")" || { printf 'refuse\t?\t\t\tthe question reader failed, so the items it names cannot be checked\n'; return 0; }
-    _owner_block_judge_items "$items" "$closing" "$links" "$strict" "$started" "$budget"
+    # The budget is the time of the reads: its clock starts once the items are known, so the question reader's own time
+    # never uses it up.
+    budget="$(_owner_block_budget)"
+    _owner_block_judge_items "$items" "$closing" "$links" "$strict" "$(_owner_block_clock_ms)" "$budget"
 }
 
-# _owner_block_judge_items <items> <closing> <link texts> <strict> <start SECONDS> <budget> -> the verdict lines of
+# _owner_block_judge_items <items> <closing> <link texts> <strict> <start ms> <budget seconds> -> the verdict lines of
 # owner_block_judge for the given "<iid>TAB<project>" items (shared by the question check and the claim check).
 _owner_block_judge_items() {
     local items="$1" closing="$2" links="$3" strict="$4" started="$5" budget="$6" iid qp proj line home cause
@@ -202,7 +222,7 @@ _owner_block_judge_items() {
     while IFS=$'\t' read -r iid qp; do
         [[ "$iid" =~ ^[0-9]+$ ]] || continue
         proj="${qp:-$home}"
-        if [ $((SECONDS - started)) -ge "$budget" ]; then
+        if [ $(($(_owner_block_clock_ms) - started)) -ge $((10#$budget * 1000)) ]; then
             line="$(printf 'refuse\t%s\t%s\t\tit was not read: the reads took longer than %s seconds in all' "$iid" "$proj" "$budget")"
         else
             line="$(_owner_block_judge "$iid" "$proj" "$qp" "$strict" "$(_owner_block_link "$iid" "$closing")")"
@@ -422,7 +442,8 @@ owner_claim_verify() {
     [ -n "$text" ] || return 0
     home="$(owner_block_home_project)"
     if ! command -v jq >/dev/null 2>&1 || ! command -v perl >/dev/null 2>&1; then
-        printf '%s' "$text" | grep -ciE '(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)' >/dev/null || return 0
+        kyklos_phrase_match owner-claim-hint "$text"
+        [ "$?" -eq 1 ] && return 0
         OWNER_CLAIM_REFUSAL=" jq or perl is missing, so a message that says something waits on you cannot be checked."; return 1
     fi
     if ! detected="$(printf '%s' "$text" | perl "$_OWNER_BLOCK_HERE/story-ask-detect.pl" 2>/dev/null)"; then
@@ -436,7 +457,7 @@ owner_claim_verify() {
         [ -n "$n" ] && msg="$msg note $n is named by its number only: give the full link of each asking note as the tracker prints it (.../-/issues/<n>#note_$n, or .../-/work_items/<n>#note_$n on current GitLab versions)."
     done < <(printf '%s\n' "$detected" | awk '$1 == "claimnote" && $3 == "bare" { print $2 }')
     items="$(_owner_block_items_of claim "$text")" || { OWNER_CLAIM_REFUSAL=" the question reader failed, so the items it names cannot be checked."; return 1; }
-    judged="$(_owner_block_judge_items "$items" "$text" "$text" 1 "$SECONDS" "$(case "${OWNER_BLOCK_BUDGET_SECONDS:-40}" in ''|*[!0-9]*) echo 40 ;; *) echo "${OWNER_BLOCK_BUDGET_SECONDS:-40}" ;; esac)")"
+    judged="$(_owner_block_judge_items "$items" "$text" "$text" 1 "$(_owner_block_clock_ms)" "$(_owner_block_budget)")"
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         iid="$(printf '%s' "$line" | cut -f2)"; proj="$(printf '%s' "$line" | cut -f3)"

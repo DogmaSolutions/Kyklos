@@ -1,0 +1,209 @@
+# >>> kyklos conversation phrases, written from the phrase catalogs (change a catalog under Rules/Phrases, then write the table again)
+# Do not edit: the settings tests write this file again and fail on any difference.
+# Columns: key, language, pattern (separated by one tab). {{owner}} is filled at run time with the owner names.
+# The @default-languages line holds the default language list; an @engines line names the engines that read the key after it.
+@default-languages	*	en;it;es
+@engines	prioritization-question	grep
+prioritization-question	en	prefer|preference|keep (on )?rolling|keep going|prioriti[sz]|in (what|which) order|(which|what|where|how) [^?]{0,40}(next|first)|(which|what) (of (these|those|the|them)|one )|(next|first) (task|item|story|issue|step|thing)|should i (continue|keep going|keep rolling|keep at)|shall i (continue|keep going|keep rolling)|want me to (keep|continue|keep going|keep rolling)|continue autonomous|pause here|take on next|which should i (do|take|start|work|tackle|proceed)|do you want me to [^?]{0,60}(\bor\b|,)|\bor (step back|stand by|hold off|wait|pause|review first|breathe|rest|hold\b)|(finish|continue|proceed|build|work|drive|do|point|start) [^?]{0,50}\bor\b [^?]{0,40}(step back|stand by|stop|pause|hold|wait|review|first|rest|breathe)|so you can (breathe|rest|decide|think|catch)|ready to (proceed|continue|move|build|go)\b|review [^?]{0,20}(first|specs)|where to (point|go|focus)
+prioritization-question	it	preferisc|preferenz|prioritizz|(^|[.!?][[:space:]]+)(quale|quali|che|cosa) [^?.!]{0,40}priorit(a|à)[^?.!]{0,40}(\?|？)|in (che|quale) ordine|(^|[.!?][[:space:]]+)(quale|quali|cosa|che cosa|dove|come) [^?.!]{0,40}(dopo|per primo|per prima|successiv)[^?.!]{0,60}(\?|？)|(prossim[oa]|primo|prima) (attivit(a|à)|compito|storia|issue|passo|elemento|punto)[^.!?]{0,60}(\?|？)|(attivit(a|à)|compito|storia|issue|passo|elemento|punto) successiv[oa][^.!?]{0,60}(\?|？)|(devo|dovrei|posso) (continuare|proseguire|andare avanti)|vuoi che (continui|prosegua|vada avanti)|vuole che (continui|prosegua|vada avanti)|(ti va|le va|va bene|ti sta bene|sei d'accordo|(e|è) d'accordo|desideri|desidera|ti serve|vorresti|vorrebbe)( che| se)?( io)? (continui|prosegua|vada avanti|continuo|proseguo|vado avanti)|(continu|prosegu|finisc|complet|lavor)[a-z]* [^?]{0,50}\bo\b [^?]{0,40}(ferm|pausa|aspett|attend|prima\b)|(^|[.!?][[:space:]]+)(continuo|proseguo|vado avanti) con [^.!?]{0,80}(\?|？)|continu(o|are) in autonomia|mi fermo qui|vuoi che [^?]{0,60}(\bo\b|,)|(quale|quali) (di (questi|queste|quelli|quelle)|tra)|da (dove|quale) (comincio|inizio|parto)
+prioritization-question	es	prefier|preferenc|prioriz|prioric|(¿[[:space:]]*(qu(e|é)|cu(a|á)l|cu(a|á)les)|(^|[.!?][[:space:]]+)(qué|cuál|cuáles)) [^?.!]{0,40}priorid[^?.!]{0,40}(\?|？)|en (que|qué) orden|(¿[[:space:]]*(qu(e|é)|c(o|ó)mo|d(o|ó)nde|cu(a|á)l|cu(a|á)les)|(^|[.!?][[:space:]]+)(qué|cómo|dónde|cu(a|á)l|cu(a|á)les)) [^?.!]{0,40}(despu(e|é)s|primero|a continuaci(o|ó)n|siguiente)[^?.!]{0,60}(\?|？)|(siguiente|pr(o|ó)xim[oa]|primer[oa]?) (tarea|historia|issue|paso|elemento|actividad|punto)[^.!?]{0,60}(\?|？)|(debo|deber(i|í)a|puedo|sigo) (continuando|continuar|seguir|proseguir)|quieres que (contin(u|ú)e|siga)|quiere que (contin(u|ú)e|siga)|(te parece bien|le parece bien|te va bien|le va bien|est(a|á)s de acuerdo en|est(a|á) de acuerdo en|te importa si|le importa si|deseas|desea|necesitas|necesita)( que| si)? (contin(u|ú)e|contin(u|ú)o|siga|sigo|prosiga|prosigo)|(sigo|contin(u|ú)o|termino|avanzo)[a-z]* [^?]{0,50}\bo\b [^?]{0,40}(paramos|par(o|ar)\b|me detengo|nos detenemos|detenerme|esper(o|ar|amos)\b|pausa|primero)|(¿|^|[.!?][[:space:]]+)[[:space:]]*(contin(u|ú)o|sigo|prosigo) con [^.!?]{0,80}(\?|？)|continuar de forma aut(o|ó)noma|me detengo aqu(i|í)|quieres que [^?]{0,60}(\bo\b|,)|(cu(a|á)l|cu(a|á)les) (de (estas|estos|ellas|ellos)|entre)|por (d(o|ó)nde|cu(a|á)l) (empiezo|comienzo)
+@engines	owner-blocker-marker	awk,perl
+owner-blocker-marker	en	blocked on you:
+owner-blocker-marker	it	bloccat(o|a|i|e) (su di|da) (te|lei):
+owner-blocker-marker	es	bloquead(o|a|os|as) por (ti|usted):
+@engines	trailing-question	grep
+trailing-question	en	\?[[:space:]"'`*)]*$
+trailing-question	it	？[[:space:]"'`*)]*$
+trailing-question	es	？[[:space:]"'`*)]*$
+@engines	owner-claim-hint	grep
+owner-claim-hint	en	(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)
+owner-claim-hint	it	(da|su|per) (te|lei)\b|(la tua|la sua|il tuo|il suo) (decisione|risposta|spunta|approvazione|scelta|revisione|conferma)|tocca a (te|lei)
+owner-claim-hint	es	(de|por|para) (ti|usted)\b|(tu|su) (decisi(o|ó)n|respuesta|aprobaci(o|ó)n|elecci(o|ó)n|revisi(o|ó)n|confirmaci(o|ó)n)|te toca|le toca
+@engines	always-stop-action	grep
+always-stop-action	en	publish|nuget\.org|make .*(public|private)|public (mirror|github)|revoke|destroy|delete .*(project|token|branch|tag|subgroup|repo)|drop .*(project|token|branch|tag)|rename .*(project|subgroup)|move .*(project|subgroup)|fleet-wide (block|gate|hard)|new .*blocking gate|irreversib|break-glass|production (deploy|secret)|force[- ]?push
+always-stop-action	it	pubblic|nuget\.org|rend(i|ere) .*(pubblic|privat)|revoc(a|are|o|hi)\b|distrugg|(elimin|cancell)(a|are|o|i|ino|iamo|ato|ata|ati|ando)\b .*(progett|token|branch|ramo|tag|sottogrupp|repo)|rinomin[a-z]* .*(progett|sottogrupp)|spost[a-z]* .*(progett|sottogrupp)|(deploy|rilascio|rilasciare|rilascia|rilascio) in produzione|irreversibil|push forzato
+always-stop-action	es	public(ar|o|a|amos|aci(o|ó)n)\b|publiqu(e|emos)|nuget\.org|ha(cer|ce|go|ga|gamos) .*(p(u|ú)blic|privad)|revoc(a|ar|o)\b|destru(i|ye)|(elimin|borr)(a|ar|o|amos|e|emos|ado|ada|ando)\b .*(proyecto|token|rama|branch|etiqueta|tag|subgrupo|repo)|renombr[a-z]* .*(proyecto|subgrupo)|mov(er|e)[a-z]* .*(proyecto|subgrupo)|irreversibl|(despliegue|desplegar|despliego|desplegamos) en producci(o|ó)n|push forzado|forzar (el )?push
+@engines	question-end	perl
+question-end	en	\?["')*_\]]*\s*$
+question-end	it	？["')*_\]]*\s*$
+question-end	es	？["')*_\]]*\s*$
+@engines	question-direct	perl
+question-direct	en	\b(you|your|yours)\b|\b(should|shall|may|can|could) (i|we)\b|\b(ok|okay|fine|alright) (to|if|with)\b|\bapprov|\bagree|\bconfirm|\bdecid|\bdecision|\bprefer
+question-direct	it	\b(?:tu|te|ti|tuo|tua|tuoi|lei|suo|sua)\b|\b(?:devo|dovrei|posso|possiamo|dobbiamo|vuoi|vuole)\b|\b(?:va bene|d'accordo)\s+(?:se|che|per)\b|\b(?:scegli|sceglie|puoi|potresti|potrebbe|vorresti|vorrebbe)\b|\bapprov|\bconferm|\bdecid|\bdecision|\bprefer
+question-direct	es	\b(?:t(?:u|ú)|ti|te|usted|ustedes|tuy[oa]s?)\b|\b(?:debo|deber(?:i|í)a|puedo|podemos|quieres|quiere)\b|\b(?:vale|de acuerdo)\s+(?:si|que|con|para)\b|\b(?:eliges|elige|elegir(?:i|í)as|puedes|puede|podr(?:i|í)as|podr(?:i|í)a)\b|\baprob|\baprueb|\bconfirm|\bdecid|\bdecisi|\bprefer
+@engines	question-weak	perl
+question-weak	en	\bwhich\b|\bwhether\b
+question-weak	it	\b(?:quale|quali|qual)\b
+question-weak	es	\bcu(?:a|á)l(?:es)?\b
+@engines	question-generic	perl
+question-generic	en	\banything else\b|\bany (other|more|further) questions\b
+question-generic	it	\bqualcos(?:'|a d')altro\b|\b(?:altre|ulteriori) domande\b|\bc'(?:e|è) (?:altro|dell'altro)\b
+question-generic	es	\balgo m(?:a|á)s\b|\b(?:otras|m(?:a|á)s) preguntas\b|\balguna otra (?:cosa|pregunta)\b
+@engines	question-continue	perl
+question-continue	en	^\W*(?:(?:do|would) you (?:want|like) me to|(?:should|shall|may|can) (?:i|we)|(?:want|ok|okay) (?:me )?to|ok if i)?\s*(?:continue|proceed|go on|keep going|carry on|go ahead|move on)(?:\s+(?:now|then|with (?:the )?next(?: one| item| step)?|with the rest))?\s*\?["')*_\]]*\s*$
+question-continue	it	^\W*(?:(?:vuoi|vuole|volete) che|devo|posso|dobbiamo|possiamo|va bene se)?\s*(?:continu(?:o|i|are|iamo)|proced(?:o|a|ere|iamo)|vad(?:o|a) avanti|andiamo avanti|prosegu(?:o|a|ire|iamo))(?:\s+(?:ora|adesso|allora|con il prossimo|con la prossima|con il resto))?\s*(?:\?|？)["')*_\]]*\s*$
+question-continue	es	^\W*(?:(?:quieres|quiere|quieren) que|debo|puedo|podemos|sigo)?\s*(?:contin(?:u|ú)(?:o|e|ar|amos)|proced(?:o|a|er|emos)|sig(?:o|a)(?: adelante)?|seguimos|avanz(?:o|ar))(?:\s+(?:ahora|entonces|con el siguiente|con la siguiente|con el resto))?\s*(?:\?|？)["')*_\]]*\s*$
+@engines	recommendation	perl
+recommendation	en	\b(recommend|suggest|propose|i'd|i would|my pick|my choice)\b
+recommendation	it	\b(?:consiglio|suggerisco|propongo|raccomando|la mia scelta|sceglierei)\b
+recommendation	es	\b(?:recomiendo|sugiero|propongo|mi elecci(?:o|ó)n|elegir(?:i|í)a)\b
+@engines	owner-reference	perl
+owner-reference	en	(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?
+owner-reference	it	(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b
+owner-reference	es	(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b
+@engines	who	perl
+who	en	(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))
+who	it	(?:\b(?:te|tu|ti|tuo|tua|lei|suo|sua)\b|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b))
+who	es	(?:\b(?:ti|t(?:u|ú)|usted|tuy[oa])\b|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b))
+@engines	second-person	perl
+second-person	en	\b(?:you|your|yours|yourself)\b
+second-person	it	\b(?:tu|te|ti|tuo|tua|tuoi|lei|suo|sua)\b
+second-person	es	\b(?:t(?:u|ú)|ti|te|tuy[oa]s?|usted|ustedes|contigo)\b
+@engines	act	perl
+act	en	(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart)
+act	it	(?:decid|spunt|rispond|approv|conferm|rived|scegl|accett|riavvi|rilanc)\w*
+act	es	(?:decid|respond|contest|aprueb|aprob|confirm|elij|eleg|acept|reinici|fusion)\w*
+@engines	decision-noun	perl
+decision-noun	en	(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?)
+decision-noun	it	(?:decision[ei]|rispost[ae]|spunt[ae]|approvazion[ei]|scelt[ae]|revision[ei]|conferm[ae]|via libera|parere|input|ok|domand[ae])
+decision-noun	es	(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?)
+@engines	claim-tell-wait-on	perl
+claim-tell-wait-on	en	\b(?:wait|waits|waiting|waited|pending|outstanding|blocked|held|parked|stuck)\s+(?:on|for|with)\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))
+claim-tell-wait-on	it	\b(?:attende|aspetta|attendono|aspettano|in attesa|bloccat[oaie]|ferm[oaie]|sospes[oaie])\s+(?:su|da|di|per)\s+(?:di\s+)?(?:(?:\b(?:te|tu|ti|tuo|tua|lei|suo|sua)\b|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b)))
+claim-tell-wait-on	es	\b(?:espera|esperan|esperando|pendiente|pendientes|bloquead[oa]s?|detenid[oa]s?|parad[oa]s?)\s+(?:de|por|a|en)\s+(?:(?:\b(?:ti|t(?:u|ú)|usted|tuy[oa])\b|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b)))
+@engines	claim-tell-await	perl
+claim-tell-await	en	\bawait(?:s|ing)?\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))
+claim-tell-await	it	\b(?:attend(?:o|e|ono)|aspett(?:o|a|ano)|(?:resto|rimango|sono) in attesa (?:di|della|del|di una|di un))\s+(?:la\s+|il\s+|una\s+|un\s+)?(?:tua|tuo|sua|suo)\b
+claim-tell-await	es	\b(?:aguard|esper)(?:o|a|an|ando)\s+(?:tu|su|tus|sus)\b|\bespero (?:a )?que\s+(?:me\s+)?(?!(?:todas|estas|esas|aquellas|otras|ellas|unas|algunas|varias|muchas|pocas|nuevas|ambas|cosas|veces|tres|seis|antes|mientras)\b)\w{2,30}(?:es|as)\b|\b(?:quedo|me quedo|sigo) a la espera de\s+(?:tu|su|tus|sus)\b|\bme quedo esperando\s+(?:tu|su|tus|sus|una?\s+\S+\s+tuy[oa])\b
+@engines	claim-tell-pending-your	perl
+claim-tell-pending-your	en	\bpending\s+your\b
+claim-tell-pending-your	it	\bin attesa (?:della|del|di una|di un) (?:tua|tuo|sua|suo)\b|\b(?:resta|rimane) da fare\b[^.;]{0,40}\bda parte (?:tua|sua)\b|\b(?:resta|rimane)\s+(?:ancora\s+)?(?:pendente|in sospeso)\s+(?:la tua|il tuo|la sua|il suo)\b
+claim-tell-pending-your	es	\bpendientes?\s+(?:de\s+)?(?:tu|su)\b|\bpendientes?\b[^.;]{0,40}\bpor (?:tu|su) parte\b|\ben espera de\s+(?:tu|su|tus|sus|una?\s+\S+\s+tuy[oa])\b
+@engines	claim-tell-pending-owner	perl
+claim-tell-pending-owner	en	\bpending\s+(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)
+claim-tell-pending-owner	it	\bin attesa\s+(?:di\s+)?(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b)
+claim-tell-pending-owner	es	\bpendientes?\s+(?:de\s+)?(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b)
+@engines	claim-tell-until-someone	perl
+claim-tell-until-someone	en	\b(?:until|pending|before)\s+(?:someone|somebody|anyone|a\s+person)\s+\w+
+claim-tell-until-someone	it	\b(?:finch(?:e|é)|prima che)\s+(?:qualcuno|una persona)\s+\w+
+claim-tell-until-someone	es	\b(?:hasta que|antes de que)\s+(?:alguien|una persona)\s+\w+
+@engines	claim-tell-open-for	perl
+claim-tell-open-for	en	\b(?:still\s+)?open\s+(?:questions?\s+)?for\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))
+claim-tell-open-for	it	\b(?:domand[ae]\s+)?apert[oaie]\s+per\s+(?:(?:\b(?:te|tu|ti|tuo|tua|lei|suo|sua)\b|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b)))
+claim-tell-open-for	es	\b(?:preguntas?\s+)?abiert[oa]s?\s+para\s+(?:(?:\b(?:ti|t(?:u|ú)|usted|tuy[oa])\b|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b)))
+@engines	claim-tell-decision-for	perl
+claim-tell-decision-for	en	\b(?:(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?))\s+for\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))
+claim-tell-decision-for	it	\b(?:(?:decision[ei]|rispost[ae]|spunt[ae]|approvazion[ei]|scelt[ae]|revision[ei]|conferm[ae]|via libera|parere|input|ok|domand[ae]))\s+per\s+(?:(?:\b(?:te|tu|ti|tuo|tua|lei|suo|sua)\b|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b)))
+claim-tell-decision-for	es	\b(?:(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?))\s+para\s+(?:(?:\b(?:ti|t(?:u|ú)|usted|tuy[oa])\b|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b)))
+@engines	claim-tell-decision-open	perl
+claim-tell-decision-open	en	(?:\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))(?:\s+\S+){0,3}\s+(?:(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?))\s+(?:is|are)\s+(?:still\s+)?(?:open|pending|outstanding|needed|required|awaited|due|missing)\b
+claim-tell-decision-open	it	\b(?:tua|tuo|tue|tuoi|sua|suo)\s+(?:(?:decision[ei]|rispost[ae]|spunt[ae]|approvazion[ei]|scelt[ae]|revision[ei]|conferm[ae]|via libera|parere|input|ok|domand[ae]))\s+(?:(?:è|e'|sono)\s+)?(?:ancora\s+)?(?:apert[oaie]|in sospeso|necessari[oaie]|richiest[oaie]|attes[oaie]|mancant[ei])\b
+claim-tell-decision-open	es	\b(?:tu|su|tus|sus)\s+(?:(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?))\s+(?:(?:est(?:a|á)|est(?:a|á)n|sigue|siguen)\s+)?(?:todav(?:i|í)a\s+)?(?:abiert[oa]s?|pendientes?|necesari[oa]s?|requerid[oa]s?)\b
+@engines	claim-tell-needs-from	perl
+claim-tell-needs-from	en	\b(?:needs?|requires?|awaits?)\b(?:\s+\S+){0,5}?\s+(?:from\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))|your\b)
+claim-tell-needs-from	it	\b(?:serve|servono|richiede|richiedono|necessita|manca|mancano|occorre|occorrono|ho bisogno)\b(?:\s+\S+){0,5}?\s+(?:da\s+(?:(?:\b(?:te|tu|ti|tuo|tua|lei|suo|sua)\b|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b)))|(?:la tua|il tuo|la sua|il suo|una tua|un tuo|della tua|del tuo|della sua|del suo)\b)
+claim-tell-needs-from	es	\b(?:necesita|necesitan|necesito|requiere|requieren|falta|faltan)\b(?:\s+\S+){0,5}?\s+(?:de\s+(?:(?:\b(?:ti|t(?:u|ú)|usted|tuy[oa])\b|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b)))|(?:tu|su)\b)
+@engines	claim-tell-needs-to	perl
+claim-tell-needs-to	en	\b(?:needs?|requires?)\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))\s+to\b
+claim-tell-needs-to	it	\bserve che\s+(?:tu|lei)\b
+claim-tell-needs-to	es	\b(?:necesit(?:o|a|amos)|hace falta) que\s+(?:(?:t(?:u|ú)|usted)\b|(?:me\s+|nos\s+)?(?!(?:todas|estas|esas|aquellas|otras|ellas|unas|algunas|varias|muchas|pocas|nuevas|ambas|cosas|veces|tres|seis|antes|mientras)\b)\w{2,30}(?:es|as)\b)
+@engines	claim-tell-has-to	perl
+claim-tell-has-to	en	(?:\byou\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))\s+(?:still\s+|also\s+|now\s+|first\s+)?(?:have|has|need|needs|must|should)\s+to\b
+claim-tell-has-to	it	\b(?:tu\s+)?(?:devi|dovresti)\b|\b(?:lei|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b))\s+(?:deve|dovrebbe)\b
+claim-tell-has-to	es	\b(?:t(?:u|ú)\s+)?(?:debes|deber(?:i|í)as|tienes que)\b|\b(?:usted|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b))\s+(?:debe|deber(?:i|í)a|tiene que)\b
+@engines	claim-tell-must-act	perl
+claim-tell-must-act	en	(?:\byou\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))\s+(?:still\s+|also\s+|now\s+|first\s+)?(?:must|should|can)\s+(?:still\s+)?(?:(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart))\b
+claim-tell-must-act	it	\b(?:puoi|potresti|devi)\s+(?:ancora\s+)?(?:(?:decid|spunt|rispond|approv|conferm|rived|scegl|accett|riavvi|rilanc)\w*)\b
+claim-tell-must-act	es	\b(?:puedes|podr(?:i|í)as|debes)\s+(?:todav(?:i|í)a\s+)?(?:(?:decid|respond|contest|aprueb|aprob|confirm|elij|eleg|acept|reinici|fusion)\w*)\b
+@engines	claim-tell-only-you	perl
+claim-tell-only-you	en	\bonly\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))\s+can\b
+claim-tell-only-you	it	\bsolo\s+(?:tu|lei|(?:(?:\b(?:il|lo|la|al|allo|alla|del|dello|della|dal|dallo|dalla)\s+|\b(?:l|dell|dall|all|sull)')?@?\b(?:{{owner}})\b))\s+pu(?:o|ò|oi)\b
+claim-tell-only-you	es	\bs(?:o|ó)lo\s+(?:t(?:u|ú)|usted|(?:(?:\b(?:el|la|al|del)\s+)?@?\b(?:{{owner}})\b))\s+pued(?:es|e)\b
+@engines	claim-tell-ownership	perl
+claim-tell-ownership	en	\b(?:is|are)\s+(?:now\s+|still\s+)?yours\b|\byour\s+(?:move|turn)\b
+claim-tell-ownership	it	(?:\bè|\be')\s+(?:ora\s+|ancora\s+)?(?:tu[oa]|sua|suo)\b|\b(?:tocca|spetta) a (?:te|lei)\b|\bla palla (?:e|è) a te\b
+claim-tell-ownership	es	\bes\s+(?:ahora\s+)?tuy[oa]\b|\bson\s+tuy[oa]s\b|\bte toca\b|\ble toca\b|\btu turno\b
+@engines	claim-tell-your-call	perl
+claim-tell-your-call	en	\byour\s+(?:own\s+)?call\b|\bup\s+to\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))|\bover\s+to\s+(?:(?:\byou\b|\byour\b|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?)))|\byours\s+to\s+\w+|\bin\s+your\s+court\b
+claim-tell-your-call	it	\b(?:decidi tu|scegli tu|sta a (?:te|lei)|dipende da (?:te|lei)|dipende dalla (?:tua|sua)|a tua discrezione)\b
+claim-tell-your-call	es	\b(?:t(?:u|ú) decides|decides t(?:u|ú)|depende de (?:ti|usted)|depende de (?:tu|su) (?:(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?))|est(?:a|á) en tus manos|a tu criterio)\b
+@engines	claim-tell-is-your-decision	perl
+claim-tell-is-your-decision	en	\b(?:is|are|stays?|remains?)\s+(?:still\s+)?(?:your|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))\s+(?:decision|call|choice)\b
+claim-tell-is-your-decision	it	(?:\bè|\be'|\bresta|\brimane)\s+(?:ancora\s+)?(?:una\s+)?(?:tua|sua)\s+(?:decisione|scelta)\b
+claim-tell-is-your-decision	es	\b(?:es|sigue siendo)\s+(?:tu|su)\s+(?:decisi(?:o|ó)n|elecci(?:o|ó)n)\b
+@engines	claim-tell-until-you	perl
+claim-tell-until-you	en	\b(?:until|before)\s+(?:(?:you|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))\s+(?:\w+\s+)?(?:(?:(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart))|tick|act|look|reply|say|give|add|set|power|start|run)\w*|(?:your|(?:(?:\bthe\s+)?@?\b(?:{{owner}})\b(?:'s)?))\s+(?:(?:(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?))))\b
+claim-tell-until-you	it	\b(?:finch(?:e|é)|prima che)\s+(?:tu\s+|lei\s+)?(?:non\s+)?(?:mi\s+|ci\s+)?(?:(?:(?:decid|spunt|rispond|approv|conferm|rived|scegl|accett|riavvi|rilanc)\w*)|dia|dai|dica|guardi)\b|\bfino (?:al|alla) (?:tuo|tua|suo|sua) (?:(?:decision[ei]|rispost[ae]|spunt[ae]|approvazion[ei]|scelt[ae]|revision[ei]|conferm[ae]|via libera|parere|input|ok|domand[ae]))\b
+claim-tell-until-you	es	\b(?:hasta que|antes de que)\s+(?:t(?:u|ú)\s+|usted\s+)?(?:me\s+|nos\s+)?(?:(?:(?:decid|respond|contest|aprueb|aprob|confirm|elij|eleg|acept|reinici|fusion)\w*)|des|d(?:e|é)|digas|diga|mires|revis\w*|marqu\w*)\b|\bhasta (?:tu|su) (?:(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?))\b
+@engines	claim-tell-please	perl
+claim-tell-please	en	\bplease\s+(?:\w+\s+)?(?:(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart))\b
+claim-tell-please	it	\b(?:per favore|ti prego|la prego|cortesemente),?\s+(?:\w+\s+)?(?:(?:decid|spunt|rispond|approv|conferm|rived|scegl|accett|riavvi|rilanc)\w*)\b
+claim-tell-please	es	\bpor favor,?\s+(?:\w+\s+)?(?:(?:decid|respond|contest|aprueb|aprob|confirm|elij|eleg|acept|reinici|fusion)\w*)\b
+@engines	claim-tell-imperative	perl
+claim-tell-imperative	en	^\W*(?:(?:(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart)))\s+(?:the|on|it|this|these|those|one|whether|which|story|stories|issue|note|both|each|all)\b
+claim-tell-imperative	it	^\W*(?:approva|conferma|decidi|scegli|spunta|rispondi|rivedi|accetta)\s+(?:alla|al|sulla|sul|a|la|il|lo|le|i|gli|questa|questo|queste|questi|una|uno|se|quale|storia|storie|issue|nota|entrambe|entrambi|ciascuna|tutte|tutti)\b
+claim-tell-imperative	es	^\W*(?:aprueba|apruebe|confirma|confirme|decida|elige|elija|marca|marque|responde|responda|revisa|revise|acepta|acepte)\s+(?:a|al|en|la|el|los|las|esta|este|estas|estos|una|uno|si|cu(?:a|á)l|historia|historias|issue|nota|ambas|ambos|cada|todas|todos)\b
+@engines	claim-negation	perl
+claim-negation	en	(?:\b(?:no\s+longer|not|never|nothing|none|neither|nor|nobody|no\s+one|without)\b|n't\b)
+claim-negation	it	(?:\bnon(?=\s)(?!\s+(?:blocking|breaking|trivial|zero|empty|null|interactive|functional|critical|default|standard|negotiable)\b)|\b(?:mai|niente|nulla|nessun[oa]?|n(?:e|é)|senza)\b)
+claim-negation	es	(?:\bno(?=\s+(?:est(?:a|á|an|án|oy|amos|aba|aban|uvo|ado|ar|é)\b|es\b|hay\b|esper|necesit|depend(?:e|en|o|emos|er|i(?:o|ó))\b|te\b|le\b|tien|qued|falt|requier))|\bno\s+$|\bsin\s+$|\bsin\s+(?:esperar|necesitar|requerir|depender)\b|\b(?:nunca|nada|ninguno|ninguna|ning(?:u|ú)n|nadie|jam(?:a|á)s|ya no)\b|\bsin\s+que\b|\bni\s+(?:\S+\s+){1,6}ni\b)
+@engines	claim-reported	perl
+claim-reported	en	\b(?:was|were|which|whether|if|when|whenever|names?|named|says?|said|claims?|claimed|wrote|writes|mentions?|marks?|marked|marking|labels?|labell?ed|what|how)\b
+claim-reported	it	\b(?:era(?=\s*$|\s+(?:in\s+attesa|stat[oa]\b|gi(?:a|à)\b|ancora\b|bloccat[oa]\b|necessari[oa]\b|pendente\b|sospes[oa]\b|da\b))|erano|fu|furono|stat[oaie]|quale|se|quando|nomina|nominat[oa]|diceva|ha detto|detto|scritto|scrive|menziona|segnat[oa]|etichettat[oa]|cosa)\b
+claim-reported	es	\b(?:era(?=\s*$|\s+(?:necesari[oa]\b|pendiente\b|ya\b|todav(?:i|í)a\b|bloquead[oa]\b|esperad[oa]\b|tu\b|su\b))|eran|estaba|estaban|esperaba|esperaban|fue|fueron|cu(?:a|á)l|si|cuando|nombra|nombrad[oa]|dice que|dijo|escribi(?:o|ó)|escribe|menciona|marcad[oa]|etiquetad[oa]|qué|cómo)\b
+@engines	claim-reported-fallback	perl
+claim-reported-fallback	en	\b(?:was|were|whether|says?|said|claims?|claimed|wrote|writes|mentions?|marks?|marked|labels?|labell?ed)\b
+claim-reported-fallback	it	\b(?:era(?=\s*$|\s+(?:in\s+attesa|stat[oa]\b|gi(?:a|à)\b|ancora\b|bloccat[oa]\b|necessari[oa]\b|pendente\b|sospes[oa]\b|da\b))|erano|fu|furono|stat[oaie]|diceva|ha detto|detto|scritto|scrive|menziona|segnat[oa]|etichettat[oa])\b
+claim-reported-fallback	es	\b(?:era(?=\s*$|\s+(?:necesari[oa]\b|pendiente\b|ya\b|todav(?:i|í)a\b|bloquead[oa]\b|esperad[oa]\b|tu\b|su\b))|eran|estaba|estaban|esperaba|esperaban|fue|fueron|dice que|dijo|escribi(?:o|ó)|escribe|menciona|marcad[oa]|etiquetad[oa])\b
+@engines	claim-settled	perl
+claim-settled	en	\b(?:as|per|since)\s+(?:you|your)\b|\bafter\s+(?:your\b|you\s+\w+ed\b)|\bacting\s+on\s+your\b|\byour\s+(?:earlier|last|previous)\b|\byou\s+(?:asked|ticked|approved|answered|confirmed|decided|chose|agreed|said|wanted|requested|replied|wrote|picked|flagged|gave|set)\b|\b(?:confirmed|recorded|answered|merged|closed|folded\s+in|acted\s+on|done|already|added|applied|written|implemented)\b|\byour\b[^,;:]*\b(?:is|are)\s+now\b|\byou\s+(?:can|could|may|will)\s+(?:see|find|follow|read|open|look)\b
+claim-settled	it	\b(?:come|secondo quanto|dato che)\s+(?:hai|ha)\s+(?:chiesto|detto|deciso)\b|\b(?:dopo|in seguito a)\s+(?:la tua|il tuo|la sua|il suo)\b|\b(?:hai|ha)\s+(?:chiesto|spuntato|approvato|risposto|confermato|deciso|scelto|detto|voluto|richiesto|scritto|dato|impostato)\b|\b(?:confermat[oaie]|registrat[oaie]|chius[oaie]|gi(?:a|à)|aggiunt[oaie]|applicat[oaie]|implementat[oaie])\b|\b(?:puoi|potrai)\s+(?:vedere|trovare|seguire|leggere|aprire|guardare)\b
+claim-settled	es	\b(?:como|seg(?:u|ú)n)\s+(?:pediste|pidi(?:o|ó)|dijiste|dijo|decidiste)\b|\bdespu(?:e|é)s de\s+(?:tu|su)\b|\b(?:pediste|marcaste|aprobaste|respondiste|confirmaste|decidiste|elegiste|dijiste|quer(?:i|í)as|solicitaste|escribiste|diste)\b|\b(?:confirmad[oa]s?|registrad[oa]s?|cerrad[oa]s?|fusionad[oa]s?|ya|a(?:n|ñ)adid[oa]s?|aplicad[oa]s?|implementad[oa]s?)\b|\b(?:puedes|podr(?:a|á)s)\s+(?:ver|encontrar|seguir|leer|abrir|mirar)\b
+@engines	claim-request-words	perl
+claim-request-words	en	\byours\b|\byour\s+(?:move|turn|call)\b|\bup\s+to\s+you\b|\bover\s+to\s+you\b|\bneeds?\s+(?:a\s+|an\s+|your\s+)?(?:\w+\s+)?(?:(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?))\b|\b(?:could|would|can|will)\s+you\b|\bplease\b|\b(?:once|when|after|until|before)\s+you\s+(?:(?:(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart))|tick|act|look|reply|give|set|sign)\w*\b|\b(?:pending|awaiting|awaited|expected|due|outstanding)\b[^.;]*?\bfrom\s+you\b|\b(?:is|are)\s+(?:now\s+|still\s+)?on\s+you\b
+claim-request-words	it	\btocca a (?:te|lei)\b|\bsta a (?:te|lei)\b|\b(?:serve|servono|richiede|richiedono)\s+(?:una\s+|un\s+|la tua\s+|il tuo\s+)?(?:\w+\s+)?(?:(?:decision[ei]|rispost[ae]|spunt[ae]|approvazion[ei]|scelt[ae]|revision[ei]|conferm[ae]|via libera|parere|input|ok|domand[ae]))\b|\b(?:potresti|puoi|potrebbe|pu(?:o|ò))\b|\bper favore\b|\b(?:quando|dopo che|appena|finch(?:e|é)|prima che)\s+(?:tu\s+)?(?:(?:decid|spunt|rispond|approv|conferm|rived|scegl|accett|riavvi|rilanc)\w*)\b|\b(?:in attesa|attes[oa]|previst[oa])\b[^.;]*?\bda\s+te\b|(?:\bè|\be'|\bsono)\s+(?:ora\s+|ancora\s+)?(?:su|a)\s+te\b
+claim-request-words	es	\bte toca\b|\ble toca\b|\bdepende de (?:ti|usted)\b|\b(?:necesita|necesitan|requiere)\s+(?:una\s+|un\s+|tu\s+|su\s+)?(?:\w+\s+)?(?:(?:decisi(?:o|ó)n(?:es)?|respuestas?|aprobaci(?:o|ó)n(?:es)?|elecci(?:o|ó)n(?:es)?|revisi(?:o|ó)n(?:es)?|confirmaci(?:o|ó)n(?:es)?|visto bueno|luz verde|ok|preguntas?))\b|\b(?:podr(?:i|í)as|puedes|podr(?:i|í)a|puede)\b|\bpor favor\b|\b(?:cuando|despu(?:e|é)s de que|en cuanto|hasta que|antes de que)\s+(?:t(?:u|ú)\s+)?(?:(?:decid|respond|contest|aprueb|aprob|confirm|elij|eleg|acept|reinici|fusion)\w*)\b|\b(?:pendiente|esperad[oa]|previst[oa])\b[^.;]*?\bde\s+ti\b|\b(?:est(?:a|á)|est(?:a|á)n)\s+(?:ahora\s+|todav(?:i|í)a\s+)?en\s+tus\s+manos\b
+@engines	claim-taken-back	perl
+claim-taken-back	en	^\W*(?:it|they|that|this|none|neither)\s+(?:is|are|was|were|does|do|has|have)\s*(?:n't|not)\b|^\W*(?:no|none|nothing)\W*$
+claim-taken-back	it	^\W*non\s+(?:lo\s+)?(?:e|è|sono|era|erano)\b|^\W*(?:nessuno|niente|nulla)\W*$
+claim-taken-back	es	^\W*no\s+(?:lo\s+)?(?:es|est(?:a|á)|son|est(?:a|á)n|era|eran)\b|^\W*(?:ninguno|ninguna|nada)\W*$
+@engines	claim-nothing-pending	perl
+claim-nothing-pending	en	^\W*(?:nothing|none|no\s+\w+)(?:\s+else)?\s+(?:is|are|remains?)\s+(?:still\s+|now\s+)?(?:pending|open|outstanding|waiting|needed|left)\b
+claim-nothing-pending	it	^\W*(?:niente|nulla|nessun[oa]?\s+\w+)(?:\s+(?:altro|d'altro))?\s+(?:(?:è|e')\s+|resta\s+|rimane\s+)?(?:ancora\s+|ora\s+)?(?:in sospeso|in attesa|apert[oa]|necessari[oa]|da fare)\b
+claim-nothing-pending	es	^\W*(?:nada|ning(?:u|ú)n[oa]?\s+\w+)(?:\s+m(?:a|á)s)?\s+(?:est(?:a|á)\s+|queda\s+|sigue\s+)?(?:todav(?:i|í)a\s+|ahora\s+)?(?:pendiente|abiert[oa]|esperando|necesari[oa])\b
+@engines	claim-informing	perl
+claim-informing	en	\b(?:i|we|i've|i'd|we've)\b[^.]*?\bfor\s+you\b|^\W*(?:here\s+is\s+)?(?:what\s+i\s+\w+\s+)?for\s+you\b|\bthanks?\s+(?:to\s+)?(?:you|your)\b|\bthank\s+you\b|\byou\s+can\s+(?:now\s+)?(?:use|see|find|follow|read|open|look|try|run|start|ask|reach|get|call)\b
+claim-informing	it	\b(?:ho|abbiamo)\b[^.]*?\bper\s+te\b|^\W*per\s+te\b|\bgrazie\b|\b(?:ora\s+)?puoi\s+(?:ora\s+)?(?:usare|vedere|trovare|seguire|leggere|aprire|guardare|provare|eseguire|avviare|chiedere|raggiungere|ottenere|chiamare)\b
+claim-informing	es	\b(?:he|hemos)\b[^.]*?\bpara\s+ti\b|^\W*para\s+ti\b|\bgracias\b|\b(?:ahora\s+)?puedes\s+(?:ahora\s+)?(?:usar|ver|encontrar|seguir|leer|abrir|mirar|probar|ejecutar|iniciar|preguntar|llegar|obtener|llamar)\b
+@engines	claim-none-lead-in	perl
+claim-none-lead-in	en	:\s*(?:\*\*|__)?\s*(?:none|nothing|no\s+one|nobody|none\s+yet|no\s+items?)\b\W*$
+claim-none-lead-in	it	:\s*(?:\*\*|__)?\s*(?:nessun[oa]?|niente|nulla|ancora nessun[oa]?)\b\W*$
+claim-none-lead-in	es	:\s*(?:\*\*|__)?\s*(?:ninguno|ninguna|nada|nadie|ninguno todav(?:i|í)a)\b\W*$
+@engines	claim-please-lead-in	perl
+claim-please-lead-in	en	^\W*please\W*$
+claim-please-lead-in	it	^\W*(?:per favore|ti prego|la prego|cortesemente)\W*$
+claim-please-lead-in	es	^\W*por favor\W*$
+@engines	clause-contrast	perl
+clause-contrast	en	but|whereas|while
+clause-contrast	it	ma|mentre|invece|per(?:o|ò)
+clause-contrast	es	pero|mientras|en cambio|sin embargo
+@engines	list-continuation	perl
+list-continuation	en	(?:(?:and|or)\s+)?(?:the\s+)?(?:new\s+)?(?:stor(?:y|ies)|issues?|notes?|#|\d|link\b)
+list-continuation	it	(?:(?:e|o)\s+)?(?:la\s+|le\s+|il\s+|i\s+)?(?:nuov[aeoi]\s+)?(?:stori[ae]|issue|not[ae]|#|\d|link\b)
+list-continuation	es	(?:(?:y|o)\s+)?(?:la\s+|las\s+|el\s+|los\s+)?(?:nuev[ao]s?\s+)?(?:historias?|issues?|notas?|#|\d|enlace\b|link\b)
+@engines	item-reference	perl
+item-reference	en	\b(?:stor(?:y|ies)|issues?)\s+(#?\d+(?:\s*(?:,|and|or|&)\s*#?\d+)*)\b
+item-reference	it	\b(?:stori[ae]|issue)\s+(#?\d+(?:\s*(?:,|e|o|&)\s*#?\d+)*)\b
+item-reference	es	\b(?:historias?|issues?)\s+(#?\d+(?:\s*(?:,|y|o|&)\s*#?\d+)*)\b
+@engines	item-reference-not-issue	perl
+item-reference-not-issue	en	(pipeline|job|run|note|mr|merge request|step|case|item)\s*$
+item-reference-not-issue	it	(?:pipeline|job|esecuzione|nota|mr|merge request|passo|caso|voce|elemento)\s*$
+item-reference-not-issue	es	(?:pipeline|job|ejecuci(?:o|ó)n|nota|mr|merge request|paso|caso|elemento)\s*$
+@engines	note-list-reference	perl
+note-list-reference	en	\bnotes?\s+(#?\d+(?:\s*(?:,|and|or|&)\s*#?\d+)*)
+note-list-reference	it	\bnot[ae]\s+(#?\d+(?:\s*(?:,|e|o|&)\s*#?\d+)*)
+note-list-reference	es	\bnotas?\s+(#?\d+(?:\s*(?:,|y|o|&)\s*#?\d+)*)
+@engines	note-reference	dotnet
+note-reference	en	(?:note_|\bnote\s+)(?<id>[0-9]+)\b
+note-reference	it	\bnota\s+(?<id>[0-9]+)\b
+note-reference	es	\bnota\s+(?<id>[0-9]+)\b

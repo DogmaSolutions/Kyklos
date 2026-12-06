@@ -404,7 +404,11 @@ project; it never repeats these steps.
    the acceptance criteria, the risk assessment (skill `ssdlc-risk-assessment`) and the target environment, where the
    change must be proven (`story requirements`, then `story structure` to check it). An analysis story's spec is its own
    skeleton instead (the question word for word, the stated premises, the sources of truth, the scope, the deliverable,
-   the criteria and the open questions for the requester). The spec keeps every file or folder path the original
+   the criteria and the open questions for the requester). When a source you read seems to contradict a premise
+   the requester states as fact, first check it yourself (read the source again, run the command): most such
+   mismatches settle there. Ask on the story (`story ask`, quoting both) only when it stays unsettled and the answer
+   changes what you build; meanwhile go on with the work that does not depend on it, and never overrule the premise
+   silently. The spec keeps every file or folder path the original
    request names; `story structure` refuses one that drops a path. A bulk or irreversible change is
    listed in the spec and approved there. A change of plan is written into the description, not only into a note. Once
    the story is past Design, never delete an item (R, AC, UC, FM, FAIL-*, RA) from the description: to drop one, leave its

@@ -326,13 +326,13 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     # (last 320 bytes, lower-cased) so an in-prose mention doesn't false-trip a genuine trailing question.
     local _tail; _tail="$(printf '%s' "$text" | tail -c 320)"
     # Prohibited prioritization/preference/defer question -> NOT a valid self-authorized stop. The SHARED detector
-    # (lib/ask-detect.sh, also used by the ask-user-guard) owns the pattern; the inline pattern below is only a
-    # fallback for a lib that was unavailable at source time, and it is NOT kept in step with the lib.
-    if command -v ask_prohibited_prioritization >/dev/null 2>&1; then
-        ask_prohibited_prioritization "$_tail" && return 1
-    elif printf '%s' "$_tail" | tr 'A-Z' 'a-z' | grep -cE 'keep (on )?rolling|keep going|which (one|story|task|issue|enabler)?.{0,12}(next|first|should i)|should i (continue|proceed|keep|go|start|move on)|shall i (continue|proceed|keep|start|go)|want me to (keep|continue|proceed|start|go)|(continue|proceed|build|work) or (review|wait|hold|pause|stop)|(where|what|how) (do|should|would) you want|\bor (step back|stand by|hold off|wait|pause)|review .{0,20}(first|specs)|ready to (proceed|continue|move|build)' >/dev/null; then
+    # (lib/ask-detect.sh, also used by the ask-user-guard) owns the phrases, from the catalogs of the shared rulebook.
+    # A detector that did not load leaves no question to judge, so no question is a valid stop (fail closed, named).
+    if ! command -v ask_prohibited_prioritization >/dev/null 2>&1; then
+        log "the question detector (lib/ask-detect.sh) did not load; no question counts as an awaiting-user stop"
         return 1
     fi
+    ask_prohibited_prioritization "$_tail" && return 1
     # The OWNER-BLOCKER question (lib/ask-detect.sh, the same form the ask-user guard accepts with no override): a line
     # starting "Blocked on you: <what only the person can do, and why> ... ?" in the final message (never a mention inside
     # a sentence, a quote or code). It need not be the last sentence (a short note may follow it). The whole message is
@@ -354,7 +354,7 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
         fi
     fi
     printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0                                  # asked via the tool
-    printf '%s' "$text" | grep -cE '\?[[:space:]"'"'"'`*)]*$' >/dev/null && return 0                          # trailing question mark
+    kyklos_phrase_match trailing-question "$text" && return 0                                                 # trailing question mark
     return 1
 }
 _trans="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
@@ -378,7 +378,12 @@ _cg_owner_claim_gate() {
     [ -n "$text" ] || return 0
     if ! command -v owner_claim_verify >/dev/null 2>&1; then
         if ! { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_claim_verify owner_block_verify owner_block_judge owner_block_command; } 2>/dev/null; then
-            printf '%s' "$text" | grep -ciE '(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)' >/dev/null || return 0
+            # Without the check, a message that reads as addressed to the owner (or that cannot be read at all, the
+            # phrase reader missing too) is refused; any other passes.
+            if command -v kyklos_phrase_match >/dev/null 2>&1; then
+                kyklos_phrase_match owner-claim-hint "$text"
+                [ "$?" -eq 1 ] && return 0
+            fi
             emit_block "$lead the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so the claim cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
         fi
     fi

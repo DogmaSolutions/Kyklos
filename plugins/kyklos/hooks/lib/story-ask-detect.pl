@@ -50,9 +50,23 @@
 # items stays in one clause); a claiming clause that names none takes those of the sentence's clauses that are not
 # negated ("Story 12: your call."); a sentence that ends with a colon also takes the list items that follow it; the
 # owner-blocker form takes its whole block up to the question mark. The notes a claim's sentence names are reported too.
+#
+# LANGUAGES. Every phrase this reader matches (the question tells, the owner-blocker marker, the claim tells and their
+# negation, reporting, settled, request and informing words, the clause and list words, the item and note reference
+# words) comes from the conversation phrase catalogs, one per language in the shared rulebook, through the helper
+# conversation-phrases.pl, in the languages KYKLOS_CONVERSATION_LANGUAGES chooses (English always). No phrase is
+# written here; the structure (sentences, clauses, negation, scopes) is the same in every language.
 use strict;
 use warnings;
+use feature 'unicode_strings';
 use File::Basename qw(dirname);
+require(dirname(__FILE__) . '/conversation-phrases.pl');
+sub phrase { return KyklosConversationPhrases::rule_phrase($_[0]); }
+# first_question_mark <text> -> the position of its first question mark (the ASCII one or the full-width one), or -1.
+sub first_question_mark {
+    my ($t) = @_;
+    return $t =~ /[?\x{FF1F}]/ ? $-[0] : -1;
+}
 
 # The path words of a GitLab item's web link (every form GitLab serves) come from the one rulebook, read from the
 # generated shell file beside this script; a missing or unreadable rulebook stops the reader, so its callers fail closed
@@ -69,9 +83,13 @@ sub rule_words {
 my $ISSUE_WORDS = rule_words('KYKLOS_RULE_ISSUE_LINK_WORDS');
 my $ITEM_WORDS = rule_words('KYKLOS_RULE_ITEM_LINK_WORDS');
 
+# The message is read as UTF-8 characters and normalised as the catalogs' patterns are (line ends, typographic
+# apostrophes, accents in composed form); what is printed is UTF-8 again.
+binmode(STDIN, ':encoding(UTF-8)');
+binmode(STDOUT, ':encoding(UTF-8)');
 local $/;
 my $text = <STDIN>;
-$text = '' unless defined $text;
+$text = KyklosConversationPhrases::normalize($text);
 $text =~ s/\r//g;
 
 # Fenced code blocks and quoted lines.
@@ -96,29 +114,35 @@ $text =~ s{https?://\S*?/-/(?:$ISSUE_WORDS)/(\d+)\S*?(?=[.,;:!?)\]]*(?:\s|$))}{ 
 $text =~ s{https?://\S+?(?=[.,;:!?)\]]*(?:\s|$))}{ link }g;
 
 my $KEY = 'story' . '-0*';
+# The words that name an item ("story 12", "stories 12 and 14"; the list is the first group in every language), and the
+# words right before a "#<n>" that make it no issue ("pipeline #7", "note #4").
+my $ITEM_REFERENCE = phrase('item-reference');
+my $NOT_ISSUE = phrase('item-reference-not-issue');
 sub refs_in {
     my ($s) = @_;
     my %found;
     while ($s =~ /(?<![\w\/.-])$KEY(\d+)\b/gi) { $found{($1 + 0) . "\t"} = 1; }
-    while ($s =~ /\b(?:stor(?:y|ies)|issues?)\s+(#?\d+(?:\s*(?:,|and|or|&)\s*#?\d+)*)\b/gi) {
+    while ($s =~ /$ITEM_REFERENCE/g) {
         my $list = $1;
         $found{($_ + 0) . "\t"} = 1 for ($list =~ /(\d+)/g);
     }
     while ($s =~ /(?<![&\w])((?:[\w.-]+(?:\/[\w.-]+)*)?)#(\d+)\b/g) {
         my ($path, $n, $at) = ($1, $2, $-[0]);
         my $before = lc substr($s, $at < 30 ? 0 : $at - 30, $at < 30 ? $at : 30);
-        next if $path eq '' && $before =~ /(pipeline|job|run|note|mr|merge request|step|case|item)\s*$/;
+        next if $path eq '' && $before =~ $NOT_ISSUE;
         $found{($n + 0) . "\t" . $path} = 1;
     }
     return keys %found;
 }
 
-my $DIRECT = qr/\b(you|your|yours)\b|\b(should|shall|may|can|could) (i|we)\b|\b(ok|okay|fine|alright) (to|if|with)\b|\bapprov|\bagree|\bconfirm|\bdecid|\bdecision|\bprefer/i;
-my $WEAK = qr/\bwhich\b|\bwhether\b/i;
-my $GENERIC = qr/\banything else\b|\bany (other|more|further) questions\b/i;
+my $QUESTION_END = phrase('question-end');   # a sentence that ends with a question mark (closing marks allowed)
+my $DIRECT = phrase('question-direct');
+my $WEAK = phrase('question-weak');
+my $GENERIC = phrase('question-generic');
 # A continuation question on its own: the whole sentence asks only whether to go on.
-my $CONTINUE = qr/^\W*(?:(?:do|would) you (?:want|like) me to|(?:should|shall|may|can) (?:i|we)|(?:want|ok|okay) (?:me )?to|ok if i)?\s*(?:continue|proceed|go on|keep going|carry on|go ahead|move on)(?:\s+(?:now|then|with (?:the )?next(?: one| item| step)?|with the rest))?\s*\?["')*_\]]*\s*$/i;
-my $RECOMMEND = qr/\b(recommend|suggest|propose|i'd|i would|my pick|my choice)\b/i;
+my $CONTINUE = phrase('question-continue');
+my $RECOMMEND = phrase('recommendation');
+my $BLOCKER_MARKER = phrase('owner-blocker-marker');
 # Blocks: paragraphs (split on blank lines), and every list item starts a block of its own.
 my @blocks;
 my @islist;   # whether each block is a list item (a claim that ends with a colon takes the list items after it)
@@ -133,15 +157,15 @@ if ($cur ne '') { push @blocks, $cur; push @islist, $curlist; }
 
 my %asked;
 for my $block (@blocks) {
-    if ($block =~ /^\s*(?:[-*+]\s+)?(?:\*\*|__)?blocked on you:(.*)$/i) {
-        my $rest = $1;
-        my $q = index($rest, '?');
+    if ($block =~ /^\s*(?:[-*+]\s+)?(?:\*\*|__)?$BLOCKER_MARKER(?<rest>.*)$/) {
+        my $rest = $+{rest};
+        my $q = first_question_mark($rest);
         if ($q >= 0) { $asked{$_} = 1 for refs_in(substr($rest, 0, $q)); }
     }
-    my @sentences = split /(?<=[.!?])\s+/, $block;
+    my @sentences = split /(?<=[.!?\x{FF1F}])\s+/, $block;
     for my $i (0 .. $#sentences) {
         my $s = $sentences[$i];
-        next unless $s =~ /\?["')*_\]]*\s*$/;
+        next unless $s =~ $QUESTION_END;
         next if $s =~ $GENERIC || $s =~ $CONTINUE;
         my $direct = $s =~ $DIRECT;
         next unless $direct || $s =~ $WEAK;
@@ -149,7 +173,7 @@ for my $block (@blocks) {
         # A parenthesis right after the question mark belongs to the question: "Should I close it? (story 42)".
         my $trailer = $next =~ /^\(([^()]*)\)/ ? $1 : '';
         # Answered by the message itself: an indirect question followed by a statement that is not a recommendation.
-        next if !$direct && $trailer eq '' && $next ne '' && $next !~ /\?["')*_\]]*\s*$/ && $next !~ $RECOMMEND;
+        next if !$direct && $trailer eq '' && $next ne '' && $next !~ $QUESTION_END && $next !~ $RECOMMEND;
         $asked{$_} = 1 for refs_in($s), ($trailer ne '' ? refs_in($trailer) : ());
     }
 }
@@ -160,68 +184,76 @@ for my $block (@blocks) {
 #
 # Addressed to the owner: second person (you, your, yours, yourself), or the owner's role or account names, read from the
 # setting KYKLOS_OWNER_NAMES (separated by ';' or ','; default "owner"), never written here.
-my @OWNER_NAMES = grep { length } map { (my $n = $_) =~ s/^\s+|\s+$//g; $n =~ s/^@//; $n } split /[;,]/, ($ENV{KYKLOS_OWNER_NAMES} // 'owner');
-my $OWNER_ALT = @OWNER_NAMES ? join('|', map { quotemeta } @OWNER_NAMES) : '(?!x)x';
-my $OWNER = qr/(?:\bthe\s+)?@?\b(?:$OWNER_ALT)\b(?:'s)?/i;
-my $WHO = qr/(?:\byou\b|\byour\b|$OWNER)/i;                      # who a wait or a need is on
-my $SECOND_PERSON = qr/\b(?:you|your|yours|yourself)\b/i;
-my $ACT = qr/(?:decide|tick|answer|approve|confirm|review|choose|merge|reply|pick|accept|agree|relaunch|restart)/i;
-my $DECISION_NOUN = qr/(?:decisions?|answers?|ticks?|approvals?|agreement|choices?|calls?|reviews?|repl(?:y|ies)|confirmations?|go-ahead|input|sign-off|ok|questions?)/i;
+# (The owner's names are filled into the catalogs' owner placeholder by the helper; the building blocks "who", "act",
+# "decision-noun" and "owner-reference" are composed into the tells below when the table is written.)
+my $SECOND_PERSON = phrase('second-person');
 # Ownership handed to the owner ("the next step is yours", "now it is your move", "your turn"): no reporting word before
 # it ("I wrote the note for you and now it is your move") makes it a report.
-my $OWNERSHIP_TELL = qr/\b(?:is|are)\s+(?:now\s+|still\s+)?yours\b|\byour\s+(?:move|turn)\b/i;
-# The tells of an obligation, decision, wait or request addressed to the owner.
+my $OWNERSHIP_TELL = phrase('claim-tell-ownership');
+# The tells of an obligation, decision, wait or request addressed to the owner. The order matters: the last three are
+# the "until", "please" and imperative tells, which the clause reader below judges without the reporting check.
 my @CLAIM_TELLS = (
-    qr/\b(?:wait|waits|waiting|waited|pending|outstanding|blocked|held|parked|stuck)\s+(?:on|for|with)\s+$WHO/i,
-    qr/\bawait(?:s|ing)?\s+$WHO/i,
-    qr/\bpending\s+your\b/i,
-    qr/\bpending\s+$OWNER/i,   # "on hold pending the owner's sign-off", "pending <name>'s answer"
-    qr/\b(?:until|pending|before)\s+(?:someone|somebody|anyone|a\s+person)\s+\w+/i,   # "parked until someone confirms"
-    qr/\b(?:still\s+)?open\s+(?:questions?\s+)?for\s+$WHO/i,
-    qr/\b$DECISION_NOUN\s+for\s+$WHO/i,   # "posted two decisions for you", "one more question for you"
-    qr/(?:\byour\b|$OWNER)(?:\s+\S+){0,3}\s+$DECISION_NOUN\s+(?:is|are)\s+(?:still\s+)?(?:open|pending|outstanding|needed|required|awaited|due|missing)\b/i,
-    qr/\b(?:needs?|requires?|awaits?)\b(?:\s+\S+){0,5}?\s+(?:from\s+$WHO|your\b)/i,
-    qr/\b(?:needs?|requires?)\s+$WHO\s+to\b/i,
-    qr/(?:\byou\b|$OWNER)\s+(?:still\s+|also\s+|now\s+|first\s+)?(?:have|has|need|needs|must|should)\s+to\b/i,
-    qr/(?:\byou\b|$OWNER)\s+(?:still\s+|also\s+|now\s+|first\s+)?(?:must|should|can)\s+(?:still\s+)?$ACT\b/i,
-    qr/\bonly\s+$WHO\s+can\b/i,
+    phrase('claim-tell-wait-on'),
+    phrase('claim-tell-await'),
+    phrase('claim-tell-pending-your'),
+    phrase('claim-tell-pending-owner'),       # "on hold pending the owner's sign-off", "pending <name>'s answer"
+    phrase('claim-tell-until-someone'),       # "parked until someone confirms"
+    phrase('claim-tell-open-for'),
+    phrase('claim-tell-decision-for'),        # "posted two decisions for you", "one more question for you"
+    phrase('claim-tell-decision-open'),
+    phrase('claim-tell-needs-from'),
+    phrase('claim-tell-needs-to'),
+    phrase('claim-tell-has-to'),
+    phrase('claim-tell-must-act'),
+    phrase('claim-tell-only-you'),
     $OWNERSHIP_TELL,
-    qr/\byour\s+(?:own\s+)?call\b|\bup\s+to\s+$WHO|\bover\s+to\s+$WHO|\byours\s+to\s+\w+|\bin\s+your\s+court\b/i,
-    qr/\b(?:is|are|stays?|remains?)\s+(?:still\s+)?(?:your|$OWNER)\s+(?:decision|call|choice)\b/i,
-    qr/\b(?:until|before)\s+(?:(?:you|$OWNER)\s+(?:\w+\s+)?(?:$ACT|tick|act|look|reply|say|give|add|set|power|start|run)\w*|(?:your|$OWNER)\s+(?:$DECISION_NOUN))\b/i,
-    qr/\bplease\s+(?:\w+\s+)?$ACT\b/i,
-    qr/^\W*(?:$ACT)\s+(?:the|on|it|this|these|those|one|whether|which|story|stories|issue|note|both|each|all)\b/i,
+    phrase('claim-tell-your-call'),
+    phrase('claim-tell-is-your-decision'),
+    phrase('claim-tell-until-you'),
+    phrase('claim-tell-please'),
+    phrase('claim-tell-imperative'),
 );
 # Words before a tell, in its own clause, that make it no claim: a negation, a past or settled state, an indirect or
 # reported question, or a description of the mechanism. A negation alone governs the imperative and "until" tells.
-my $CLAIM_NEGATION = qr/(?:\b(?:no\s+longer|not|never|nothing|none|neither|nor|nobody|no\s+one|without)\b|n't\b)/i;
-my $CLAIM_REPORTED = qr/\b(?:was|were|which|whether|if|when|whenever|names?|named|says?|said|claims?|claimed|wrote|writes|mentions?|marks?|marked|marking|labels?|labell?ed|what|how)\b/i;
+my $CLAIM_NEGATION = phrase('claim-negation');
+my $CLAIM_REPORTED = phrase('claim-reported');
 # The reporting words that still govern the fail-closed reading below (a conditional "if" or "when" does not: an
 # addressed sentence naming an item stays a claim, the safe side).
-my $CLAIM_REPORTED_FALLBACK = qr/\b(?:was|were|whether|says?|said|claims?|claimed|wrote|writes|mentions?|marks?|marked|labels?|labell?ed)\b/i;
+my $CLAIM_REPORTED_FALLBACK = phrase('claim-reported-fallback');
 # A clause that reports something the owner already did or that is settled is no claim (even when it names an item).
-my $CLAIM_SETTLED = qr/\b(?:as|per|since)\s+(?:you|your)\b|\bafter\s+(?:your\b|you\s+\w+ed\b)|\bacting\s+on\s+your\b|\byour\s+(?:earlier|last|previous)\b|\byou\s+(?:asked|ticked|approved|answered|confirmed|decided|chose|agreed|said|wanted|requested|replied|wrote|picked|flagged|gave|set)\b|\b(?:confirmed|recorded|answered|merged|closed|folded\s+in|acted\s+on|done|already|added|applied|written|implemented)\b|\byour\b[^,;:]*\b(?:is|are)\s+now\b|\byou\s+(?:can|could|may|will)\s+(?:see|find|follow|read|open|look)\b/i;
+my $CLAIM_SETTLED = phrase('claim-settled');
 # A request or an ownership word addressed to the owner: when this sentence or the next one holds one, informing wording
 # ("for you", "thanks to your", "you can now") does not let the fail-closed reading go ("the next step is yours",
 # "now it is your move", "needs a decision", "could you", "please", "once you approve", "after you sign it off",
 # "pending from you", "awaiting a reply from you", "is on you").
-my $CLAIM_REQUEST_WORDS = qr/\byours\b|\byour\s+(?:move|turn|call)\b|\bup\s+to\s+you\b|\bover\s+to\s+you\b|\bneeds?\s+(?:a\s+|an\s+|your\s+)?(?:\w+\s+)?$DECISION_NOUN\b|\b(?:could|would|can|will)\s+you\b|\bplease\b|\b(?:once|when|after|until|before)\s+you\s+(?:$ACT|tick|act|look|reply|give|set|sign)\w*\b|\b(?:pending|awaiting|awaited|expected|due|outstanding)\b[^.;]*?\bfrom\s+you\b|\b(?:is|are)\s+(?:now\s+|still\s+)?on\s+you\b/i;
+my $CLAIM_REQUEST_WORDS = phrase('claim-request-words');
 # A later clause that only negates ("it is not", "they are not") takes the claim back.
-my $CLAIM_TAKEN_BACK = qr/^\W*(?:it|they|that|this|none|neither)\s+(?:is|are|was|were|does|do|has|have)\s*(?:n't|not)\b|^\W*(?:no|none|nothing)\W*$/i;
+my $CLAIM_TAKEN_BACK = phrase('claim-taken-back');
 # A later clause that says nothing is pending or open ("I re-read story 12 for you: nothing is pending", "..., nothing
 # else is open") makes the sentence a report: it governs the fail-closed reading only, never a claim a tell found
 # ("Story 12 waits on your tick; nothing else is open" stays a claim).
-my $CLAIM_NOTHING_PENDING = qr/^\W*(?:nothing|none|no\s+\w+)(?:\s+else)?\s+(?:is|are|remains?)\s+(?:still\s+|now\s+)?(?:pending|open|outstanding|waiting|needed|left)\b/i;
+my $CLAIM_NOTHING_PENDING = phrase('claim-nothing-pending');
 # Second-person wording that informs rather than asks, so it never makes the fail-closed reading below a claim: a thing
 # the agent did for the owner ("I re-read story 12 for you", "For you: ..."), thanks ("thanks to your review"), and what
 # the owner can now do ("you can now use the new verb"). A real request in such a sentence is still found by the tells.
-my $CLAIM_INFORMING = qr/\b(?:I|we|I've|I'd|we've)\b[^.]*?\bfor\s+you\b|^\W*(?:here\s+is\s+)?(?:what\s+I\s+\w+\s+)?for\s+you\b|\bthanks?\s+(?:to\s+)?(?:you|your)\b|\bthank\s+you\b|\byou\s+can\s+(?:now\s+)?(?:use|see|find|follow|read|open|look|try|run|start|ask|reach|get|call)\b/i;
+my $CLAIM_INFORMING = phrase('claim-informing');
+# A lead-in whose list is "none" or "nothing" ("waiting on you: none") claims nothing.
+my $CLAIM_NONE_LEAD_IN = phrase('claim-none-lead-in');
+# A clause that is only a "please" opening ("Please,", "Per favore,", "Por favor,"): the clause after it starts its sentence,
+# so the imperative that follows the comma is read as a bare imperative at the start of a sentence.
+my $CLAIM_PLEASE_LEAD_IN = phrase('claim-please-lead-in');
+# The clause split's words: a contrast word ("but", "whereas", "while") ends a clause; a list that goes on after a comma,
+# semicolon or colon with an item ("story 31, story 32", "posted as note 4: <link>") does not.
+my $CLAUSE_CONTRAST = phrase('clause-contrast');
+my $LIST_CONTINUATION = phrase('list-continuation');
+# The note references a claim's sentence names ("note 5123", "notes 4 and 5"; the list is the first group).
+my $NOTE_LIST_REFERENCE = phrase('note-list-reference');
 
 sub _clauses {
     my ($s) = @_;
     # A comma, semicolon or colon that goes on with an item ("story 31, story 32 and story 33", "posted as note 4: <link>")
     # continues a list and is no clause break, so every item of a list stays in one clause.
-    return grep { /\S/ } split /\s*[,;:]\s+(?!(?:(?:and|or)\s+)?(?:the\s+)?(?:new\s+)?(?:stor(?:y|ies)|issues?|notes?|#|\d|link\b))|\s*[,;:]\s*$|\s+(?:but|whereas|while)\s+/i, $s;
+    return grep { /\S/ } split /\s*[,;:]\s+(?!$LIST_CONTINUATION)|\s*[,;:]\s*$|\s+(?:$CLAUSE_CONTRAST)\s+/, $s;
 }
 
 # _clause_claims <clause> <sentence names an item> -> 1 when the clause holds an owner claim.
@@ -251,9 +283,9 @@ sub _clause_claims {
 sub _claim_scope {
     my ($s, $next) = @_;
     $next = '' unless defined $next;
-    return '' if $s =~ /\?["')*_\]]*\s*$/;   # a question is an ask, judged by the ask checks
-    (my $t = $s) =~ s/"[^"\n]{0,160}"|\xE2\x80\x9C(?:(?!\xE2\x80\x9D).){0,480}?\xE2\x80\x9D/ /g;   # reported words in double quotes, straight or curly (UTF-8 bytes)
-    return '' if $t =~ /:\s*(?:\*\*|__)?\s*(?:none|nothing|no\s+one|nobody|none\s+yet|no\s+items?)\b\W*$/i;   # "waiting on you: none"
+    return '' if $s =~ $QUESTION_END;   # a question is an ask, judged by the ask checks
+    (my $t = $s) =~ s/"[^"\n]{0,160}"|\x{201C}[^\x{201D}\n]{0,160}?\x{201D}/ /g;   # reported words in double quotes, straight or curly
+    return '' if $t =~ $CLAIM_NONE_LEAD_IN;   # "waiting on you: none"
     my @clauses = _clauses($t);
     return '' if grep { $_ =~ $CLAIM_TAKEN_BACK } @clauses[1 .. $#clauses];
     my $named = refs_in($t) ? 1 : 0;
@@ -264,7 +296,7 @@ sub _claim_scope {
     my $quiet = $t !~ $CLAIM_REQUEST_WORDS && $next !~ $CLAIM_REQUEST_WORDS;
     my $informing = $quiet ? $CLAIM_INFORMING : qr/(?!x)x/;
     my $settled = ($t =~ $CLAIM_SETTLED || ($quiet && grep { $_ =~ $CLAIM_NOTHING_PENDING } @clauses[1 .. $#clauses])) ? 1 : 0;
-    my @claiming = map { $clauses[$_] } grep { _clause_claims($clauses[$_], $named, (($settled || $clauses[$_] =~ $informing) ? 1 : 0), $_ == 0) } 0 .. $#clauses;
+    my @claiming = map { $clauses[$_] } grep { _clause_claims($clauses[$_], $named, (($settled || $clauses[$_] =~ $informing) ? 1 : 0), $_ == 0 || $clauses[$_ - 1] =~ $CLAIM_PLEASE_LEAD_IN) } 0 .. $#clauses;
     return '' unless @claiming;
     my $scope = join(' ', @claiming);
     # A claiming clause that names no item takes the items of the sentence's other clauses that are not negated
@@ -279,7 +311,7 @@ sub _claim_scope {
 sub notes_in {
     my ($s) = @_;
     my @ids;
-    while ($s =~ /\bnotes?\s+(#?\d+(?:\s*(?:,|and|or|&)\s*#?\d+)*)/gi) { my $list = $1; push @ids, map { $_ + 0 } ($list =~ /(\d+)/g); }
+    while ($s =~ /$NOTE_LIST_REFERENCE/g) { my $list = $1; push @ids, map { $_ + 0 } ($list =~ /(\d+)/g); }
     return @ids;
 }
 
@@ -296,16 +328,16 @@ for my $b (0 .. $#blocks) {
     my $block = $blocks[$b];
     # The owner-blocker form, wherever it starts in the block: its claim runs up to its question mark (or the block's
     # end), and the rest of the block is read sentence by sentence as usual.
-    if ($block =~ /(?:\*\*|__)?\bblocked on you:/i) {
+    if ($block =~ /(?:\*\*|__)?\b$BLOCKER_MARKER/) {
         my ($head, $rest) = (substr($block, 0, $-[0]), substr($block, $+[0]));
-        my $q = index($rest, '?');
+        my $q = first_question_mark($rest);
         _claim_record($q >= 0 ? substr($rest, 0, $q) : $rest);
         $block = $head . ($q >= 0 ? ' ' . substr($rest, $q + 1) : '');
     }
     # Emphasis that closes right after a sentence mark ("**Three decisions wait on you.** I re-read them") still ends
     # the sentence: the mark is moved past it, so each sentence is judged on its own.
-    $block =~ s/([.!?])(\*\*|__)(\s)/$1$3$2/g;
-    my @sentences = split /(?<=[.!?])\s+/, $block;
+    $block =~ s/([.!?\x{FF1F}])(\*\*|__)(\s)/$1$3$2/g;
+    my @sentences = split /(?<=[.!?\x{FF1F}])\s+/, $block;
     for my $i (0 .. $#sentences) {
         my $s = $sentences[$i];
         my $scope = _claim_scope($s, $i < $#sentences ? $sentences[$i + 1] : ($b < $#blocks ? $blocks[$b + 1] : ''));
