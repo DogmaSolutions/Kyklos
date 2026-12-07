@@ -40,7 +40,6 @@ set +e -uo pipefail
 INPUT="$(cat || true)"
 command -v jq >/dev/null 2>&1 || { echo "[kyklos] WARNING: agent-msg guard INERT — jq is missing; the raw-issue-write deterrent is OFF. Install jq." >&2; exit 0; }
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$cmd" ] || exit 0
 
 _AMG_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The shared detector decides. A guard that cannot load it completely (missing, a syntax error, a function gone), or
@@ -51,6 +50,11 @@ trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos ins
 # shellcheck source=lib/guard-prologue.sh
 . "$_AMG_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
   && guard_arm "the agent-msg guard" || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text
+# (lib/hook-input.sh, the one reader). Loaded after the prologue, so a reader that does not load is refused too.
+guard_load "$_AMG_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse
+hook_input_refuse_json "$INPUT" && guard_done
+[ -n "$cmd" ] || guard_done
 guard_load "$_AMG_HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE var:IAD_NORMALISER_BROKEN iad_normalize_cmd iad_refuse_broken_normaliser iad_cmd_is_issue_create iad_split_segments iad_seg_is_raw_issue_write iad_seg_hits_issue_item iad_seg_hits_notes || guard_refuse
 guard_load "$_AMG_HERE/lib/script-reader.sh" script_reader_files script_reader_text || guard_refuse
 # [json-answer-required] In a session with a bridge the issue-kind lookup reads the bridge's answer through the one JSON

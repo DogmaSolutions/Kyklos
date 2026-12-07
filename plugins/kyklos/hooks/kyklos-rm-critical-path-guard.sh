@@ -14,19 +14,26 @@
 # assigned from $(pwd) or $(git rev-parse --show-toplevel); a recursive target that is only command-substitution
 # output; globs ending a path at the root, a root child, home or the working directory; and any path that expands a
 # shell variable without the :? guard, in every spelling and anywhere in the argument ($x, "$D", ${D}, "$S/c",
-# $d/$f, x/$v), which Claude Code asks about as a "possibly-empty variable path". Allowed: ${VAR:?} and
+# $d/$f, x/$v), which Claude Code asks about as a "possibly-empty variable path"; an rm of an unquoted command
+# substitution ($(cat list), split into any number of paths). Allowed: ${VAR:?} and
 # ${VAR:?message}, and an argument whose every expansion is guarded so. Nested forms are read too: ; && || pipes,
 # loops, ( rm ... ), $( rm ... ), <( ... ) process substitutions (also glued to text), backticks, bash -c "..." (an
 # option with a value before -c included, separate as in -o pipefail or clustered as in -euo pipefail), su -c and
 # su --command=, script -c, eval, find -exec/-execdir/-ok, and wrappers such as sudo, env (-u NAME, -C dir, -S "..."),
 # xargs, setsid, flock, busybox, parallel, coproc, strace, watch, fakeroot, pkexec, unbuffer, systemd-run or exec -a;
 # chroot, taskset, runuser, sg and ip netns exec read their own plain-word operand (a root, a hex mask, a user, a
-# group, a namespace) first; ssh runs its remote words (after an optional --) as a command. Any other command is read
+# group, a namespace) first; a wrapper's long option takes its value as the short one does (sudo --user git rm);
+# a whole-word brace list is expanded ({rm,-f,x}) and a word is split at an IFS expansion (rm${IFS}x); ripgrep's
+# --pre command runs on every searched file; git's `!` aliases and command-valued -c settings run through a shell;
+# ssh runs its remote words (after an optional --) as a command. Any other command is read
 # as a wrapper, and judged from its rm word on (chrt -i 0 rm, nsenter -t 1 rm), only when every word before the rm
 # word is an option, an option's value, a number (decimal or 0x hex) or a path. A plain word before it (terraform state rm) or rm as the first
 # argument (docker-compose rm, pm2 rm) names the command's own subcommand and is left alone, as are commands whose
 # arguments are data or that are known to have an rm subcommand (echo, grep, git, docker, kubectl, ...). An rm inside quoted data (an echo or printf argument, a single-quoted string, a heredoc body) is never
 # read as a command, and a $ the shell does not expand ('a$b', \$b) is not a variable.
+#
+# A hook input that is not a JSON object (truncated, malformed, or no jq) is refused naming that cause: its raw text is
+# not the command and is never judged in its place.
 #
 # Default ON. The only off switch: KYKLOS_RM_CRITICAL_PATH_GUARD=off (environment or .claude/standards.env); every
 # use is audited. Wired: PreToolUse, matcher Bash.
@@ -36,24 +43,32 @@ _RG_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_RG_HERE/lib/rm-critical-path.sh"
 . "$_RG_HERE/lib/standards-env.sh"
 . "$_RG_HERE/lib/escape-audit.sh" 2>/dev/null || true
+. "$_RG_HERE/lib/hook-input.sh"   # hook_input_unreadable: an input that is not a JSON object is refused, never guessed at
 
 INPUT="$(cat || true)"
-CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$CMD" ] || CMD="${INPUT//\\\"/\"}"
-[ -n "$CMD" ] || exit 0
-HOOK_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
+HOOK_CWD=""
+# [CySec] CWE-636 (not failing securely), CWE-20: a hook input that cannot be read as a JSON object (truncated,
+# malformed, or no jq to read it) is refused naming that cause (lib/hook-input.sh, the one reader): the command in it
+# cannot be judged, and its raw text is never judged in its place.
+if hook_input_unreadable "$INPUT"; then
+    RMC_REASON="$HOOK_INPUT_REASON; a guard that cannot read its input does not let it through"
+else
+    CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
+    [ -n "$CMD" ] || exit 0
+    HOOK_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 
-# Additional working directories Claude Code was given through settings (permissions.additionalDirectories).
-_extra=""
-for _f in "${HOME:-}/.claude/settings.json" "${PROJECT_DIR:+$PROJECT_DIR/.claude/settings.json}" "${PROJECT_DIR:+$PROJECT_DIR/.claude/settings.local.json}"; do
-    [ -n "$_f" ] && [ -f "$_f" ] || continue
-    _extra+="$(jq -r '.permissions.additionalDirectories[]? // empty' "$_f" 2>/dev/null)"$'\n'
-done
+    # Additional working directories Claude Code was given through settings (permissions.additionalDirectories).
+    _extra=""
+    for _f in "${HOME:-}/.claude/settings.json" "${PROJECT_DIR:+$PROJECT_DIR/.claude/settings.json}" "${PROJECT_DIR:+$PROJECT_DIR/.claude/settings.local.json}"; do
+        [ -n "$_f" ] && [ -f "$_f" ] || continue
+        _extra+="$(jq -r '.permissions.additionalDirectories[]? // empty' "$_f" 2>/dev/null)"$'\n'
+    done
 
-RMC_CWD="${HOOK_CWD:-$PWD}" RMC_PROJECT_DIR="$PROJECT_DIR" RMC_EXTRA_DIRS="$_extra"
-export RMC_CWD RMC_PROJECT_DIR RMC_EXTRA_DIRS
-rm_critical_check "$CMD" || exit 0
+    RMC_CWD="${HOOK_CWD:-$PWD}" RMC_PROJECT_DIR="$PROJECT_DIR" RMC_EXTRA_DIRS="$_extra"
+    export RMC_CWD RMC_PROJECT_DIR RMC_EXTRA_DIRS
+    rm_critical_check "$CMD" || exit 0
+fi
 
 # [RiskMitigation RA-02] Default on; the one off switch is audited (CWE-1188, insecure default).
 _switch="${KYKLOS_RM_CRITICAL_PATH_GUARD:-}"

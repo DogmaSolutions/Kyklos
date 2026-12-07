@@ -44,6 +44,9 @@ if ! command -v jq >/dev/null 2>&1; then
     fi
     exit 0
 fi
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 [ -n "$CMD" ] || exit 0
 HOOK_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"

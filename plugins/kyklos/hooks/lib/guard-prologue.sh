@@ -27,6 +27,11 @@ _GUARD_PROLOGUE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 guard_arm() {
   _KYKLOS_GUARD_WHAT="${1:-${_KYKLOS_GUARD_WHAT:-a kyklos guard}}"
   _KYKLOS_GUARD_DECIDED="${_KYKLOS_GUARD_DECIDED:-0}"
+  # The guard's own shell is the one that armed first. A load inside a subshell of it (a function run in $(...)) must
+  # not arm the trap there: that subshell's end is not the guard's end, and the trap would print a false refusal into
+  # the captured text. The guard's own trap, in its own shell, stays armed and still refuses an undecided exit.
+  _KYKLOS_GUARD_SHELL_DEPTH="${_KYKLOS_GUARD_SHELL_DEPTH:-$BASH_SUBSHELL}"
+  [ "$BASH_SUBSHELL" -gt "$_KYKLOS_GUARD_SHELL_DEPTH" ] && return 0
   builtin trap - RETURN
   builtin trap _guard_on_exit EXIT
   # Stopped from outside (the hook's time limit) is not a broken install: the refusal says it was stopped.

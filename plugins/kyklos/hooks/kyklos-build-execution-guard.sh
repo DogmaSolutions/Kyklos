@@ -46,12 +46,13 @@ OK_NAME=build-execution-ok
 OK_SCOPE_HINT="<your-working-folder>"
 
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 # Match the ACTUAL command being run, not the whole hook payload. The build channel gates a `dotnet build|test`
 # INVOCATION — never a MENTION of the phrase in a description field or inside a quoted argument (a `grep
-# 'x|dotnet test|y'` / `echo "dotnet run"` must not be wedged). Extract .tool_input.command via jq; fall back to
-# the raw (unescaped) payload only if jq is unavailable (fail-safe — never brick the command).
+# 'x|dotnet test|y'` / `echo "dotnet run"` must not be wedged). The command is .tool_input.command of the JSON input.
 CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$CMD" ] || CMD="${INPUT//\\\"/\"}"
 # ---- Does the command invoke a LOCAL .NET build/test? (precise: never match tool/nuget/--version) ----
 # Heredoc-body + quoted-substring stripping and the anchored `dotnet <verb>` match are the SHARED mention-vs-
 # invocation detector (lib/dotnet-cmd-detect.sh) — the same one the zero-failures gate uses, so the two guards

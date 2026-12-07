@@ -486,6 +486,11 @@ ssdlc_cs_outcome() {
     esac
 }
 
+# SSDLC_BRIDGE_CALL_SECONDS -- how long the story tool waits for one bridge call. The bridge answers a verb that reads at
+# length (story_close, proof_draft) within its own shorter wait, pending with a job id when the work goes on, so this
+# wait ends a call only when the bridge itself does not answer.
+SSDLC_BRIDGE_CALL_SECONDS=300
+
 # SSDLC_SPEC_REFUSAL_TAG -- the word the bridge's spec-completeness refusal starts with (StorySpecCompleteness.RefusalTag).
 SSDLC_SPEC_REFUSAL_TAG="spec-incomplete"
 
@@ -579,7 +584,7 @@ ssdlc_collect_pending() {
         if [ "$left" -le 0 ]; then printf '%s' "$resp"; return 4; fi
         job="$(printf '%s' "$resp" | jq -r '.result.jobId')"
         # Each collection's own wait counts against the budget: it never waits past what is left of it.
-        resp="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < 300 ? left : 300))")"; rc=$?
+        resp="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < SSDLC_BRIDGE_CALL_SECONDS ? left : SSDLC_BRIDGE_CALL_SECONDS))")"; rc=$?
         if [ "$rc" -ne 0 ]; then printf '%s' "$resp"; return "$rc"; fi
     done
     printf '%s' "$resp"
@@ -594,20 +599,30 @@ ssdlc_verb_is_read() {
     esac
 }
 
-# ssdlc_transport_failure <verb> <rc> <ref> -> the message for a routed call whose answer did not come back. A read
-# changed nothing. A write may have landed before the answer was lost (the bridge saves, then finishes its follow-up
-# steps), so it is never reported as "nothing was changed": the message says the outcome is unknown and how to look.
+# ssdlc_transport_failure <verb> <rc> <ref> [<elapsed> <limit>] -> the message for a routed call whose answer did not
+# come back. A read changed nothing. A write may have landed before the answer was lost (the bridge saves, then finishes
+# its follow-up steps), so it is never reported as "nothing was changed": the message says the outcome is unknown and how
+# to look. Given the seconds the call took and the story tool's wait, a lost answer names which ended the call: the wait
+# ran out, or the connection closed before it did.
 ssdlc_transport_failure() {
-    local verb="$1" rc="$2" ref="$3" why
+    local verb="$1" rc="$2" ref="$3" elapsed="${4:-}" limit="${5:-}" why
     case "$rc" in
-        3) why="no answer within the time limit, or the connection broke" ;;
+        3)
+            case "$elapsed:$limit" in
+                *[!0-9:]*|:*|*:) why="no answer within the time limit, or the connection broke" ;;
+                *) if [ "$elapsed" -ge "$limit" ]; then
+                       why="the story tool's own wait of $limit s ended the call before the bridge answered; the bridge may still be working"
+                   else
+                       why="the connection closed after $elapsed s with no answer, before the story tool's wait of $limit s ended"
+                   fi ;;
+            esac ;;
         2) why="no bridge address is configured" ;;
         *) why="transport code $rc" ;;
     esac
     if ssdlc_verb_is_read "$verb"; then
         printf "story-stack mode is 'on' but the bridge call '%s' failed (%s); nothing was changed." "$verb" "$why"
     else
-        printf "story-stack mode is 'on' and the bridge call '%s' did not answer (%s). The write may have landed before the answer was lost: look at the story before retrying (story_get %s, or the issue in GitLab)." "$verb" "$why" "$(ssdlc_story_key "${ref:-?}")"
+        printf "story-stack mode is 'on' and the bridge call '%s' did not answer (%s). The write may have landed before the answer was lost: look at the story before retrying (story_get %s, or the issue in GitLab); a close or a proof draft the bridge runs as a job is listed by list_jobs and collected with get_job_result." "$verb" "$why" "$(ssdlc_story_key "${ref:-?}")"
     fi
 }
 
@@ -623,11 +638,12 @@ ssdlc_shadow_write_refusal() {
 # not-started story and the current phase are no-op successes), and only a real forward move is written, by the bridge's
 # story_phase verb. So a container with no GitLab token of its own advances a phase exactly as one with a token does.
 ssdlc_phase_advance_on() {
-    local args="$1" id phase project resp rc text line st cur dec
+    local args="$1" id phase project resp rc text line st cur dec started
     id="$(printf '%s' "$args" | jq -r '.id')"; phase="$(printf '%s' "$args" | jq -r '.phase')"; project="$(printf '%s' "$args" | jq -r '.project')"
     [ -n "$(story_phase_canon "$phase")" ] || die "phase --advance: invalid target phase '$phase' — one of: $STORY_PHASE_ORDER" 2
-    resp="$(bridge_mcp_call story_get "$(jq -cn --arg id "$id" --arg p "$project" '{id:$id,project:$p}')" 300)"; rc=$?
-    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_get "$rc" "$id")" 3
+    started="$(ssdlc_clock)"
+    resp="$(bridge_mcp_call story_get "$(jq -cn --arg id "$id" --arg p "$project" '{id:$id,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
+    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_get "$rc" "$id" "$(($(ssdlc_clock) - started))" "$SSDLC_BRIDGE_CALL_SECONDS")" 3
     text="$(bridge_mcp_text "$resp")"
     if bridge_mcp_is_error "$resp"; then
         [ -n "$text" ] && printf '%s\n' "$text"
@@ -643,8 +659,9 @@ ssdlc_phase_advance_on() {
     case "$dec" in
         noop*) printf '%s\n' "${dec#noop	}"; return 0 ;;
     esac
-    resp="$(bridge_mcp_call story_phase "$(jq -cn --arg id "$id" --arg ph "${dec#move	}" --arg p "$project" '{id:$id,phase:$ph,project:$p}')" 300)"; rc=$?
-    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_phase "$rc" "$id")" 3
+    started="$(ssdlc_clock)"
+    resp="$(bridge_mcp_call story_phase "$(jq -cn --arg id "$id" --arg ph "${dec#move	}" --arg p "$project" '{id:$id,phase:$ph,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
+    [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_phase "$rc" "$id" "$(($(ssdlc_clock) - started))" "$SSDLC_BRIDGE_CALL_SECONDS")" 3
     text="$(bridge_mcp_text "$resp")"
     if bridge_mcp_is_error "$resp"; then
         [ -n "$text" ] && printf '%s\n' "$text"
@@ -690,8 +707,9 @@ _ssdlc_route_run() {
             if [ "$verb" = story_close ] && command -v story_trunk_reach_route_gate >/dev/null 2>&1; then
                 story_trunk_reach_route_gate "$@" || return 1
             fi
-            resp="$(bridge_mcp_call "$verb" "$args" 300)"; rc=$?
-            [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure "$verb" "$rc" "$1")" 3
+            local started; started="$(ssdlc_clock)"
+            resp="$(bridge_mcp_call "$verb" "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
+            [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure "$verb" "$rc" "$1" "$(($(ssdlc_clock) - started))" "$SSDLC_BRIDGE_CALL_SECONDS")" 3
             resp="$(ssdlc_collect_pending "$resp")"; rc=$?
             if [ "$rc" -eq 4 ]; then
                 die "the bridge job of '$verb' ($(printf '%s' "$resp" | jq -r '.result.jobId // "unknown id"')) was still running after $(ssdlc_job_collect_seconds) s of waiting; it keeps running on the bridge and nothing is lost: collect it with get_job_result. $(bridge_mcp_text "$resp")" 3
@@ -709,7 +727,7 @@ _ssdlc_route_run() {
             # nothing: it keeps its bash read path (which reads through the bridge's story_read verb).
             ssdlc_verb_is_read "$verb" || ssdlc_shadow_write_refusal "$op"
             local resp rc cs_out out brc dir ref="$1"
-            resp="$(bridge_mcp_call "$verb" "$args" 300)"; rc=$?
+            resp="$(bridge_mcp_call "$verb" "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
             local spec_refusal
             spec_refusal="$(ssdlc_spec_gate_shadow "$verb" "$args" "$rc" "$resp")" || {
                 printf '%s\n' "$spec_refusal"
@@ -775,7 +793,7 @@ ssdlc_epic_desk() {
     mode="$(ssdlc_engine_mode)" || die "the bridge was last reported in story-stack mode 'on' and is unreachable now; 'epic $sub' needs it. Start the bridge (relaunch the container) and retry." 3
     if [ "$mode" != on ]; then cmd_epic_desk "$sub" "$args" "$(dir_from_args "${@:2}")"; return $?; fi
     args="$(printf '%s' "$args" | jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"
-    resp="$(bridge_mcp_call "$verb" "$args" 300)"; rc=$?
+    resp="$(bridge_mcp_call "$verb" "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "epic $sub: the bridge call '$verb' failed (transport rc $rc); nothing was changed." 3
     text="$(bridge_mcp_text "$resp")"
     [ -n "$text" ] && printf '%s\n' "$text"
@@ -815,7 +833,7 @@ ssdlc_block() {
     [ "$mode" = on ] || die "block: blocking a story records its blocker through the bridge's story_block verb, and this project's bridge story stack is '$mode'. Nothing was changed." 2
     args="$(jq -cn --arg id "$(ssdlc_story_key "$ref")" --arg p "$(ssdlc_project)" --arg on "$on" --arg r "$reason" --arg k "$kind" \
         '{id:$id,project:$p} + (if $on == "" then {} else {kind:$k,on:$on,reason:$r} end)')"
-    resp="$(bridge_mcp_call story_block "$args" 300)"; rc=$?
+    resp="$(bridge_mcp_call story_block "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "block: the bridge call 'story_block' failed (transport rc $rc); nothing was changed." 3
     text="$(bridge_mcp_text "$resp")"
     [ -n "$text" ] && printf '%s\n' "$text"

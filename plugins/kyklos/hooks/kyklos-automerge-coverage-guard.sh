@@ -64,12 +64,11 @@ _AC_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 TOOL_NAME="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)"
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-case "$TOOL_NAME" in
-    mcp__KyklosBridge__mr_auto_merge|mcp__KyklosBridge__mr_create|mcp__KyklosBridge__mr_update|mcp__KyklosBridge__mr_merge) ;;
-    *) [ -n "$CMD_REAL" ] || CMD_REAL="${INPUT//\\\"/\"}" ;;
-esac
 # Shell comments are dropped before anything below reads the command (the one step shared with the hands-off guard and
 # the push parser): a trailing note is neither an arm, an option nor an extra refspec for the merged-result check.
 # [CySec] [RiskMitigation RA-01] CWE-184: words the shell never runs do not change the verdict.

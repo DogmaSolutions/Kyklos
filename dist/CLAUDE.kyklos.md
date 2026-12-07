@@ -87,6 +87,9 @@ to produce the managed policy.
   the close too): a reviewer lists it as a hygiene item (a finding, even a minor one, still holds up the close until it
   is fixed or rebutted), an author answers such a finding with evidence instead of code, and a spec does not promise to
   prevent it. A real exposure and a check that fails open by accident still block.
+<!-- kyklos:rule tier1.gate-cost -->
+- **Every gate earns its place.** Every new gate states the cost it adds per story (the extra steps, runs or waiting
+  time it asks of an author); a gate that has caught nothing in a month is reviewed for removal.
 <!-- kyklos:rule tier1.session-identity-not-alias -->
 - **The session account's identity is never an alias.** The name or e-mail address of the account the agent session
   runs under (as the agent's harness may show it) is never used as an identity, alias, author, mention, recipient or

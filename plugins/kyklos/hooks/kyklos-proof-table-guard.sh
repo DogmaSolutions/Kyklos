@@ -25,7 +25,6 @@ set +e -uo pipefail
 INPUT="$(cat || true)"
 command -v jq >/dev/null 2>&1 || { echo "[kyklos] WARNING: proof-table guard INERT — jq is missing; the raw-proof-write deterrent is OFF. Install jq." >&2; exit 0; }
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$cmd" ] || exit 0
 
 _PTG_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The shared detector decides. A guard that cannot load it completely (missing, a syntax error, a function gone), or
@@ -36,6 +35,11 @@ trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos ins
 # shellcheck source=lib/guard-prologue.sh
 . "$_PTG_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
   && guard_arm "the proof-table guard" || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text
+# (lib/hook-input.sh, the one reader). Loaded after the prologue, so a reader that does not load is refused too.
+guard_load "$_PTG_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse
+hook_input_refuse_json "$INPUT" && guard_done
+[ -n "$cmd" ] || guard_done
 guard_load "$_PTG_HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE var:IAD_NORMALISER_BROKEN iad_normalize_cmd iad_refuse_broken_normaliser || guard_refuse
 # Program names and glab flags are read the way the shell and glab read them (c""url, glab -R a/b issue ...).
 cmd="$(iad_normalize_cmd "$cmd")"

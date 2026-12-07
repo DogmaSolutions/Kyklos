@@ -554,7 +554,7 @@ The checks and their switches:
 | `KYKLOS_PIPED_SCRIPT_GUARD` | the refusal of a download piped into an interpreter | on |
 | `KYKLOS_TEST_RUN_BOUND_GUARD` | the refusal of a test run started from the shell without a `timeout <limit>` (the refusal shows the corrected command; the limit is `KYKLOS_TEST_RUN_LIMIT`, default `60m`) | on |
 | `KYKLOS_TEST_HOST_REAPER` | ending, at every end of turn, the test hosts without a `timeout` of their own (of at most 2 hours, not yet spent) that have run longer than `KYKLOS_TEST_RUN_LIMIT`, each reported with its command and its starter | on |
-| `KYKLOS_BORDER_CONTROL` | the refusal of internal references written into another repository (the refusal of private tracker identifiers in a repository shaped like a source clone stays on: it cannot be switched off) | on |
+| `KYKLOS_BORDER_CONTROL` | the refusal of internal references written into another repository (the refusal of private tracker identifiers in a repository shaped like a source clone stays on: it cannot be switched off). Not a switch, and narrower: a repository whose `.claude/standards.env` names its disclosure scan's reviewed allow list in `KYKLOS_DISCLOSURE_ALLOW_LIST` (a path relative to its root) has the lines that list admits written without a refusal, so the write check and the scan agree | on |
 | `KYKLOS_ASK_FIRST` (*launcher*) | the Ask First confirmation itself | on |
 | **Notices only** (they inform, never refuse) | | |
 | `KYKLOS_BRIDGE_HEALTH_CHECK`, `KYKLOS_BRIDGE_FYI`, `KYKLOS_API_SCOPE_SURFACE`, `KYKLOS_OPERATING_MODE_SURFACE`, `KYKLOS_TOOL_CATALOG`, `KYKLOS_FETCH_LATEST`, `KYKLOS_FORK_ETIQUETTE`, `KYKLOS_MUTATION_TIMING`, `KYKLOS_SHARED_CHECKOUT_WARN`, `IDLE_WORK_NUDGE` | the matching start-up or progress notice | on |

@@ -79,8 +79,7 @@ MERGED_RESULT_MAX_FILES=1000
 # merged_result_build_wide <path> [branch-files] -> rc 0 for a build-wide file (bw above, for a branch that changed
 # branch-files).
 merged_result_build_wide() {
-    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && ro($0)) readso = 1; next }
+    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && ro($0)) readso = 1; next }
         { exit !bw($0) }' <(printf '%s\n' "${2:-}") <(printf '%s\n' "$1")
 }
 
@@ -95,8 +94,7 @@ merged_result_overlap() {
     { [ -n "$target" ] && [ -n "$branch" ]; } || return 0
     # First file: the branch (its keys kept); second: the target (a path whose key the branch shares, or a build-wide
     # path, printed).
-    out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (ro($0)) readso = 1; next }
+    out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (ro($0)) readso = 1; next }
         (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$branch") <(printf '%s\n' "$target") | sed '/^$/d' | LC_ALL=C sort -u)"
     [ -z "$out" ] && return 0
     printf '%s\n' "$out"
@@ -150,8 +148,7 @@ merged_result_decide() {
     # A branch behind its target that changes nothing has nothing tested to land; an empty list is not a pass either.
     [ -n "$bfiles" ] || { printf 'no file the branch changed was listed\n%s\n' "$note"; return 2; }
     # A target-side file the branch head already holds identically changes nothing on the merge: it never counts.
-    tfiles="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"'
-        NR == FNR { if ($0 != "") differs[key($0)] = 1; next }
+    tfiles="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "") differs[key($0)] = 1; next }
         $0 != "" && (key($0) in differs) { print }' <(printf '%s\n' "$dfiles") <(printf '%s\n' "$tfiles"))"
     out="$(merged_result_overlap "$tfiles" "$bfiles")"; rc=$?
     if [ "$rc" -eq 0 ]; then printf 'disjoint-files\n%s\n' "$note"; else printf '%s\n%s\n' "$out" "$note"; fi
@@ -198,8 +195,7 @@ _merged_result_isolated_merge() (
     trap 'exit 130' INT TERM HUP
     s="$scratch/merge.git"
     # The user's and the system's configuration (core.attributesFile, merge drivers) never reach the merge.
-    isolated=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES
-        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$s" XDG_CONFIG_HOME="$s")
+    isolated=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$s" XDG_CONFIG_HOME="$s")
     "${isolated[@]}" git init -q --bare "$s" >/dev/null 2>&1 || exit 125
     printf '%s\n' "$objects" > "$s/objects/info/alternates" || exit 125
     { mkdir -p "$s/info" && printf '* merge=text -filter\n' > "$s/info/attributes"; } || exit 125
@@ -220,7 +216,7 @@ merged_result_tree_answer() {
         missing) printf 'unavailable\ta head is not in this clone\n'; return 0 ;;
         timeout) printf 'unavailable\tgit merge-tree did not finish within its time limit\n'; return 0 ;;
         1) printf 'conflict\tthe merge with the target conflicts\n'; return 0 ;;
-        0) ;;
+        0) : ;;
         *) printf 'unavailable\tgit merge-tree failed (exit %s)\n' "$mt"; return 0 ;;
     esac
     [[ "$merged" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { printf 'unavailable\tgit merge-tree answered no tree id\n'; return 0; }

@@ -31,6 +31,9 @@ _GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_GD_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes: command-position git-subcommand detection (shared)
 
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 command -v jq >/dev/null 2>&1 || { echo "[kyklos] WARNING: commit-message guard INERT — jq is missing; Conventional-Commits enforcement is OFF (CI validate-commit-message is the backstop). Install jq." >&2; exit 0; }
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 [ -n "$cmd" ] || exit 0
@@ -43,6 +46,69 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 # piped data payload is a MENTION, not this call's commit, and is NOT blocked. See
 # lib/git-cmd-detect.sh for the shared rule (one source of truth across every git-subcommand guard).
 git_cmd_invokes "$cmd" commit || exit 0
+
+# shellcheck source=lib/shell-scan.sh
+. "$_GD_HERE/lib/shell-scan.sh"   # shell_scan: the words of the command that writes a message file, unquoted
+
+# _cfw_last_words <depth> <word>... - shell_scan judge: keeps the words of the last simple command it is handed.
+_cfw_last_words() { shift; CFW_WORDS=("$@"); }
+
+# commit_file_written_text <command> <file as written after -F> -> how the command writes the message file before
+# git commit reads it:
+#   rc 1  the command does not write the file (a redirection, tee, cp, mv or install naming it): read the file itself;
+#   rc 0  it does, and the text it writes is printed: a `printf` or `echo` with literal words redirected into the file,
+#         or `cat > file <<'END'` with a quoted heredoc delimiter (nothing is run: bash's printf builtin formats words
+#         that hold no expansion);
+#   rc 2  it does, and the text cannot be known before the command runs (any other writer, an expansion in a word).
+commit_file_written_text() {
+    local cmd="$1" file="$2" f_re redir_re prefix rest w out dollar=$'\x01' opt_e=0 opt_n=0 delim dash body line
+    f_re="$(printf '%s' "$file" | sed -E 's/[][\.*^$+?(){}|\\/]/\\&/g')"
+    redir_re="(^|[^0-9<>&])[0-9]?>>?\|?[[:space:]]*[\"']?${f_re}[\"']?([[:space:];&|)]|\$)"
+    if ! [[ "$cmd" =~ $redir_re ]]; then
+        printf '%s' "$cmd" | grep -cE -- "(^|[;&|[:space:]])(tee|cp|mv|install)[[:space:]]([^;&|]*[[:space:]])?[\"']?${f_re}[\"']?([[:space:];&|)]|\$)" >/dev/null && return 2
+        return 1
+    fi
+    prefix="${cmd%%"${BASH_REMATCH[0]}"*}${BASH_REMATCH[1]}"
+    rest="${cmd#*"${BASH_REMATCH[0]}"}"
+    CFW_WORDS=()
+    LC_ALL=C SHELL_SCAN_SIMPLE=_cfw_last_words SHELL_SCAN_LITERAL_DOLLAR="$dollar" shell_scan "$prefix" 0 -1
+    (( ${#CFW_WORDS[@]} )) || return 2
+    for w in "${CFW_WORDS[@]}"; do [[ "$w" == *'$'* || "$w" == *'`'* ]] && return 2; done
+    CFW_WORDS=("${CFW_WORDS[@]//$dollar/\$}")
+    case "${CFW_WORDS[0]}" in
+        printf)
+            CFW_WORDS=("${CFW_WORDS[@]:1}")
+            [ "${CFW_WORDS[0]:-}" = -- ] && CFW_WORDS=("${CFW_WORDS[@]:1}")
+            (( ${#CFW_WORDS[@]} )) && [[ "${CFW_WORDS[0]}" != -* ]] || return 2
+            printf -v out -- "${CFW_WORDS[@]}" 2>/dev/null || return 2
+            printf '%s' "$out"; return 0 ;;
+        echo)
+            CFW_WORDS=("${CFW_WORDS[@]:1}")
+            while [[ "${CFW_WORDS[0]:-}" =~ ^-[neE]+$ ]]; do
+                [[ "${CFW_WORDS[0]}" == *n* ]] && opt_n=1
+                [[ "${CFW_WORDS[0]}" == *e* ]] && opt_e=1
+                CFW_WORDS=("${CFW_WORDS[@]:1}")
+            done
+            out="${CFW_WORDS[*]}"
+            (( opt_e )) && printf -v out '%b' "$out"
+            (( opt_n )) || out+=$'\n'
+            printf '%s' "$out"; return 0 ;;
+        cat)
+            (( ${#CFW_WORDS[@]} == 1 )) || return 2
+            [[ "$rest" =~ ^[[:space:]]*\<\<(-?)[[:space:]]*([\"\'])([A-Za-z_][A-Za-z0-9_]*)[\"\'] ]] || return 2
+            delim="${BASH_REMATCH[3]}"; dash="${BASH_REMATCH[1]}"
+            body=""; local started=0 found=0
+            while IFS= read -r line; do
+                if (( ! started )); then started=1; continue; fi   # the rest of the line holding the operator
+                [ -n "$dash" ] && line="${line#"${line%%[!$'\t']*}"}"
+                [ "$line" = "$delim" ] && { found=1; break; }
+                body+="$line"$'\n'
+            done <<< "$rest"
+            (( found )) || return 2
+            printf '%s' "$body"; return 0 ;;
+    esac
+    return 2
+}
 
 # --- (4) ONE BRANCH, ONE ITEM (lib/refs-rule.sh): on a story branch every Refs: trailer names that story; on any other
 # branch a commit cites only the item its earlier commits cite. Judged on the -m text and on a -F/--file message file
@@ -64,9 +130,22 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
     _rr_tgt="$(git_target_repo_dir "$cmd" "$HOOK_CWD" "$PROJECT_DIR")"
     _rr_filetext=""
     _rr_file="$(printf '%s' "$cmd" | grep -oE -- '(^|[[:space:]])(-F[[:space:]]*|--file[=[:space:]])[^[:space:];&|]+' | head -1 | sed -E "s/^[[:space:]]*(-F[[:space:]]*|--file[=[:space:]])//; s/^[\"']//; s/[\"']\$//")"
-    if [ -n "$_rr_file" ]; then
-        case "$_rr_file" in /*) ;; *) _rr_file="${HOOK_CWD:-$PROJECT_DIR}/$_rr_file" ;; esac
-        [ -r "$_rr_file" ] && _rr_filetext="$(cat "$_rr_file" 2>/dev/null)"
+    if [ -n "$_rr_file" ] && [ "$_rr_file" != - ]; then
+        # The message file the same command writes (printf ... > msg && git commit -F msg) is judged by the text the
+        # command writes, never by the file's old content, which the commit will not use.
+        _rr_written="$(commit_file_written_text "$cmd" "$_rr_file")"; _rr_wrc=$?
+        if [ "$_rr_wrc" = 2 ]; then
+            reason="BLOCKED: this command writes the commit message file '$_rr_file' and then commits it with -F, and the guard cannot tell what it will write (only a printf or echo with literal words, or a cat heredoc with a quoted delimiter, can be read before the command runs). The file's present content is not what the commit will use, so it is not judged either. Write the message file in one call (for example with the file tool), then run git commit -F '$_rr_file' in the next."
+            reason="$(kyklos_json_escape "$reason")"
+            printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
+            exit 0
+        fi
+        if [ "$_rr_wrc" = 0 ]; then
+            _rr_filetext="$_rr_written"
+        else
+            case "$_rr_file" in /*) ;; *) _rr_file="${HOOK_CWD:-$PROJECT_DIR}/$_rr_file" ;; esac
+            [ -r "$_rr_file" ] && _rr_filetext="$(cat "$_rr_file" 2>/dev/null)"
+        fi
     fi
     # the command line is read as a command, the -F file as a message (a footer starts a line there)
     _rr_why="$(refs_rule_message_refusal "$_rr_tgt" "$(git -C "$_rr_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$cmd" command "$_rr_filetext")"

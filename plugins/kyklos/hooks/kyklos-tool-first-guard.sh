@@ -41,8 +41,7 @@ OK_SCOPE_HINT="<your-working-folder>"
 command -v jq >/dev/null 2>&1 || exit 0
 
 PAYLOAD="$(cat 2>/dev/null)" || exit 0
-CMD="$(printf '%s' "$PAYLOAD" | jq -r '.tool_input.command // empty' 2>/dev/null)" || exit 0
-[ -n "$CMD" ] || exit 0
+CMD="$(printf '%s' "$PAYLOAD" | jq -r '.tool_input.command // empty' 2>/dev/null)" || CMD=""
 
 # The client + write-verb + target detection is the SHARED lib/issue-api-detect.sh (one detector; this guard adds
 # the STORY-governance policy below). Sourcing it keeps the guards from drifting on what counts as a raw issue write.
@@ -54,6 +53,11 @@ trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos ins
 # shellcheck source=lib/guard-prologue.sh
 . "$_TFG_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
   && guard_arm "the tool-first guard" || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text
+# (lib/hook-input.sh, the one reader). Loaded after the prologue, so a reader that does not load is refused too.
+guard_load "$_TFG_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse
+hook_input_refuse_json "$PAYLOAD" && guard_done
+[ -n "$CMD" ] || guard_done
 # [json-answer-required] The libraries this guard loads read every JSON answer through the one reader; without it a
 # check would exit 127 and fall into a fail-open path, so the guard refuses by name instead (guard_load names the
 # missing reader, a broken install). Loaded after the prologue, so a reader that ends the shell is refused too.

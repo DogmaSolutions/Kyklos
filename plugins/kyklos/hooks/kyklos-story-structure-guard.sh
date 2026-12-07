@@ -48,6 +48,9 @@ fi
 # command that is not a git-commit invocation -> fail-open (never wedge an unrelated command).
 if [ "$MODE" = bash ]; then
   command -v jq >/dev/null 2>&1 || exit 0
+  # [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+  . "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+  hook_input_refuse_json "$INPUT" && exit 0
   _cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
   [ -n "$_cmd" ] || exit 0
   # shellcheck source=lib/git-cmd-detect.sh

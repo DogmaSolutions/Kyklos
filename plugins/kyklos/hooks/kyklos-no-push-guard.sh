@@ -42,11 +42,14 @@ STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; mkdir -p "$STATE_DIR" 2>/dev
 OK_NAME=push-ok
 OK_SCOPE_HINT="<repo-dir>"
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope
-# (in the envelope a `git push` sits inside a quoted string, correctly NOT a command position). Envelope-fallback
-# only if jq is unavailable/empty. CMD (envelope) is kept for the target-repo/dir parsing below (unchanged).
-CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"; [ -n "$CMD_REAL" ] || CMD_REAL="$CMD"
+# (in the envelope a `git push` sits inside a quoted string, correctly NOT a command position). An input that is
+# not a JSON object was refused above (lib/hook-input.sh). CMD (envelope) is kept for the target-repo/dir parsing below (unchanged).
+CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 # The shell's ACTUAL working directory for the command, from the hook input (.cwd). A bare `git push`
 # (no -C/cd) runs HERE, which is NOT necessarily PROJECT_DIR (CLAUDE_PROJECT_DIR may be unset/inner).
 HOOK_CWD="$(printf '%s' "$INPUT" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"

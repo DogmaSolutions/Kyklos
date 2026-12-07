@@ -28,8 +28,10 @@ _PA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 . "$_PA_HERE/lib/standards-env.sh"; load_standards_env "$PROJECT_DIR/.claude/standards.env"
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$CMD_REAL" ] || CMD_REAL="${INPUT//\\\"/\"}"
 HOOK_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 
 # The artifact paths a public source must never carry: a directory component or a file name, at any depth.

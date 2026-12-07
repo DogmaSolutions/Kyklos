@@ -50,8 +50,10 @@ _HO_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 load_standards_env "$PROJECT_DIR/.claude/standards.env"
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$CMD_REAL" ] || CMD_REAL="${INPUT//\\\"/\"}"
 # Shell comments are dropped before anything below reads the command (the one step shared with the auto-merge guard
 # and the push parser): a trailing note can neither add the arm option nor turn the probed arm into a refusal.
 # [CySec] [RiskMitigation RA-01] CWE-184: words the shell never runs do not change the verdict.

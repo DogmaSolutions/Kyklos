@@ -40,6 +40,9 @@ MODE="${1:-edit}"
 _GF_SCOPE_DIR=""   # the repository the operation being judged targets (set per mode below); the override scope
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 # The shell's ACTUAL working directory for the command, from the hook input (.cwd) — used to resolve a bare
 # git command (no -C/cd) to the repo it really runs in, rather than a possibly-inner/unset PROJECT_DIR.
 HOOK_CWD="$(printf '%s' "$INPUT" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
@@ -232,8 +235,8 @@ fi
 CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope
 # (in the envelope a `git commit` sits inside a quoted string, correctly NOT a command position). CMD (envelope)
-# is kept for target_repo_dir parsing (unchanged). Envelope-fallback only if jq is unavailable/empty.
-CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"; [ -n "$CMD_REAL" ] || CMD_REAL="$CMD"
+# is kept for target_repo_dir parsing (unchanged). An unreadable input was refused above (lib/hook-input.sh).
+CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 printf '%s' "$CMD" | grep -ciE '\bgit\b' >/dev/null || exit 0
 # strip heredoc bodies + quoted substrings before the branch-name match too, so a `git checkout -b …`
 # MENTION in prose/a heredoc is not read as a real branch creation (same class the commit check already avoids).

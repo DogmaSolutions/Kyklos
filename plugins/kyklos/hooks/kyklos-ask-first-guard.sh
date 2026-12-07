@@ -55,17 +55,13 @@ PAYLOAD="$(cat 2>/dev/null)" || PAYLOAD=""
 # `read NAME` and interpreter code name it without =) is read further.
 _AF_SCREEN='standards|\.claude([^A-Za-z0-9_-]|$)|settings[A-Za-z0-9_.-]*\.json|bashrc|bash_profile|\.profile|zshrc|zshenv|envrc|/etc/environment|[A-Z][A-Z0-9_]*=|[A-Z][A-Z0-9]*_[A-Z0-9_]'
 
-# ask_answer <reason> -> print the "ask" decision and end.
+# ask_answer <reason> -> print the "ask" decision and end. Called only after the jq check below has ended the hook when
+# jq is missing, so jq writes the answer.
 _AF_DECIDED=0
 ask_answer() {
     local r="$1"
     _AF_DECIDED=1
-    if command -v jq >/dev/null 2>&1; then
-        jq -cn --arg r "$r" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
-    else
-        r="$(kyklos_json_escape "$r")"
-        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$r"
-    fi
+    jq -cn --arg r "$r" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
     exit 0
 }
 allow_silently() { _AF_DECIDED=1; exit 0; }

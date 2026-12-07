@@ -147,7 +147,38 @@ fi
     # organisation half, because a public source may name a language version or an upstream project's issue.
     xpat="$pat|[A-Za-z][A-Za-z0-9-]*#[0-9]+"
     [ "$_companion_target" = 1 ] && xpat="$pat"
-    hit="$(printf '%s' "$newtext" | grep -oE "$xpat" 2>/dev/null | sort -u | head -6 | tr '\n' ' ' | sed 's/ $//')"
+    hit=""
+    # One allow list with the repository's disclosure scan: a line the target repository's own reviewed allow list
+    # admits (named by KYKLOS_DISCLOSURE_ALLOW_LIST in its .claude/standards.env, a path relative to its root) is not
+    # judged here either, so the write guard and the scan cannot disagree. The list is read case-sensitively, never
+    # wider than the scan reads it. No setting: every line is judged, as before. The list is committed in the repository
+    # being written, so an entry could admit its own write; the scan reads the same committed list, and the threat
+    # model is mistakes, not hostility.
+    # [CySec] CWE-183: an unreadable or malformed list refuses the write (it never widens what passes).
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/standards-env.sh" 2>/dev/null
+    _pallow=""
+    command -v standards_env_value >/dev/null 2>&1 && _pallow="$(standards_env_value "$top/.claude/standards.env" KYKLOS_DISCLOSURE_ALLOW_LIST)"
+    if [ -n "$_pallow" ]; then
+        case "$_pallow" in /*) ;; *) _pallow="$top/$_pallow" ;; esac
+        # shellcheck source=SCRIPTDIR/../skills/update-docs/audience-lint-allow.sh
+        _pallowerr=""; _pallowerrf="$(mktemp "${TMPDIR:-/tmp}/border-control-allow.XXXXXX" 2>/dev/null)" || _pallowerrf=/dev/null
+        # Loaded in this shell (never in a command substitution), so the entries stay set for the filter below.
+        _pallowok=0
+        . "$(dirname "${BASH_SOURCE[0]}")/../skills/update-docs/audience-lint-allow.sh" 2>/dev/null \
+            && al_allow_load "$_pallow" 2>"$_pallowerrf" && _pallowok=1
+        [ "$_pallowerrf" = /dev/null ] || { _pallowerr="$(head -1 "$_pallowerrf")"; rm -f "$_pallowerrf"; }
+        if [ "$_pallowok" = 1 ]; then
+            _prel="${fp#"$top"/}"; _pn=0; _pkept=""
+            while IFS= read -r _pline || [ -n "$_pline" ]; do
+                _pn=$((_pn + 1))
+                al_allow_covers "$_prel" "$_pn:$_pline" || _pkept+="$_pline"$'\n'
+            done <<< "$newtext"
+            newtext="$_pkept"
+        else
+            hit="(cannot check: the allow list named by KYKLOS_DISCLOSURE_ALLOW_LIST in '$top/.claude/standards.env' could not be used: ${_pallowerr:-the allow-list reader did not load}; fix the setting or the list)"
+        fi
+    fi
+    [ -n "$hit" ] || hit="$(printf '%s' "$newtext" | grep -oE "$xpat" 2>/dev/null | sort -u | head -6 | tr '\n' ' ' | sed 's/ $//')"
     if [ -z "$hit" ]; then
         _pdir="$(dirname "${BASH_SOURCE[0]}")/../skills/update-docs"
         _plib="$_pdir/audience-lint-patterns.txt"
@@ -219,10 +250,10 @@ fi
         fi
     fi
     if [ "${_porgname:-0}" = 1 ]; then
-        block_with "BLOCKED: '$(basename "$fp")' is not in this session's own project repo, and the new content contains an organisation name from the sealed list (not repeated here). Organisation names stay out of every repo that may be or become publicly visible: reword without the name. A project's own names are allowed only in its own nested source, through the launcher setting KYKLOS_OWN_NAMES."
+        block_with "BLOCKED: '$(basename "$fp")' is not in this session's own project repo, and the new content contains an organisation name from the sealed list (not repeated here). Organisation names stay out of every repo that may be or become publicly visible: reword without the name. A project's own names are allowed in its own nested source through the launcher setting KYKLOS_OWN_NAMES; a private repository of the organisation is exempt when listed in KYKLOS_INTERNAL_REPOS; a line that is the repository's own reviewed product vocabulary is admitted by an entry of the allow list that KYKLOS_DISCLOSURE_ALLOW_LIST names in its .claude/standards.env (the same list its disclosure scan reads). Deliberate exception for the session: KYKLOS_BORDER_CONTROL=off."
         exit 0
     fi
     [ -n "$hit" ] || exit 0
-    block_with "BLOCKED: '$(basename "$fp")' is in a repo that is NOT this session's own project repo ('$top' vs '$own'), and the new content introduces internal marker(s): ${hit}. Internal references (story ids, issue refs, infra details) live ONLY in the internal repository - every other repo may be or become publicly visible. State the INTENT instead of the tracker/infra reference. Deliberate exception: KYKLOS_BORDER_CONTROL=off, or add the repo to KYKLOS_INTERNAL_REPOS."
+    block_with "BLOCKED: '$(basename "$fp")' is in a repo that is NOT this session's own project repo ('$top' vs '$own'), and the new content introduces internal marker(s): ${hit}. Internal references (story ids, issue refs, infra details) live ONLY in the internal repository - every other repo may be or become publicly visible. State the INTENT instead of the tracker/infra reference. Ways out: add the repo to KYKLOS_INTERNAL_REPOS (a private repository of the organisation); for a line that is the repository's own reviewed product vocabulary, an entry of the allow list that KYKLOS_DISCLOSURE_ALLOW_LIST names in its .claude/standards.env (the same list its disclosure scan reads); deliberate exception for the session: KYKLOS_BORDER_CONTROL=off."
     exit 0
 }

@@ -310,6 +310,17 @@ kyklos_control_off "${CONTINUE_GUARD:-}" && exit 0
 #     CANNOT self-author: work-complete + awaiting-user (below). Outage => fail-open; genuine wedge => stuck-breaker.
 #     A CI wait is not a stop: work another story; if none is open, arm your OWN watch (Monitor) - nothing else wakes you.
 
+# _cg_asked_with_tool <entry> -> 0 iff the transcript entry holds a real tool call (a tool_use block) of the question
+# tool. Only the harness-written block counts: the agent's own prose naming the tool ("I could not use AskUserQuestion")
+# is text, never a call. Read through the shared reader (json_test, lib/json-answer.sh). Fail closed: no jq, no reader,
+# or an entry that is not exactly one readable JSON value is no call.
+# [CySec] CWE-636 (Not Failing Securely): a word in the closing message never stands in for the question tool's call.
+_cg_asked_with_tool() {
+    command -v jq >/dev/null 2>&1 && command -v json_test >/dev/null 2>&1 || return 1
+    printf '%s' "${1:-}" | json_test '[(.message.content // .content) | if type == "array" then .[] else empty end
+        | select(type == "object" and .type == "tool_use" and .name == "AskUserQuestion")] | length > 0'
+}
+
 # (3) awaiting the user (a question was posed this turn) -> allow.
 _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant turn poses a question
     local t="${1:-}"; [ -n "$t" ] && [ -f "$t" ] || return 1
@@ -348,12 +359,12 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text"; then
         # The whole closing message is checked for a prioritization question, so none can sit before or after the marker.
         if ! ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')"; then
-            printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0
+            _cg_asked_with_tool "$last" && return 0
             _CG_OB_TEXT="$text"
             return 1
         fi
     fi
-    printf '%s' "$last" | grep -c 'AskUserQuestion' >/dev/null && return 0                                  # asked via the tool
+    _cg_asked_with_tool "$last" && return 0                                                                   # asked via the tool
     kyklos_phrase_match trailing-question "$text" && return 0                                                 # trailing question mark
     return 1
 }

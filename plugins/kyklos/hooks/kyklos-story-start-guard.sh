@@ -43,6 +43,9 @@ kyklos_control_off "$MODE" && exit 0
 command -v jq >/dev/null 2>&1 || exit 0   # fail-open: no jq -> cannot read the command safely
 
 INPUT="$(cat || true)"
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 [ -n "$cmd" ] || exit 0
 git_cmd_invokes "$cmd" commit || exit 0

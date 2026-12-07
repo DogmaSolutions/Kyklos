@@ -47,9 +47,15 @@ flowchart LR
     BR -->|"builds and tests with a<br/>clean environment"| SRC["The project's source"]
 ```
 
-- **The settings the [Bridge](#kyklos-bridge) runs with are out of the agent's reach.** Before it starts a project's Bridge, the [Launcher](#kyklos-launcher) checks that the project's settings file (`projects/<project>/appsettings.Production.json` in
-  the Launcher's settings folder or the settings root) lies outside every folder the container can write. Otherwise the launch is refused,
-  so an agent can never widen its own Bridge. A project with no file runs on the built-in least-privilege default (role `Project`). The check lives in `launcher/src/KyklosLauncher/Bridge/BridgeSettingsGate.cs`.
+- **The settings the [Bridge](#kyklos-bridge) runs with are out of the agent's reach.** Every setting of a project's Bridge comes from the project's configuration, which the
+  [Launcher](#kyklos-launcher) composes into the Bridge's environment. The Bridge's role (`KYKLOS_BRIDGE_ROLE`) is a setting **only a person changes**, on the configuration
+  page: the Launcher's API refuses any change of a configuration's role by a machine client (an agent's Bridge, or any tool using the Launcher's token), in either direction
+  and by any write, so an agent can never widen its own Bridge or another one. The project's old settings file (`projects/<project>/appsettings.Production.json` in the
+  Launcher's settings folder or the settings root) is read only as an override until Launcher version 0.31, and only from outside every folder the container can write;
+  from that version on it is not read. A project with no role set runs with the least-privilege role `Project`. The rule lives in
+  `launcher/src/KyklosLauncher/Projects/PersonOnlySettingsRule.cs`, the folder check in `launcher/src/KyklosLauncher/Bridge/BridgeSettingsGate.cs`.
+- **Every configuration change is recorded.** The Launcher keeps a change history of every configuration write (who, when, which setting, from what to what; a secret
+  setting only as set or cleared), readable on the configuration page and through its API.
 - **The Bridge binary is verified.** The Launcher downloads the Bridge release, hashes it while it streams, and keeps it only when the SHA-256 equals the checksum published with the release; a
   cached copy is re-checked before every start (see [Installing and configuring](INSTALL_AND_CONFIG.md)).
 - **The session talks only to its own Bridge.** Every answer carries the Bridge's project name and solution root, and the [Plugin](#kyklos-plugin) refuses an answer from another project's Bridge.
@@ -93,7 +99,7 @@ So OpenShell would not replace any of the three Kyklos components. At most it co
 - **One isolated development container per project.** The agent works inside it, not on the host. Only the folders the project's configuration names are mounted.
 - **API tokens stay on the host.** A token that can call the GitLab API is never forwarded into the container. The [Bridge](#kyklos-bridge) holds it and uses it for story, CI and merge actions, checking each action against the rules first (see [Secrets](SECRETS.md)).
 - **Split, minimal credentials.** The push credential that does enter the container may only write to the repository. The [Launcher](#kyklos-launcher) asks GitLab what each token can do, and refuses to launch a project whose push token could also call the API.
-- **Settings out of reach.** The Bridge settings that decide what the agent may reach are kept in a folder the container cannot write; a file in the workspace or an extra folder is refused.
+- **Settings out of reach.** The Bridge settings that decide what the agent may reach come from the project's configuration, whose Bridge role only a person changes on the Launcher's page; an old settings file in the workspace or an extra folder is refused.
 
 ### Where OpenShell is stronger
 

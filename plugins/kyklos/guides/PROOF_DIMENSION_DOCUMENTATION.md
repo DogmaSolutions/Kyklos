@@ -78,8 +78,11 @@ In words:
   allow-list entry (`AUDIENCE_LINT_ALLOW_FILE`) needs a written reason and is meant for test data and format examples only.
 - **The token.** When the change touched source code, the skill records a **Documentation token** over the changed source
   files once the documents are settled: `proof-tool-gate.sh emit "Documentation" <files>`. Like the
-  [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md) token it is a content binding made in the container (no
-  signature, since the key never enters the container): it records a fingerprint of the story's own change to each file,
+  [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md) token it is made by the Bridge when the emit runs in the
+  container (the key never enters the container, so the emit asks the Bridge's `proof_tool_mint` tool, which records the
+  story's changed files in the story project's tree and signs the token); the proof draft and the close accept only a
+  signed token, and refuse one made without the key with the same remedy (run the same emit again). It records a
+  fingerprint of the story's own change to each file,
   and any later edit to that change makes it stale. Its purpose is to show the documentation pass ran over the code as it
   is now, not over an earlier draft of it. Every check judges it at the story's own result, never at the commit the
   checkout sits on: the story's branch before the merge, its merges into the trunk after it. Another story merged

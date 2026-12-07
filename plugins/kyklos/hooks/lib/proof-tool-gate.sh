@@ -311,6 +311,49 @@ _proof_tool_bind_project_for() {
     printf '[kyklos] proof-tool: the token is kept without a project (%s); the bridge carries it to its home project when the token'"'"'s tree is that project'"'"'s\n' "$answer" >&2
     return 0
 }
+# _proof_tool_mint_on_bridge DIM STORY NFILES -> ask the session's bridge to mint DIM's token for STORY with the host key
+# (MCP verb proof_tool_mint): the host records the story's change window in the story project's tree and keeps the token
+# under the story's project, so the close and the proof draft accept it. rc 0 minted; rc 2 this session has no bridge
+# (no endpoint file: the caller writes the keyless token, which only the container's own checks read); rc 1 the bridge
+# was configured but did not mint, said on stderr with the remedy (no keyless token is written in its place).
+# [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": a tool token the close counts is always one the
+# host signed; the container never stands in for the host's signature.
+_proof_tool_mint_on_bridge() {
+    local dim="$1" story="$2" nfiles="${3:-0}" erc=0 reply rc=0 text project wait args
+    if ! command -v bridge_mcp_call >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        [ -f "$_PTG_LIB_DIR/bridge-mcp.sh" ] && . "$_PTG_LIB_DIR/bridge-mcp.sh"
+    fi
+    command -v bridge_mcp_endpoint >/dev/null 2>&1 || return 2
+    bridge_mcp_endpoint >/dev/null 2>&1 || erc=$?
+    [ "$erc" != 2 ] || return 2
+    if [ "$erc" != 0 ]; then
+        printf 'proof_tool_emit(%s): the session has a bridge, but it cannot be asked to sign the token (bridge client rc %s); no token was written, because the close accepts only a token the host signed. Start the bridge (or relaunch), then run the emit again.\n' "$dim" "$erc" >&2
+        return 1
+    fi
+    # shellcheck source=/dev/null
+    command -v item_bound_story_project >/dev/null 2>&1 || { [ -f "$_PTG_LIB_DIR/item-project.sh" ] && . "$_PTG_LIB_DIR/item-project.sh"; }
+    project="$(_proof_tool_project)"
+    [ -n "$project" ] || project="$(command -v item_bound_story_project >/dev/null 2>&1 && item_bound_story_project)"
+    wait="${KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS:-600}"
+    case "$wait" in ''|*[!0-9]*|?????*) wait=600 ;; esac
+    { [ "$wait" -ge 1 ] && [ "$wait" -le "$PROOF_TOOL_WAIT_CEILING_SECONDS" ]; } || wait=600
+    args="$(jq -cn --arg d "$dim" --arg s "$story" --arg p "$project" '{dimension:$d, story:$s} + (if $p != "" then {project:$p} else {} end)')"
+    reply="$(bridge_mcp_call proof_tool_mint "$args" "$wait")" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf 'proof_tool_emit(%s): the bridge did not answer the signing request within %ss (bridge client rc %s); no token was written, because the close accepts only a token the host signed. Start the bridge (or relaunch; raise KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS for a very large change), then run the emit again.\n' "$dim" "$wait" "$rc" >&2
+        return 1
+    fi
+    text="$(bridge_mcp_text "$reply" | tr -d '\r')"
+    if bridge_mcp_is_error "$reply" || [ "${text%%:*}" != minted ]; then
+        printf 'proof_tool_emit(%s): the bridge did not sign the token: %s. No token was written; fix what it names (a bridge without the proof_tool_mint verb is older than this plugin: relaunch to update it), then run the emit again.\n' "$dim" "$(printf '%s' "${text:-$(printf '%s' "$reply" | head -c 300)}" | tr '\n' ' ' | cut -c1-600)" >&2
+        return 1
+    fi
+    command -v escape_audit >/dev/null 2>&1 && escape_audit "proof-tool-emit" "dim=$dim story=$story signed-by=bridge" 2>/dev/null || true
+    printf '[kyklos] proof-tool-emit: %s (the host records the story'"'"'s whole change window; the %s file(s) named here were not needed) [audit]\n' "$text" "$nfiles" >&2
+    return 0
+}
+
 # _proof_tool_legacy_token_file DIM -> the pre-binding, story-less token path. Never accepted as proof any more
 # (it cannot show which story it proves); only used to explain a refusal.
 _proof_tool_legacy_token_file() { printf '%s/%s.token' "$(_proof_tool_dir)" "$(_proof_tool_slug "$1")"; }
@@ -1607,6 +1650,15 @@ proof_tool_emit() {
         story="$(_proof_tool_detect_story "$_fd")"
     fi
     [ -n "$story" ] || { echo "proof_tool_emit($dim): cannot tell which story these files belong to -> pass --story <N> (or set KYKLOS_PROOF_STORY)" >&2; return 1; }
+    # Non-Duplication and Documentation made without the host key (inside a container) are minted by the bridge when the
+    # session has one: a keyless token is never accepted by the close, so it is never written where a signed one can be had.
+    # Opt-out: KYKLOS_PROOF_TOOL_MINT=off writes the keyless token locally (the container's own checks read it; the close
+    # still refuses it), for the plugin's own tests of keyless tokens and a bridge too old to have the verb.
+    if proof_tool_judged_at_result "$dim" && [ -z "${KYKLOS_PROOF_HMAC_KEY:-}" ] && ! kyklos_control_off "${KYKLOS_PROOF_TOOL_MINT:-}"; then
+        local _mint_rc=0
+        _proof_tool_mint_on_bridge "$dim" "$story" "$#" || _mint_rc=$?
+        [ "$_mint_rc" = 2 ] || return "$_mint_rc"
+    fi
     # The project that holds the story keys the token, for every dimension (see "Tokens kept per project").
     if [ -n "$root_opt" ]; then _proof_tool_bind_project_for "$root_opt"; else
         local _pd; _pd="$(dirname "$1" 2>/dev/null)"; [ -d "$_pd" ] || _pd="."; _proof_tool_bind_project_for "$_pd"; fi
@@ -1904,11 +1956,14 @@ proof_tool_verify_at_result() {
     body="$(printf '%s\n' "$stored" | grep -v -e '^hmac:' -e '^root:' -e "^$_PTG_ATTACH_PREFIX" 2>/dev/null)"
     # a token recording no file (receipts only, or a truncated one) gets the checkout check's own answer: it never holds
     printf '%s\n' "$body" | grep -c . >/dev/null || { proof_tool_verify "$dim" "$root" "$story"; return 1; }
-    _proof_tool_signature_holds "$stored" || return 1
     if [ "$judged" = 1 ]; then
-        # Each recorded file is judged in the repository that holds it (proof_tool_result_holds).
-        proof_tool_result_holds "$dim" "$root" "$story"; return
+        # Each recorded file is judged in the repository that holds it (proof_tool_result_holds), BEFORE the signature: the
+        # answer "no hmac field" then always means "current, but unsigned", and a token whose files changed answers stale,
+        # whoever made it. Both refuse a gated row; the order only keeps each answer true.
+        proof_tool_result_holds "$dim" "$root" "$story" || return 1
+        _proof_tool_signature_holds "$stored"; return
     fi
+    _proof_tool_signature_holds "$stored" || return 1
     git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1 \
         || { PROOF_TOOL_VERIFY_REASON="stale: $root is not a git work tree, so the story's own result cannot be found"; return 1; }
     if finding="$(proof_tool_close_finding "$dim" PROVEN "$root" "$story" development "")"; then

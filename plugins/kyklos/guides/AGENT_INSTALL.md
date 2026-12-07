@@ -36,7 +36,7 @@ Follow these rules for the whole procedure.
 | 7 | Start the Launcher and set its login | the agent starts it; the person sets the login |
 | 8 | Create the project configuration | the agent |
 | 9 | Store the tokens (GitLab stories only) | the person |
-| 10 | Bridge settings (usually none) | nobody, unless the project needs more |
+| 10 | Bridge settings (none: the configuration holds them) | the person, on the configuration page, only for the Bridge's role |
 | 11 | The proof signing key | the person presses one button |
 | 12 | The Check, and what to do for each finding | the agent runs it; the person fixes what is theirs |
 | 13 | The first launch | the agent starts it; the person signs in to the agent |
@@ -211,7 +211,7 @@ Tell the person this when they ask where a setting goes, and follow it yourself.
 - **`C:\Tools\Kyklos\appsettings.json`**: ships with every release, holds the defaults, read at every Launcher start and never written. An update replaces it. Never put a setting there.
 - **`C:\Tools\Kyklos\appsettings.Production.json`**: no release carries it. You create it in step 4 only when the person needs a Launcher setting; the Launcher also writes it at its own start, once per change it has to carry over (values the person had changed in `appsettings.json`, a setting moved to a new name), and never replaces a value already there. A project launch never writes it, a change takes effect at the next Launcher start, and an update keeps it. Every Launcher setting goes here.
 - **The project configurations** (`%APPDATA%\KyklosLauncher\configs`, one file per project): the Launcher creates one in step 8 and rewrites it only when a configuration is saved through its page or API (the previous version kept as `.bak`). A launch only reads it, and an update keeps it.
-- **`projects\<project name>\appsettings.Production.json`** in the settings folder (step 10): only the person creates it, when the project needs more than the built-in default; the Launcher never writes it. It is read at every Bridge start, and an update keeps it (no release carries it). Every Bridge setting goes here. A file under the former name `bridge.appsettings.json` is still read: the Bridge renames it once to `appsettings.Production.json` in the same folder at its next start and says so; when both are there, the standard file is used and the former one is named in a warning and not read.
+- **`projects\<project name>\appsettings.Production.json`** in the settings folder (step 10): being retired. Nobody creates a new one, and you never do: every Bridge setting is a setting of the project's configuration. An existing file is read as an override until Launcher version 0.31 and not read from then on; the Launcher never writes it, and an update keeps it (no release carries it). A file under the former name `bridge.appsettings.json` is still read: the Bridge renames it once to `appsettings.Production.json` in the same folder at its next start and says so; when both are there, the standard file is used and the former one is named in a warning and not read.
 - A list setting never has a non-empty default in the shipped `appsettings.json`: its default lives in the code that reads it and applies when the setting is missing or empty, so a list written in `appsettings.Production.json` replaces the default whole.
 - Not to be edited: the Bridge's own `appsettings.json` in the downloaded Bridge (replaced with every Bridge version) and the dev-container definition the Launcher renders again from the configuration at every launch.
 
@@ -572,23 +572,23 @@ try {
 
 **A new project needs no Bridge settings file.** Without one, the project runs on the built-in default: the Bridge's least privileged role, `Project`, plus only what the configuration states. The Launcher holds that default in memory and never writes it to disk. The configuration check shows it as a warning on `KYKLOS`, and the Check of step 12 as a warning on `configuration.bridge-settings`, naming every place the Launcher looked for a file. **That warning is expected for a new project; nothing needs to be done.**
 
-**When a file is needed.** Only when the project's Bridge needs more than the default: another role, plain values for the Bridge process, or the names of secrets that only the Bridge receives. These settings decide what the agent may reach, so they live in a file the agent cannot write.
+**You never create a Bridge settings file.** Everything a project's Bridge needs beyond the default is a setting of its configuration (step 8): `KYKLOS_BRIDGE_ENVIRONMENT` (plain values for the Bridge process, one `NAME=value` per line), `KYKLOS_BRIDGE_ENV_SECRETS` (names of secrets only the Bridge receives), `KYKLOS_OWNER_ACCOUNTS`, `KYKLOS_BRIDGE_TREE_BINDINGS` (folder bindings the Launcher cannot work out, one `<folder>=<numeric project id>` per line) and `KYKLOS_BRIDGE_ROLE`. You may set all of them through the Launcher's API except the role.
 
-**Where.** `<settings folder>\projects\<project name>\appsettings.Production.json` (formerly `bridge.appsettings.json`), where the settings folder is the Launcher's own folder (`C:\Tools\Kyklos`) unless `Projects` → `SettingsRoot` names another one (step 4). The folder name must be exactly the project name. The file must lie outside the workspace folder and every extra folder the container mounts; the Launcher refuses it otherwise.
+**The role is the person's step.** `KYKLOS_BRIDGE_ROLE` (`Project`, the default, or `Infrastructure`): only a person changes it, on the configuration page. The Launcher's API refuses any change of a configuration's role from you (403, naming the setting), in either direction and by any write, including a copy, an import, a restore, a rename or a delete of a configuration with a raised role. When a project needs another role, tell the person which configuration and why, and ask them to choose it on the page and save.
 
-The smallest file, the same as the built-in default:
+**An existing file is being retired.** A settings file a person made earlier, which still looks like this:
 
 ```json kyklos-bridge-settings
 { "Bridge": { "Role": "Project" } }
 ```
 
-A file may hold only these sections: `Bridge` (with `Role`), `BridgeProcess` (with `Environment`, an object of plain values, and `EnvironmentSecrets`, a list of credential names) and `Coverage`. It never holds a secret value; a value that looks like one is refused.
+is read as an override until Launcher version 0.31: what the configuration does not set still comes from it, with a launch warning per entry naming the setting to move it to. From version 0.31 on the file is not read, and a file that still holds entries the configuration lacks stops that project's launch until they are moved. Ask the person to press **Import from the Bridge settings file** on the configuration page (the role moves only when they press it), then to delete the file. The Check reports what is left (`configuration.bridge-settings-file`) and the role in force (`configuration.bridge-role`).
 
-**Versioning is recommended.** Keep the file in a Git repository and push it, so that every change to it is recorded and can be reviewed. The Launcher counts the file as versioned when Git tracks it, it has no local change and it equals the upstream branch's copy. When it is not versioned, the Launcher still uses it, and shows a **non-blocking warning** in the configuration check (on `KYKLOS`), in the Check of step 12 (`configuration.bridge-settings`) and at the start of the agent's session. The warning means only that a change to the file would leave no record. To clear it, put the file's folder in a Git repository, commit the file and push it. A person who accepts the file without version control may ignore the warning.
+**The change history.** Every change of a configuration is recorded with who made it (the person's login name, or "machine client" for you) and each changed setting; you may read it with `GET /api/audit/config-changes?config=<name>`. Values of secret settings never appear in it.
 
-**Check** (only if you added a file): run the Check of step 12.
+**Check** (only while an old file exists): run the Check of step 12.
 
-**Expected:** no error about the Bridge settings and no mention of the built-in default; with a versioned file, no Bridge settings warning at all.
+**Expected:** no error about the Bridge settings; `configuration.bridge-settings-file` names nothing left, or names what to import.
 
 ---
 
@@ -751,7 +751,8 @@ Every refusal and warning a new project can meet, from the Launcher's configurat
 | `<setting> is set but has no effect because <controller> is <value>.` (warning) | a setting of another layout (for example `KYKLOS_SOURCE_DIR` in the internal layout) | remove it |
 | `KYKLOS_ENV lists names the configuration does not hold` (warning) | an old forwarding list | remove those names, or the whole `KYKLOS_ENV` (not needed) |
 | `Project <name> runs on the built-in default bridge settings` (warning) | no Bridge settings file, which is normal | nothing (step 10) |
-| `The bridge settings file <path> is not under version control` or `The bridge settings file <path> has changes that are not yet recorded` (warning) | a Bridge settings file outside Git, changed, or not pushed | commit and push it, or accept the warning (step 10) |
+| `The bridge settings file <path> is not under version control` or `The bridge settings file <path> has changes that are not yet recorded` (warning) | an old Bridge settings file outside Git, changed, or not pushed | ask the person to import its entries and delete it (step 10) |
+| `The bridge settings file <path> is no longer read ... but it still holds entries the configuration lacks` (launch refused) | a retired Bridge settings file with entries the configuration lacks | ask the person to press Import from the Bridge settings file, or to delete the file (step 10) |
 | `The bridge settings file <path> is inside <folder>, which the agent's container can write` | the file or the settings folder lies inside the workspace or an extra folder | move it, or set `Projects` → `SettingsRoot` to a folder outside (step 4) |
 | `the built-in default cannot be used: the place <path> ... is inside <folder>` | the Launcher's settings folder lies inside the workspace | install the Launcher outside the workspace, or set `Projects` → `SettingsRoot` |
 | `The bridge settings file <path> has an unknown section` or `The bridge settings file <path>: <key> holds what looks like a secret value` | a mistake in the file | correct the file (step 10) |

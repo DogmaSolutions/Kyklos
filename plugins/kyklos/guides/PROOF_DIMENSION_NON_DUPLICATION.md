@@ -86,12 +86,16 @@ In words:
 
 **Where things are and how they are checked.**
 
-- **Signature.** This token is **not** signed with the Bridge's key. The detector runs in the agent's container, where the
-  key never is, so the token is a content binding only: the Bridge accepts it when it is current over the files (its answer
-  reads *"the token has no hmac field"*, which for this dimension is the accepted answer). What it proves is that the pass
-  ran over the code as it is now; what keeps the pass honest is the attached report, which anyone can open, and the
-  [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md), which looks for duplication too. The [Test
-  Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) evidence, in contrast, is produced by the Bridge itself and signed.
+- **Signature.** The token is signed by the Bridge. The detector runs in the agent's container, where the key never is,
+  so the emit there asks the Bridge (its `proof_tool_mint` tool) to make the token: the Bridge reads the story's change in
+  the story project's tree, records those files and signs the token with its key, keeping it under the story's project.
+  The proof draft and the close accept only such a signed token (the answer *"authentic"*); a token made without the
+  key (by an older plugin) is refused by both with the same remedy: run the same emit again. When the Bridge cannot be
+  reached or refuses, the emit fails and writes nothing, naming why. What the token proves is that the Bridge hashed the
+  story's changed files when the agent declared the pass clean, so any later change shows; what keeps the pass honest is
+  the attached report, which anyone can open, and the [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md), which
+  looks for duplication too. A session with no Bridge at all keeps a token made in the container, read only by the
+  container's own checks.
 - **When the checks run.** When the row is written (`proof_set` refuses a row that breaks the metric rule), when the
   agent ends its turn after setting the row, and at the close ([`story_close`](WORKFLOW.md#how-the-close-checks-the-rules)), judged on the files the story's cited
   deliverables changed, read from the remote.

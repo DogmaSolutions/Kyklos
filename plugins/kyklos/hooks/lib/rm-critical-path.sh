@@ -32,10 +32,12 @@ readonly RMC_TOP_LEVEL_NAMES=' bin boot dev etc home lib lib32 lib64 libx32 medi
 # Marks a `$` the shell does not expand (single-quoted or escaped) in a scanned word, so it is never read as a variable.
 readonly RMC_LITERAL_DOLLAR=$'\x01'
 # wrapper:option pairs where the option takes the next word as its value (sudo -u root, xargs -I {}, exec -a name).
-readonly RMC_WRAPPER_VALUE_OPTION_RE='^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp]|exec:-a|stdbuf:-[ioe])$|^strace:-[oepsuEPI]$|^parallel:-[jSa]$'
+# The long spellings count the same: sudo --user git rm ... must not read the user name as the command.
+readonly RMC_WRAPPER_VALUE_OPTION_RE='^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp]|exec:-a|stdbuf:-[ioe])$|^strace:-[oepsuEPI]$|^parallel:-[jSa]$|^(sudo|doas):--(user|group|chdir|close-from|host|prompt|role|type|other-user|chroot|command-timeout|login-class)$|^xargs:--(max-args|max-procs|delimiter|arg-file|max-chars|process-slot-var)$|^timeout:--(signal|kill-after)$|^nice:--adjustment$|^ionice:--(class|classdata|pid)$|^stdbuf:--(input|output|error)$|^strace:--(output|attach|user|string-limit|env|trace-path)$|^parallel:--(jobs|sshlogin|arg-file)$'
 readonly RMC_VAR_RE='\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*]|\{[#!]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)([:]?[-?=+%#/^,][^}]*)?\})'
 
 RMC_REASON=""
+RMC_TEXT=""
 declare -A RMC_CWD_VARS=()
 
 # _rmc_match_close <text> <index-of-opening-char> <open> <close> -> RMC_POS = index of the matching close char
@@ -72,10 +74,55 @@ _rmc_note_assignment() {
     _rmc_is_cwd_source "$val" && RMC_CWD_VARS["$name"]=1
 }
 
+# _rmc_brace_items <word> -> rc 0 with RMC_BRACE_ITEMS set to the items of a whole-word brace list ({rm,-f,x} gives
+# rm, -f and x; nested braces such as ${x} stay inside their item; empty items are dropped, as the shell drops them);
+# rc 1 when the word is not such a list.
+_rmc_brace_items() {
+    local w="$1" i n=${#1} c depth=0 cur="" commas=0
+    RMC_BRACE_ITEMS=()
+    [[ "$w" == '{'*'}' ]] && (( n > 2 )) || return 1
+    for (( i = 1; i < n - 1; i++ )); do
+        c="${w:i:1}"
+        case "$c" in
+            '{') depth=$((depth + 1)); cur+="$c" ;;
+            '}') depth=$((depth - 1)); (( depth < 0 )) && return 1; cur+="$c" ;;
+            ',') if (( depth == 0 )); then [ -n "$cur" ] && RMC_BRACE_ITEMS+=("$cur"); cur=""; commas=1; else cur+="$c"; fi ;;
+            *) cur+="$c" ;;
+        esac
+    done
+    (( depth == 0 && commas )) || return 1
+    [ -n "$cur" ] && RMC_BRACE_ITEMS+=("$cur")
+    return 0
+}
+
+# _rmc_shell_words <array name> <word>... - the words the shell runs, from the scanner's unquoted words: a whole-word
+# brace list is expanded ({rm,-f,$x} runs rm -f $x) and a word is split where it expands IFS (rm${IFS}$x runs rm $x).
+# The scanner has already dropped the quotes, so a quoted list or a quoted $IFS is expanded too: that errs toward
+# judging more words, never fewer.
+_rmc_shell_words() {
+    local -n _rsw_out="$1"; shift
+    local w split
+    local -a braced=() parts=()
+    for w in "$@"; do
+        if _rmc_brace_items "$w"; then braced+=("${RMC_BRACE_ITEMS[@]}"); else braced+=("$w"); fi
+    done
+    for w in "${braced[@]}"; do
+        if [[ "$w" =~ \$(\{IFS\}|IFS([^A-Za-z0-9_]|$)) ]]; then
+            split="${w//\$\{IFS\}/ }"
+            while [[ "$split" =~ ^(.*)\$IFS([^A-Za-z0-9_].*)?$ ]]; do split="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"; done
+            read -r -d '' -a parts <<< "$split"
+            _rsw_out+=("${parts[@]}")
+        else
+            _rsw_out+=("$w")
+        fi
+    done
+}
+
 # _rmc_simple <depth> <word>... - judge one simple command (words already unquoted).
 _rmc_simple() {
     local depth="$1"; shift
-    local -a a=("$@")
+    local -a a=()
+    _rmc_shell_words a "$@"
     local k=0 n=${#a[@]} cmd
     # leading assignments
     while (( k < n )) && [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
@@ -226,9 +273,74 @@ _rmc_simple() {
             if [ "${a[k+1]:-}" = netns ] && [ "${a[k+2]:-}" = exec ] && (( k + 4 < n )); then
                 _rmc_simple "$depth" "${a[@]:k+4}"
             fi ;;
+        rg|ripgrep)
+            _rmc_ripgrep_pre "${a[@]:k+1}" ;;
+        git)
+            _rmc_git_config_commands "$depth" "${a[@]:k+1}" ;;
         *)
             _rmc_embedded_rm "$depth" "$cmd" "${a[@]:k+1}" ;;
     esac
+    return 0
+}
+
+# Options of ripgrep that take the next word as their value.
+readonly RMC_RIPGREP_VALUE_OPTION_RE='^(-[efgtTABCmjMErd]|--(regexp|file|glob|iglob|type|type-not|after-context|before-context|context|max-count|threads|max-columns|encoding|replace|max-depth|pre-glob|type-add|sort|sortr|colors|color|path-separator|ignore-file|max-filesize|engine|dfa-size-limit|regex-size-limit))$'
+
+# _rmc_ripgrep_pre <arg>... - ripgrep runs its --pre command on every file it searches (rg --pre rm x removes every file
+# under x). When that command is rm or rmdir, every plain word of the call is judged as a recursive rm target (the
+# pattern included: which word is the pattern cannot always be told, so the guard errs toward judging it), and a call
+# that names no path searches the working directory, so it is judged as removing it.
+_rmc_ripgrep_pre() {
+    local -a args=("$@") plain=()
+    local j n=$# pre="" w explicit_pattern=0
+    for (( j = 0; j < n; j++ )); do
+        w="${args[j]}"
+        case "$w" in
+            --pre) pre="${args[j+1]:-}"; j=$((j + 1)); continue ;;
+            --pre=*) pre="${w#--pre=}"; continue ;;
+            --) plain+=("${args[@]:j+1}"); break ;;
+        esac
+        if [[ "$w" =~ $RMC_RIPGREP_VALUE_OPTION_RE ]]; then
+            [[ "$w" =~ ^(-[ef]|--regexp|--file)$ ]] && explicit_pattern=1
+            j=$((j + 1)); continue
+        fi
+        [[ "$w" =~ ^(-[ef].+|--regexp=.*|--file=.*)$ ]] && explicit_pattern=1
+        [[ "$w" == -?* ]] && continue
+        plain+=("$w")
+    done
+    [[ "${pre##*/}" =~ ^(rm|rmdir)$ ]] || return 0
+    (( ${#plain[@]} - (1 - explicit_pattern) > 0 )) || plain+=(.)
+    _rmc_rm_args rm -r "${plain[@]}"
+    [ -n "$RMC_REASON" ] && RMC_REASON+=" (ripgrep runs its --pre command, ${pre}, on every file it searches)"
+    return 0
+}
+
+# _rmc_git_config_commands <depth> <arg>... - git runs some settings given with -c through a shell: a `!` alias
+# (git -c alias.z='!rm x' z) and the command-valued settings (core.pager, core.editor, core.sshCommand, core.askPass,
+# core.fsmonitor, sequence.editor, diff.external, pager.<command>, a `!` credential.helper). Each such value is
+# judged as a script. git's own subcommands (git rm) stay git's.
+_rmc_git_config_commands() {
+    local depth="$1"; shift
+    local -a args=("$@")
+    local j n=$# kv key val
+    for (( j = 0; j < n; j++ )); do
+        case "${args[j]}" in
+            -c) kv="${args[j+1]:-}"; j=$((j + 1)) ;;
+            -C|--git-dir|--work-tree|--namespace|--exec-path|--config-env) j=$((j + 1)); continue ;;
+            -*) continue ;;
+            *) return 0 ;;   # the subcommand: git's options end here
+        esac
+        key="${kv%%=*}"; val="${kv#*=}"
+        [ "$key" != "$kv" ] || continue
+        key="${key,,}"
+        case "$key" in
+            alias.*|credential.helper) [[ "$val" == '!'* ]] || continue; val="${val#!}" ;;
+            core.pager|core.editor|core.sshcommand|core.askpass|core.fsmonitor|sequence.editor|diff.external|pager.*) ;;
+            *) continue ;;
+        esac
+        _rmc_scan_script "$val" "$depth"
+        if [ -n "$RMC_REASON" ]; then RMC_REASON+=" (in the git setting ${key}, which git runs through a shell)"; return 0; fi
+    done
     return 0
 }
 
@@ -359,6 +471,15 @@ _rmc_literal() {
     return 1
 }
 
+# _rmc_unquoted_in_text <word> -> rc 0 when the command text holds <word> as written, unquoted: at the start of the text
+# or after a blank, never right after a quote or a backslash (the scanner has dropped the quotes, so the original text
+# is read for them).
+_rmc_unquoted_in_text() {
+    local w="$1"
+    [[ "${RMC_TEXT:-}" == "$w"* ]] && return 0
+    [[ "${RMC_TEXT:-}" == *[[:space:]]"$w"* ]]
+}
+
 # _rmc_target <rm|rmdir> <recursive 0|1> <target, unquoted> -> rc 0 (RMC_REASON set) when critical.
 _rmc_target() {
     local tool="$1" rec="$2" t="$3" name rest first
@@ -371,6 +492,11 @@ _rmc_target() {
         if _rmc_is_cwd_source "$sub"; then t="$RMC_CWD_N$rest"
         else
             if [ -z "$rest" ] && (( rec )); then RMC_REASON="'$t' removes, recursively, whatever a command substitution prints"; return 0; fi
+            # Unquoted, the output is split into any number of paths (none, many, or a critical one) that cannot be
+            # judged beforehand; quoted ("$(cmd)") it is one path, judged like a variable below.
+            if [ -z "$rest" ] && _rmc_unquoted_in_text "$t"; then
+                RMC_REASON="'$t' is an unquoted command substitution: rm removes every word it prints, which cannot be judged before it runs"; return 0
+            fi
             t="\$__SUBST__$rest"
         fi
     fi
@@ -453,6 +579,15 @@ _rmc_unguarded_variable() {
     return 0
 }
 
+# rm_critical_mentions_rm <text> -> rc 0 when the text may hold an rm or rmdir word (the cheap pre-filter of the full
+# scan). Quotes and backslashes are dropped first and no word boundary is required before the name, so a name split by
+# quotes (r''m), glued to an option (env -Srm) or to a variable (rm${IFS}x) is still judged by the full scan; the filter
+# only ever lets more text through, never less.
+rm_critical_mentions_rm() {
+    local LC_ALL=C bare="${1//[\'\"\\]/}"
+    [[ "$bare" =~ (rm|rmdir)([^A-Za-z0-9_.-]|$) ]]
+}
+
 # [CySec] Refuses deletion of critical filesystem paths named by agent-supplied command text (CWE-73, external control
 # of a file path; CWE-1286). [RiskMitigation RA-01] The command text is only ever read as a string: nothing in it is
 # evaluated or executed, and nesting is bounded by RMC_MAX_DEPTH (CWE-78, CWE-674).
@@ -460,11 +595,8 @@ rm_critical_check() {
     local LC_ALL=C   # byte offsets: substring access stays cheap on long commands; only ASCII characters split words
     RMC_REASON=""; RMC_CWD_VARS=()
     local text="$1" d
-    # Cheap pre-filter: no rm/rmdir at all -> nothing to judge. Quotes and backslashes are dropped first and no word
-    # boundary is required before the name, so a name split by quotes (r''m) or glued to an option (env -Srm) is
-    # still judged by the full scan; the filter only ever lets more text through, never less.
-    local bare="${text//[\'\"\\]/}"
-    [[ "$bare" =~ (rm|rmdir)([^A-Za-z0-9_.-]|$) ]] || return 1
+    rm_critical_mentions_rm "$text" || return 1
+    RMC_TEXT="$text"
     RMC_HOME_N=""; [ -n "${RMC_HOME:-${HOME:-}}" ] && RMC_HOME_N="$(_rmc_norm "${RMC_HOME:-$HOME}")"
     RMC_CWD_N="$(_rmc_norm "${RMC_CWD:-$PWD}")"
     RMC_WORK_DIRS=("$RMC_CWD_N")

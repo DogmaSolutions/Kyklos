@@ -100,8 +100,11 @@ and the next step, when:
 - **The previous round's fixes have no class matrix.** From round 2 on, the author must first post a note
   `Class matrix after review round <r>`: per finding of that round the class of the mistake and the sweep that covered
   its siblings, and per changed check each input class, the test that covers it and the run that made that test fail
-  (a commit or host run id, or a mutation report link). Every finding of round `<r>` and every check its *Mechanisms
-  considered* section named must appear.
+  (a commit or host run id, or a mutation report link). Every finding of round `<r>` must appear, and every check its
+  *Mechanisms considered* section named that the commits since its reviewed head changed: a check counts as changed
+  when a line one of those commits added or removed, outside test folders, names it, and the refusal names that commit
+  and line. When either review report has no `Reviewed head:` line, or the commits cannot be read in full, every check
+  the round named must appear.
 - **A finding repeats an earlier one in the same mechanism.** When a finding of the previous round points at the same
   file as an earlier round's finding and names the same spec item (or neither names one), the round's note says so on a
   `Repeat in mechanism:` line, and the next round needs a design note `Design note for the repeat in review round <r>`
@@ -112,6 +115,20 @@ and the next step, when:
   stack, signs nothing.
 
 The template check runs first, so a report off the template is refused without reading the tracker.
+
+**A confirming round reads only the fix's diff.** The items the newest earlier round verified are carried forward while
+its token verifies, so the review brief lists them (`Carried forward from round <n>`) with the diff to read, the commits
+after that round's `Reviewed head:`. The confirming reviewer first verifies, item by item, that each finding of round `<n>` is
+really fixed; writes the carried items as `Not checked: <ids> — round <n> checked them` and checks again any of them
+the diff touches; reports a new finding only when it is a blocker or a major with a stated `How it happens:`; and writes
+any new minor or hygiene observation as free text in one optional `### Noted for later` section, which is not a finding
+and does not count in the summary.
+
+**A review loop is shown, never refused.** A slice of work is meant to need at most two review rounds: every gate is
+green before the review, and after it only blocker and major findings with a practical path are fixed. From the third
+round after the newest merge of the story's branch (every round of the story before its first merge), the posted review
+note ends with a `Round warning:` line after its token line, the post answers it as `warning`, and the review brief opens
+with it. Nothing is refused because of it.
 
 ## How the review token is made and checked
 

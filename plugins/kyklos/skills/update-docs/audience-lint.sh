@@ -65,25 +65,11 @@ if [ "${#PATTERNS[@]}" -eq 0 ] && [ -z "$AL_ORG_ENTRIES" ]; then
 fi
 
 # Optional reviewed allow-list (see the header). Parsed up front so a malformed entry fails before any scan.
-ALLOW_GLOBS=(); ALLOW_RES=()
+# The reader is shared with the public-source-refs write guard (audience-lint-allow.sh), so both admit the same lines.
+# shellcheck source=SCRIPTDIR/audience-lint-allow.sh
+. "$AL_DIR/audience-lint-allow.sh" || { echo "audience-lint: the allow-list reader did not load" >&2; exit 2; }
 if [ -n "${AUDIENCE_LINT_ALLOW_FILE:-}" ]; then
-  if [ ! -r "$AUDIENCE_LINT_ALLOW_FILE" ]; then
-    echo "audience-lint: allow-list not readable: $AUDIENCE_LINT_ALLOW_FILE" >&2
-    exit 2
-  fi
-  while IFS=$'\t' read -r _al_glob _al_re _al_why; do
-    case "$_al_glob" in ''|'#'*) continue ;; esac
-    if [ -z "$_al_re" ] || [ -z "$_al_why" ]; then
-      echo "audience-lint: allow-list entry needs <glob><TAB><regex><TAB><reason>: $_al_glob" >&2
-      exit 2
-    fi
-    # An entry whose line pattern matches an empty line would allow EVERY hit in its paths: a blanket skip, refused.
-    if printf '\n' | grep -cE -- "$_al_re" 2>/dev/null >/dev/null; then
-      echo "audience-lint: allow-list entry matches any line (too broad; name the exact fixture line): $_al_glob" >&2
-      exit 2
-    fi
-    ALLOW_GLOBS+=("$_al_glob"); ALLOW_RES+=("$_al_re")
-  done < "$AUDIENCE_LINT_ALLOW_FILE"
+  al_allow_load "$AUDIENCE_LINT_ALLOW_FILE" || exit 2
 fi
 
 AL_CASE=(-i)
@@ -99,13 +85,7 @@ AL_CASE=(-i)
 
 # al_allowed FILE HITLINE -> 0 when an allow-list entry covers this hit.
 al_allowed() {
-  local i
-  for i in "${!ALLOW_GLOBS[@]}"; do
-    # shellcheck disable=SC2053  # the glob is intentionally unquoted: it is a pattern, not a literal
-    [[ "$1" == ${ALLOW_GLOBS[$i]} ]] || continue
-    printf '%s\n' "$2" | grep -cE ${AL_CASE[@]+"${AL_CASE[@]}"} -- "${ALLOW_RES[$i]}" >/dev/null && return 0
-  done
-  return 1
+  al_allow_covers "$1" "$2" ${AL_CASE[@]+"${AL_CASE[@]}"}
 }
 
 # Optional per-project extra patterns (newline-separated ERE).

@@ -64,7 +64,7 @@ Ask for it. Nobody has to sort the backlog by hand.
 - The Bridge verb **`next_work`** answers for the project's stories. The agent calls it; you can ask the agent to show you the answer.
 - From a shell, the story tool's command **`story next`** gives the same answer.
 
-The answer is plain text. It starts with a line `NEXT:` naming the item to take, and then lists:
+The answer is plain text. It starts with a line `NEXT:` naming the item to take. When several stories have waited in the Testing phase for more than a day, one more line says so and points to the Bridge's `train_plan` verb, which names the ready branches that one combined pipeline can prove together; this line is information only and never changes the order. Then the answer lists:
 
 - the issues that **need a severity**, and the stories with a **block that names no kind** (old blocked stories; block them again with their kind);
 - the stories **to adopt**: an issue that carries the story label but is not yet adopted (for example one created by hand in GitLab) is listed with the command that adopts it. Where it stands in the order does not change; the line only adds the adoption step (the [workflow glossary](WORKFLOW.md#glossary) explains adoptable and adopted stories);

@@ -15,6 +15,9 @@ LINT="$PLUGIN_ROOT/scenario/validate-scenario.sh"
 
 INPUT="$(cat || true)"
 [ -d "$SCEN_DIR" ] || exit 0     # opt-in: not a scenario project
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
+hook_input_refuse_json "$INPUT" && exit 0
 
 tool="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)"
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"

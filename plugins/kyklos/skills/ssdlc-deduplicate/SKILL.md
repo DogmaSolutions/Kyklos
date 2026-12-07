@@ -60,6 +60,14 @@ mechanical tool gets wrong:
    each other. The story is taken from the branch name (`story-<N>`) or the HEAD commit's `Refs: #<N>`; when neither
    names it, pass it explicitly: `proof-tool-gate.sh emit --story <N> "Non-Duplication" <files>`.
 
+   In a container the emit does not write the token itself: it asks the bridge (its `proof_tool_mint` tool) to make it.
+   The bridge records the story's changed files as it reads them in the story project's tree (the files you name are not
+   needed), signs the token with the host key and keeps it under the story's project, so the proof draft and the close
+   accept it. When the bridge cannot be reached, or refuses, the emit fails and writes nothing, naming why and what to
+   do; a token made without the host key (by an older plugin) is refused by the draft and the close, so run the emit
+   again. A session with no bridge at all keeps the token the emit makes in the container; so does the opt-out
+   `KYKLOS_PROOF_TOOL_MINT=off`, whose token the close still refuses.
+
    Any later edit to those files by the story itself invalidates the token, so the pass must be the LAST thing
    before you set the row. The token is judged at the story's own result, never at the commit the checkout happens
    to sit on: on the story's branch before the merge, and at the story's merges into the trunk after it. Another

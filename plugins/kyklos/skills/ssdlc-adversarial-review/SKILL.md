@@ -83,7 +83,10 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    and data changes first, each with the evidence the bridge recorded for it (a test, a host run, a tool receipt) or "no
    recorded evidence: check it by reading or it stays open"; every earlier round with its findings, the items it checked
    and left not checked, its repeats in the same mechanism and the class matrix and design notes posted after it; the
-   whole story diff, every file once in path order; and the instructions. Before round 1, run the host tests, builds or
+   whole story diff, every file once in path order; and the instructions. After a review round it also ends with the
+   class matrix skeleton for that round: the note to post before the next round, with one line per finding and per
+   check that round's `### Mechanisms considered` section named, where the author replaces each `<fill>` part (a line
+   for a check the commits since that round's reviewed head did not change may be deleted: the gate does not ask for it). Before round 1, run the host tests, builds or
    database checks for the items the brief shows without evidence, so the reviewer, which cannot run them, gets their
    results. A risk item the newest review leaves not checked keeps the Adversarial Review row open, by name.
    **Run the review** over the story diff; write EVERY finding to a report file in the **review template** below (one
@@ -108,6 +111,9 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
 
    ### New adversarial tests
    - **T1** · expected to FAIL · `TestName` — what it locks
+
+   ### Noted for later
+   (optional, confirming round) a new minor or hygiene observation, free text, not a finding
 
    ### Checked, no finding
    (optional) what was checked and found sound
@@ -234,8 +240,13 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
      - `<check>` · <input class or boundary> · test `<test name>` · failed by: <commit id or host run id, 7 to 40 hex | mutation report link>
      ```
      `### Fixes` lists every finding of round `<r>` (or `- none`); `### Input classes` has at least one line per changed
-     check, including every check round `<r>`'s `### Mechanisms considered` section named (or `- none` when no check
-     changed); an indented line continues the line above. The newest such note counts; the refusal names the missing
+     check, including every check round `<r>`'s `### Mechanisms considered` section named that the commits since its
+     reviewed head changed (or `- none` when no check changed); an indented line continues the line above. A named check
+     counts as changed when a line one of those commits added or removed, outside a `test` or `tests` folder, names it
+     (the file it names, the last part of a dotted name, the word or the phrase); the refusal names the commit and the
+     line behind each check it asks for. This needs a `Reviewed head:` line in both review reports: without it, or when
+     the commits cannot be read in full, every check round `<r>` named is asked for, and the refusal says so. Reviewers
+     therefore always write the `Reviewed head:` line. The newest such note counts; the refusal names the missing
      finding, check or malformed line and repeats the template.
    - **A repeat in the same mechanism is redesigned, not patched.** When a finding of round `<r>` is in the same file as
      a finding of an earlier round and names the same spec item (or neither names one), the posted note carries a line
@@ -245,6 +256,22 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
      parser, the finished model or the real interface>` per repeated finding (other lines may explain the redesign),
      and an independent design review of it (`designreview_post`) was posted after that note. The repeats are
      recomputed from the reports themselves, so removing the line changes nothing.
+   - **A confirming round reads only the fix's diff.** Any round after the first of a slice confirms the round before
+     it. The review gate already carries the items the newest earlier round verified forward (its checked items no
+     finding of it names, while its token verifies). `advreview_brief` lists them as `Carried forward from round <n>:
+     <ids>` with the diff to read (the commits after that round's `Reviewed head:`). A confirming reviewer:
+     1. first verifies, item by item, that each finding of round `<n>` is really fixed;
+     2. reads only that diff, writes every other item as `Not checked: <ids> — round <n> checked them`, and checks again
+        any carried item the diff touches;
+     3. reports a new finding only when it is a blocker or a major with a stated `How it happens:`;
+     4. writes any new minor or hygiene observation as free text (no item numbers, no severity tags) in one optional
+        `### Noted for later` section, placed before `### Checked, no finding`. It is not a finding: it does not count in
+        the summary and does not make the round unclean; the coordinator moves it to a later story.
+   - **A loop is shown where it happens.** A slice is meant to need at most two review rounds: every gate is green
+     before the review, and after it only blocker and major findings with a practical path are fixed. From the third
+     round after the newest merge of the story's branch (every round of the story before its first merge), the posted
+     review note ends with a `Round warning:` line after its token line, `advreview_post` answers it as `warning`, and
+     `advreview_brief` opens with it. It is a warning only: nothing is refused because of it.
 4. **The loop stops** only when a review finds **nothing relevant to fix**, OR after **3** iterations in this story.
    If the third iteration still has residual findings, STOP and surface the residual to the user — never silently
    close. Offer the user only options the close gate can read: one more review round (fix, then a fresh review); for
@@ -279,7 +306,9 @@ to be kept carries no `Refs:` naming the story, or its branch is deleted after t
    **Name the head you reviewed.** Put one line ``Reviewed head: `<full 40-character commit id>` `` in the report (for
    example under the summary). The token signs the report, so the line proves the commit existed when the review was
    minted. At the close, a story commit the remote received after the review still counts as reviewed when that head is a
-   commit of a merge request of the story's own branch and contains it; a commit on top of the head is still late. Write
+   commit of a merge request of the story's own branch and contains it; a commit on top of the head is still late. After
+   the story merged, a review of its merged result counts the same way: the head may be a trunk commit that contains the
+   commit where one of the story's merge requests landed (a trunk commit from before that merge vouches for nothing). Write
    the full id once: a short id or two head lines name no head, and the time-only rule applies, as for a report without
    the line.
    An optional reason may follow the line after a colon or a dash. Then run `proof_draft` again: an open row says why
