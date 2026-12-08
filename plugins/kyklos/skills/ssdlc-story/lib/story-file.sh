@@ -92,6 +92,11 @@ _story_file_stage() {
 _story_file_options() {
     local json='{}'
     while [ "$#" -gt 0 ]; do
+        # Every option that takes a value: one given last without it is a usage error, since `shift 2` with a single
+        # argument left removes nothing and the loop would never end.
+        case "$1" in
+            --note|--text|--place|--name|--out) [ "$#" -ge 2 ] || { _story_file_die "$1 needs a value" 2; return 2; } ;;
+        esac
         case "$1" in
             --note) [ -n "${2:-}" ] || { _story_file_die "--note needs a note id" 2; return 2; }; json="$(jq -c --arg v "$2" '. + {note:$v}' <<<"$json")"; shift 2 ;;
             --new-note) json="$(jq -c '. + {new_note:"true"}' <<<"$json")"; shift ;;

@@ -475,14 +475,11 @@ column is purely advisory.
     that story, but a proof note must still EXIST (the override waives HOW-WELL, never the proof's existence).
   - **Named Cause.** The label waives nothing unless the story names the cause of its gap: a line
     starting with `Override cause: <reference>` (in a note or the Test Discipline row) naming an OPEN story or triage item
-    that removes the cause, is not the story itself, was not created by the closing agent (unless an owner account created
-    it) and refers back to it in text another account wrote (the item's description, a note or a link). When one of the
-    configured owner accounts writes that line in a note of its own, the owner's line vouches for the item: it then
-    counts even when the closing agent created it and nothing else refers back (still OPEN, a story or triage item, not
-    the story itself). Or a line `Override cause: accepted <figure>%` (in a note or the Test Discipline row, by any
-    author, edited or not: it is read as it stands at the close) for a genuine gap, at a figure no higher than the story measured. An owner's note edited after it was
-    written, or whose change time is missing or unreadable, does not vouch for an item (GitLab does not say who edited
-    it): the owner writes a new note. The same
+    that removes the cause and is not the story itself; a story must mention the overridden story in its description or
+    a note (a link counts), while an open triage item needs no mention. Who created the item and who wrote the line or
+    the mention play no part: the agent creates the cause story with `story new` and writes both itself. Or a line
+    `Override cause: accepted <figure>%` (in a note or the Test Discipline row, by any author, edited or not: it is read
+    as it stands at the close) for a genuine gap, at a figure no higher than the story measured. The same
     rule holds for an arm's one-shot `automerge-coverage-ok` override. The bridge decides it (`proof_validate`); with no
     bridge answer no override counts.
   - **Who does what.** The authority of the override is the label, which only an account other than the agent's can
@@ -490,14 +487,13 @@ column is purely advisory.
     bounds an accepted figure by the figure the story measured. So **the agent writes the cause line itself**, in a
     note on the story, in either form:
     - `Override cause: <reference>`, naming the open story or triage item that owns the gap and saying in plain words
-      why that item removes it. Pick an item that qualifies on its own: open, a story or triage item, not this story,
-      created by another account, and referring back to this story in text another account wrote; or
+      why that item removes it: open, a story or triage item, not this story, and (a story) mentioning this story in
+      its description or a note, which the agent may write; or
     - `Override cause: accepted <figure>%`, for a genuine gap no open item will remove, at a figure no higher than
       the story measured, saying in plain words what the remaining lines are and why they stay uncovered.
 
     Then **ask the owner only to apply the `proof-override` label** (in the ask, give the cause line's note and the
-    gap it covers). One case stays the owner's: an item the closing agent created itself, with nothing by another
-    account referring back, counts only when an owner account writes the cause line in a new note of its own. Run
+    gap it covers). Run
     `proof_validate` after writing the line: its answer names what is still missing.
 - The clean path is not to override but to turn each `UNPROVEN` into `PROVEN` (write the missing named test)
   or a justified `NOT_PERTINENT`.

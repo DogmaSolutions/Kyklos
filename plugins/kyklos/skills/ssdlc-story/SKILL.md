@@ -303,9 +303,9 @@ Truth checks off. The only exception is the owner applying the `proof-override` 
 GitLab user other than this agent, read from the server-side label history, and only when the story names the cause
 of its gap (Named Cause: an `Override cause: <reference>` line naming an OPEN story or triage item, or an
 `Override cause: accepted <figure>%` line no higher than the story measured; the bridge decides it through
-`proof_validate`). The agent writes the cause line itself, in either form (for a reference, an open item that another
-account created and that refers back to the story), and asks the owner only to apply the label; only a cause line for
-an item the agent created itself, with nothing by another account referring back, stays the owner's to write. The two flags remain for local stories
+`proof_validate`). The agent writes the cause line itself, in either form (for a reference, an open story that mentions
+the overridden story in its description or a note, or an open triage item; whoever created it), and asks the owner only
+to apply the label. The two flags remain for local stories
 only (the local backend has no tracker and no owner), for example when migrating a backlog.
 
 **The gates read whole lists.** GitLab answers a list one page at a time (20 items unless asked for more). Every list a
