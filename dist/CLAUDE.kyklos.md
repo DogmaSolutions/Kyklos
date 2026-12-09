@@ -182,10 +182,15 @@ This policy and the `kyklos` plugin are baked into the development container ima
   runs and the cause fixed. The
   load is at most 6 busy processes, each with a time limit of at most 20 minutes, one load run per container (`flock
   /tmp/kyklos-load-run.lock <command>`). Tests wait for a state or use fake timers, never a fixed sleep.
-<!-- kyklos:rule testing.prove-merged-result -->
-- **Prove the merged result.** Close evidence comes from the story merged with the default branch's current head, not
-  the branch alone; when another story changed the same files, review the merge for the interaction and run both
-  stories' suites on it.
+<!-- kyklos:alias testing.prove-merged-result testing.evidence-composes -->
+<!-- kyklos:rule testing.evidence-composes -->
+- **Evidence composes; it is never thrown away.** Every source of test evidence adds to one record in the bridge: host
+  runs and CI pipelines, each optional, at least one needed. A changed line counts as tested when any passing run
+  executed its current content; sources never disagree. A fact holds until that content or its tests change: a trunk
+  move, another story's merge or the passing of time never invalidates it, and nothing is re-measured on the merged
+  trunk. The bar is reasonable effort on the story's purpose (the changed-line floor of its Proof Discipline), not
+  certifiable perfection. Merge safety is separate: a branch behind its trunk arms or merges only when the trunk's new
+  work touches none of its files (the merged-result rule), and "Overlapping changes merge one at a time" guards the rest.
 <!-- kyklos:rule testing.tests-can-fail hook=kyklos-test-quality-guard off=none -->
 - A test only counts if it can **FAIL** when the behaviour breaks; coverage is a floor, trust the goal (skill
   `measuring-test-coverage`; `kyklos-test-quality-guard`).
@@ -267,10 +272,12 @@ The order of the work; each step points at its rule, skill or KyklosBridge verb 
    again at once; read the state it would change (`story_get`, `story_read`, `proof_get`), wait and read again, and only
    if nothing changed run it once through its shell form in the background (`timeout 1200 ...`). A writing verb is never
    retried before that check.
-8. **Measure coverage.** `get_coverage`, or `run_tests` with the story (skill `measuring-test-coverage`); a sharded
-   suite runs one shard per call, and the last issues the token.
-9. **Review and prove.** Suites on the merged result; one adversarial review (skill `ssdlc-adversarial-review`); draft
-   and write the proof (`story proof --draft`, then `--write`; skill `ssdlc-story-proof`).
+8. **Measure coverage.** `test_facts` names the test projects that reach the changed lines; run `get_coverage` with
+   those `projects`, or let the branch's CI pipeline run (skill `measuring-test-coverage`). Every passing run adds to the
+   story's evidence; a sharded suite runs one shard per call, and each shard counts on its own.
+9. **Review and prove.** One adversarial review (skill `ssdlc-adversarial-review`); draft and write the proof (`story
+   proof --draft`, then `--write`; skill `ssdlc-story-proof`). `test_facts` answers Test Discipline from the evidence
+   already recorded: no new run because the trunk moved.
 10. **Push and merge.** Tier 2, push policy.
 11. **Close.** Once merged: delete the local branch, `story close <id>` citing the merge (refused until the proof is
     complete and the merge is on the trunk; never override a gate yourself), then post one wrap-up comment on the story.

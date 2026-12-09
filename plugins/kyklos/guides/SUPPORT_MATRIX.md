@@ -79,8 +79,8 @@ check fails; "cited" means the agent supplies the evidence and the gate checks t
   project with none of them is named and the run is refused, never silently skipped. Coverage reports are read in the
   Cobertura format. The [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) row is judged on every changed C#
   statement.
-- **Bash:** measured with bashcov (its Cobertura report) inside the agent's container, then handed to the Bridge as a
-  coverage receipt. Every changed line that holds a command is judged. A shell test suite cites what it checks through
+- **Bash:** measured with bashcov (its Cobertura report) inside the agent's container or in CI; the Bridge adds its
+  facts to the same content ledger as C#. Every changed line that holds a command is judged. A shell test suite cites what it checks through
   the labels of its check calls (`ok`, `bad`, `pass`, `fail`, `assert_*`).
 - **Not measured:** every other language, PowerShell included (Pester is not integrated). A change in such a file adds
   no story lines, so the row rests on the evidence the agent cites.
@@ -106,7 +106,7 @@ check fails; "cited" means the agent supplies the evidence and the gate checks t
 - **C#:** the names and the `Category`, `Trait` or `Property` tags of methods that carry an NUnit, xUnit or MSTest test
   attribute (`Test`, `TestCase`, `TestCaseSource`, `Fact`, `Theory`, `TestMethod`, `DataTestMethod`, ...), read from the
   C# syntax tree; skipped tests (`Ignore`, `Skip`) never count. A test marked `Explicit` counts only from a file of Explicit
-  tests alone, with a passing run of that file on record in the content ledger at the merged result ([Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md#tests-marked-explicit-evidence-is-a-run-that-passed)).
+  tests alone, with a passing run of that file on record in the content ledger at the story's head ([Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md#tests-marked-explicit-evidence-is-a-run-that-passed)).
 - **Bash:** the labels of the check calls of a shell suite.
 - **Not supported:** tests in any other language name no item for the tools.
 

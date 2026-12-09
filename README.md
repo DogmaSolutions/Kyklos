@@ -34,8 +34,9 @@ The Agile SSDLC is the result of a growing understanding within the security and
    resort, never the first. Every defect that gets through earns a new guard before its fix is closed.
 3. **On by default.** Every guard and check ships enabled. Turning one off takes an explicit, visible, auditable decision. A control that is off by default looks like it is there, and isn't.
 4. **Fail closed.** A check that cannot run (no network, a missing tool, an unreadable answer) refuses. It never passes quietly.
-5. **Proven where it runs.** A change is proven in the environment it will live in (the real operating system, the real CI, the real service), on the merged result rather than on an isolated branch,
-   and under load when timing matters.
+5. **Proven where it runs.** A change is proven in the environment it will live in (the real operating system, the real CI, the real service), and under load when timing matters. Every source of
+   evidence (runs on the developer's machine, CI pipelines) adds up, and evidence stays valid while the code it measured
+   stays the same: a moving trunk never throws it away.
 6. **One source of truth.** Stories, decisions, proofs and reviews live in one configured storage (the issue tracker, or plain files for standalone and offline projects; see [Storages](docs/STORAGES.md)), where people can see them. The agent's own memory is treated as disposable.
 7. **The human decides what matters.** Kyklos keeps a short, explicit list of actions that always stop for a person: publishing outward, deleting shared things, introducing a new blocking gate.
    Everything else, the agent drives on its own, within the rules.

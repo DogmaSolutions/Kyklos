@@ -57,10 +57,10 @@ Before we start, let's clarify some terms used in the diagrams below:
 - **[Design review](#design-reviews-what-they-check-when-they-block)**: a fresh reviewer, preferably on a different model, reads the story's written design in the Design phase, before any
   code, and posts its own report on the story. It checks that every goal can be reached and every test scenario can be reproduced. It is advisory: its findings block nothing by themselves, and it
   is required in one case only, after a code review round repeats a finding in the same mechanism (see [Design reviews](#design-reviews-what-they-check-when-they-block)).
-- **Proof generation**: at the end, the [Bridge](COMPONENTS.md) assembles the story's [*Proof Table*](PROOF.md) from the evidence it holds (receipts, tool tokens, the [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked), the pipeline) and
+- **Proof generation**: at the end, the [Bridge](COMPONENTS.md) assembles the story's [*Proof Table*](PROOF.md) from the evidence it holds (the content ledger's Test Discipline verdict, tool tokens, the [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked), the pipeline) and
   leaves only the judgement
-  rows to the agent; the close verifies every token before the story can be closed. The proof is drafted from the **remote, merged** state: the deliverable must be merged into the trunk on the
-  remote, every commit naming the story must be on the trunk, and the tokens are judged on the merged result (see the diagrams below).
+  rows to the agent; the close verifies every token before the story can be closed. The deliverable must be merged into the trunk on the remote and every commit naming the story must be
+  on the trunk; the test evidence is every passing run any source recorded for the story's content, never thrown away because the trunk moved (see the diagrams below).
 - **Legal frameworks**: the risk assessment and the security annotations are judged against the frameworks the project declares. Kyklos supports [**IEC
   62443-4-1**](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards) (secure product development
   lifecycle), the [**NIS2 Directive**](https://eur-lex.europa.eu/eli/dir/2022/2555/oj) (cybersecurity risk management and incident handling) and the [**EU Cyber Resilience
@@ -100,17 +100,17 @@ A change that reached the trunk through a rebase, a cherry-pick or a squash merg
 
 This catches the fix that was committed, named after the story, and then forgotten on a branch nobody merged.
 
-### Rule 3: The evidence describes the merged result
+### Rule 3: Every source of evidence adds up
 
-What the close certifies is the **trunk with the story merged**, not the story branch on its own:
+The close asks for reasonable effort on the purpose of the story, not certifiable perfection, so valid evidence is never thrown away:
 
-- **[Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md)** is judged where the story landed on the trunk. A coverage token measured on the story branch still holds after the merge, as long as no conflict resolution and no later
-  commit (another story's merge included) changed a line it measured; otherwise the coverage must be measured again on the trunk.
-- **The tool tokens** (Test Discipline, [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md), [Documentation](PROOF_DIMENSION_DOCUMENTATION.md)) are judged over the files the cited deliverable changes, as the remote reports them, and are checked against the host's copy
-  of the project at the moment of the close. That copy must hold the story's files as merged (for example, the trunk after the merge): a copy on another commit makes the tokens stale, and the
-  close waits until it is put back.
-- When another story changed the same files in the meantime, the merge is reviewed for the interaction (both behaviours kept, no conflict hidden by a clean textual merge) and the test suites of
-  both stories run on the combined result.
+- **[Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md)** has one answer, the [content ledger](PROOF_DIMENSION_TEST_DISCIPLINE.md#the-content-ledger-what-the-bridge-records-after-every-passing-run)'s verdict. Every source writes to it: the Bridge's runs on the host and the CI pipelines of the branch.
+  Each is optional and at least one is needed; when both exist their facts add up, a line counting as run when any passing run ran it. The sources never disagree.
+- **A fact holds for the content it measured.** The trunk moving, another story merging or time passing never invalidates it, and nothing is measured again on the trunk. Only a change of a
+  line's own content (an edit, or a merge that resolved a conflict in it) or of the tests that ran it asks for a new run, and the answer names the file.
+- **The other tool tokens** ([Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md), [Documentation](PROOF_DIMENSION_DOCUMENTATION.md)) are judged over the files the cited deliverable changes, as the remote reports them.
+- **Merge safety is a separate question**, answered at the merge: the merge request's pipeline runs on the combined result, and when another story changed the same files the two merge one
+  at a time (rule 5).
 
 ### Rule 4: The review saw the finished code
 
@@ -130,7 +130,7 @@ Where the repository has a pipeline, the agent never merges by hand:
 - arming is refused unless the branch already contains the trunk's current head, merging the trunk's current head into it changes no file (the tree rule: no new pipeline is needed then), or the trunk's new commits touch none of the branch's files and no build-wide file (the CI definition, build and
   package configuration, project and solution files, tool versions). A trunk file the branch already holds with the same content does not count, and a build-wide file the branch changed itself
   was tested by its own pipeline. A merge request pipeline tests the branch, not the branch merged into today's trunk, so this rule makes sure that what the pipeline tested is what lands;
-- arming is also refused when the change touches production C# code that no fresh [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) token covers. When arming is refused for one of these reasons, the merge request is created
+- arming is also refused when the change touches C# code or shell scripts and the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) verdict for the branch head is not `authentic` (the same verdict the close reads). When arming is refused for one of these reasons, the merge request is created
   unarmed, and the agent arms it once the reason is fixed.
 
 ### Other story close conditions
@@ -150,10 +150,10 @@ config:
 flowchart TD
     A["Agent runs story close"] --> B["Bridge resolves the story's<br/>project and repository"]
     B -->|"project not served"| X1["Refused: PROJECT-NOT-SERVED"]
-    B --> C["Bridge reads the facts: story,<br/>notes, label history, cited<br/>deliverables on the remote, trunk<br/>history, tokens, receipts"]
+    B --> C["Bridge reads the facts: story,<br/>notes, label history, cited<br/>deliverables on the remote, trunk<br/>history, tokens, content ledger"]
     C -->|"a fact cannot be read"| X2["Refused, naming the fact"]
     C --> D{"Owner's proof-override label<br/>granted, with a named cause?"}
-    D -->|"no"| E["Judge rules 1 to 4 and the proof<br/>gates: Remote Truth, Trunk Reach,<br/>tokens re-hashed with the host<br/>key, coverage receipt, fresh<br/>review, phase walk"]
+    D -->|"no"| E["Judge rules 1 to 4 and the proof<br/>gates: Remote Truth, Trunk Reach,<br/>tokens re-hashed with the host<br/>key, Test Discipline verdict,<br/>fresh review, phase walk"]
     D -->|"yes"| F["Those gates are waived and<br/>the waiver is recorded"]
     E --> G["Judge the gates no override<br/>lifts: phase past Design,<br/>reopen root cause,<br/>fix-the-class record"]
     F --> G
@@ -161,7 +161,7 @@ flowchart TD
     G -->|"no finding"| H["Story closed, the proof<br/>note and the close record<br/>stay on the issue"]
 ```
 
-- **Where the facts come from.** The deliverable, its merge request, its pipeline and the story's notes and label history are read from the tracker (for example GitLab) with the story token the Bridge holds on the host (see [Secrets](SECRETS.md)); the agent's container never holds that token. The trunk history is read from the repository after a `git fetch` (a failed fetch refuses). The tool tokens are re-computed from the files in the host's copy of the project.
+- **Where the facts come from.** The deliverable, its merge request, its pipeline and the story's notes and label history are read from the tracker (for example GitLab) with the story token the Bridge holds on the host (see [Secrets](SECRETS.md)); the agent's container never holds that token. The trunk history is read from the repository after a `git fetch` (a failed fetch refuses). The tool tokens are re-computed from the files in the host's copy of the project; Test Discipline is the content ledger's verdict for the story's changed lines.
 - **How the tokens are checked.** Every token is an HMAC-SHA256 (a keyed hash) of a text the Bridge builds: for the file tokens, the sorted list of `path:hash` lines of the files the token covers; for the [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked), `advreview:<story>:<hash of the report>`. The key, [`KYKLOS_PROOF_HMAC_KEY`](PROOF_DIMENSION_TEST_DISCIPLINE.md#signatures-the-key-and-when-they-are-checked), lives in the operating system's credential store and reaches only the Bridge process, so a token cannot be made by hand. At the close the Bridge re-computes each token over the current files and compares the two in constant time. The computation lives in `bridge/src/DogmaSolutions.ProjectManagement.Agile.Ssdlc/ProofTokenBinding.cs`; the close decision in `StoryCloseEvaluator.cs` beside it.
 - **What a failure causes.** A refused close changes nothing: the story stays open in its phase, the refusal names every finding, and the [Stop rules](HOOKS_AND_SKILLS.md#forced-productivity) keep the agent working on it (an open story is open work). A token that no longer matches (a file changed after it was measured) needs a new measurement; a deliverable not yet merged needs the merge; a missing review needs a review.
 - **Draft the proof before the final review.** The agent drafts the [Proof Table](PROOF.md) on the pushed branch before it asks for the final [adversarial review](ADVERSARIAL_REVIEW.md). The draft names every use case or other item of the specification that no test names yet, so the missing test is written while the code still moves and goes into the same review round, instead of turning up at the close.
@@ -229,7 +229,7 @@ proven while the change exists only on the agent's machine:
 | Row                                                         | What it needs from the remote                                                                                                                                               |
 |-------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [**Completeness**](PROOF_DIMENSION_COMPLETENESS.md)         | the cited deliverable is on the remote; when it has a pipeline, that pipeline is green; the tests (or the review) name every item of the specification                      |
-| [**Test Discipline**](PROOF_DIMENSION_TEST_DISCIPLINE.md)   | the files the deliverable changes, read from the remote; the Test Discipline token and the attached [coverage receipt](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt) over those files; judged at the merged result (rule 3) |
+| [**Test Discipline**](PROOF_DIMENSION_TEST_DISCIPLINE.md)   | the files the deliverable changes, read from the remote; the content ledger's verdict over their changed lines, from every source of evidence (rule 3) |
 | [**Non-Duplication**](PROOF_DIMENSION_NON_DUPLICATION.md)   | the Non-Duplication token over the files the deliverable changes, and the attached duplication report                                                                       |
 | [**Documentation**](PROOF_DIMENSION_DOCUMENTATION.md)       | the changed documents, linked at the deliverable's commit on the remote; the Documentation token when source code changed too                                               |
 
@@ -322,7 +322,7 @@ more. There is no switch that turns the hook off; the only way to run without th
 ### The owner's `proof-override` label
 
 **What it overrides.** The close gates of one story: the [proof table](PROOF.md#the-proof-table-1) checks (an UNPROVEN row, the metrics and spec correlation, the [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked)), the specification checks, the remote rules 1 to 4
-([Remote Truth](#rule-1-the-deliverable-is-on-the-remote-and-merged), [Trunk Reach](#rule-2-no-commit-of-the-story-is-left-behind), the tool tokens, the [coverage receipt](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt), the fresh review) and the [phase-walk](AGILE.md#how-the-phases-are-enforced) check. It **never** lifts three gates: a story still in Requirements or Design, a
+([Remote Truth](#rule-1-the-deliverable-is-on-the-remote-and-merged), [Trunk Reach](#rule-2-no-commit-of-the-story-is-left-behind), the tool tokens, the Test Discipline verdict, the fresh review) and the [phase-walk](AGILE.md#how-the-phases-are-enforced) check. It **never** lifts three gates: a story still in Requirements or Design, a
 reopened story with no note explaining why the earlier proof passed, and a fix story that does not record the rule it violated and where else the mistake was looked for. The
 [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) row can be waived only this way, never by the agent.
 
@@ -537,7 +537,6 @@ The checks and their switches:
 | `KYKLOS_ADVREVIEW_GATE` | the [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) token check | on |
 | `PROOF_METRICS_GATE`, `PROOF_METRICS_CORRELATION` | the metrics every row must carry, and their correlation with the specification | on |
 | `PROOF_NOTPERTINENT_VERIFY` | the check that a NOT_PERTINENT Test Discipline or Non-Duplication row really has nothing to measure | on |
-| `PROOF_COVERAGE_FLOOR`, `PROOF_COVERAGE_RECEIPT` | the coverage floor and the attached receipt of a PROVEN Test Discipline row | on |
 | `PROOF_TD_CRAP_APPLICABLE` | the CRAP figure in the Test Discipline row | on |
 | `PROOF_OPERATIVE_GATE` | the pipeline citation a change to the workflow's own controls needs | on |
 | `PROOF_REOPEN_ROOTCAUSE`, `PROOF_FIX_CLASS` | the reopen explanation and the fix-the-class record (the switch exists for a broken check, never for a story) | on |
@@ -587,12 +586,9 @@ write; see [Installing and configuring](INSTALL_AND_CONFIG.md)) or are set by th
 | Setting | Default | What changing it does |
 |---|---|---|
 | `Agile:Proof:NamedCauseRequired` | `true` | `false`: an override no longer needs an [`Override cause:`](#the-owners-proof-override-label) line |
-| `Agile:Proof:CoverageReceiptRequired` | `true` | `false`: a PROVEN [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) row need not link the [coverage receipt](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt) |
 | `Agile:Proof:FullSpecRequired` | `true` | `false`: a story may leave Requirements with spec sections empty |
 | `Agile:Proof:AskSearchedRequired` | `true` | `false`: a story may be blocked on the person without a `searched:` line in the reason saying what the agent looked at first |
 | `Agile:Proof:CrapApplicable` | `true` | `false`: the project has no computable [CRAP score](#glossary) (the metric leaves the proof) |
-| `Agile:Proof:CoverageFloorPercent` | `95` | the line coverage a PROVEN Test Discipline row must meet |
-| `Agile:Proof:TestDisciplineSource` | `ledger` | `token`: C# Test Discipline is answered by the token and receipt instead of the [content ledger](PROOF_DIMENSION_TEST_DISCIPLINE.md#the-content-ledger-what-the-bridge-records-after-every-passing-run) |
 | [`Agile:Proof:AdversarialAgentHardening`](PROOF_AGENT_ASSUMPTIONS.md#an-optional-hardening-agileproofadversarialagenthardening) | `off` | `on` adds checks against an agent acting deliberately against the process (reserved note markers, citations the last proof draft found no evidence for). Off by default because Kyklos guards against mistakes, and these checks add friction for an honest agent |
 | `Agile:Acceptance:OwnerAccounts` | empty | the accounts whose tick accepts a [tool-limit note](#the-owners-tick-on-a-tool-limit-note); empty accepts nothing. The same accounts make a note an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner); empty lists no ask |
 | `Agile:Asks:StaleAfterDays` | `2` | how many days an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner) may wait with no tick and no reply before it is shown once as "stale: rewrite or retire" instead of as an open ask |
@@ -638,7 +634,7 @@ own pipelines through the [Bridge](COMPONENTS.md#kyklos-bridge). Trunks, release
 |---------------------------------------------|-----------------------------------------------------------------------|-------------------------------------------------------------------|------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
 | [**1. CI, the agent pushes**](WORKFLOW_SCENARIO_1.md)                 | the story branch; builds, tests and coverage on the host              | the agent, its own story branch                                   | the server, through the armed merge request, on a green pipeline                         | after the merge request merged; the agent watches the pipeline and closes only on green | [Completeness](PROOF_DIMENSION_COMPLETENESS.md), [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md), [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md), [Documentation](PROOF_DIMENSION_DOCUMENTATION.md), [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) | nothing is missing by design                                                                        |
 | [**2. CI, a person pushes**](WORKFLOW_SCENARIO_2.md)                  | the story branch, committed locally; tests and coverage on the host   | a person                                                          | the server, through the armed merge request, on a green pipeline                         | only after the person's push and the merge; until then the story waits on the person    | the same                                                                          | nothing about the change can be proven before the push                                              |
-| [**3. No CI pipeline**](WORKFLOW_SCENARIO_3.md)                       | the story branch; tests and coverage on the host                      | as in 1 or 2                                                      | the agent, through the Bridge, as soon as the server reports the merge request mergeable | after the merge                                                                         | the same, without pipeline evidence                                               | that the merged result builds and passes on a clean machine: the only test evidence is the host run |
+| [**3. No CI pipeline**](WORKFLOW_SCENARIO_3.md)                       | the story branch; tests and coverage on the host                      | as in 1 or 2                                                      | the agent, through the Bridge, as soon as the server reports the merge request mergeable | after the merge                                                                         | the same, without pipeline evidence                                               | that the merged result builds and passes on a clean machine: the only test evidence is the host runs |
 | [**4. Companion, source pushed by a person**](WORKFLOW_SCENARIO_4.md) | backlog in the companion; code on a story branch in the nested source | the agent pushes the companion; a person pushes the nested source | the source repository's armed merge request, on its green pipeline                       | only after the source change is merged on the source's remote                           | the same, all read from the source repository                                     | nothing about the source change can be proven before the person's push                              |
 | [**5. No testable code**](WORKFLOW_SCENARIO_5.md)                     | documents, or an analysis recorded on the story                       | as in 1 or 2, when there are documents to push                    | as in 1 to 4                                                                             | after the documents are merged; an analysis with no files closes on its own evidence    | Completeness and Documentation, when documents changed                            | no coverage or duplication evidence exists, so those rows are not part of these kinds               |
 

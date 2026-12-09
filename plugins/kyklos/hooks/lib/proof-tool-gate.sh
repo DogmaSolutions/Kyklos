@@ -32,10 +32,10 @@ _PTG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # route that can clear it. proof_tool_coverage_next_step is the ledger route, for a refusal the content ledger can settle:
 # test_facts lists the test projects to measure next, get_coverage runs only those, and the loop ends when test_facts
 # shows no GAP (never a bare get_coverage, which measures every test project of a large solution to cover a few changed
-# lines). proof_tool_coverage_story_run_step is for a refusal read from a token (or a receipt, or a test tree's run):
-# only a run bound to the story makes one, so a run without a story never clears it. The guard sources this file, so one
-# copy serves the hooks; the bridge embeds the file but calls no function from it, and keeps the same wording for its own
-# refusals in CoverageNextStep (C#), which a bridge test compares with these functions byte for byte.
+# lines). proof_tool_token_again_step is for a refusal read from a Non-Duplication or Documentation token: only that
+# tool's pass and its emit make one, over the files as they are. The guard sources this file, so one copy serves the
+# hooks; the bridge embeds the file but calls no function from it, and keeps the same wording for its own refusals in
+# CoverageNextStep and ProofToolGates (C#), which a bridge test compares with these functions byte for byte.
 # Usage: proof_tool_coverage_next_step <story> [<projects the caller already knows>]
 proof_tool_coverage_next_step() {
     local story="$1" projects="${2:-}" which="those test projects"
@@ -43,11 +43,9 @@ proof_tool_coverage_next_step() {
     printf 'Measure only what the change needs: ask test_facts for story %s, which lists the test projects to measure under \047test projects to measure next\047; then run the bridge get_coverage WITHOUT story and with projects set to %s (a filter alone still builds and starts every test project), until test_facts for story %s shows no GAP at that commit. Never run the whole solution unless test_facts leaves no project to choose.' "$story" "$which" "$story"
 }
 
-# Usage: proof_tool_coverage_story_run_step <story> [<test tree>]
-proof_tool_coverage_story_run_step() {
-    local story="$1" tree="${2:-}" at=""
-    [ -n "$tree" ] && at=" and tree=${tree}"
-    printf 'A Test Discipline token, a coverage receipt and a test tree\047s run come only from a coverage run bound to story %s, never from a run without story: run the bridge get_coverage with story=%s%s over the whole suite (projects is refused together with story, because such a run measures the whole suite).' "$story" "$story" "$at"
+# Usage: proof_tool_token_again_step <story>
+proof_tool_token_again_step() {
+    printf 'A Non-Duplication or Documentation token holds only for the files it was made over: run the ssdlc-deduplicate or update-docs pass for story %s again and its emit command (proof-tool-gate.sh emit --story %s "<dimension>" ...), which asks the bridge to sign the token over the current files.' "$1" "$1"
 }
 
 # _proof_tool_footer_own REPO -> the project path the footers of REPO's commits are judged against (refs_footer_own_project:
@@ -1139,23 +1137,11 @@ _proof_tool_mac_matches() {
     [ "$1" = "$(_proof_tool_hmac_with "$KYKLOS_PROOF_HMAC_KEY_PREVIOUS" "$2")" ]
 }
 
-# ---- Coverage receipts ------------------------------------------------------------------------------------------
-# A coverage run posts ONE comment on the story for each run (a summary, the changed files' coverage lines and the
-# compressed report set) and the story's Test Discipline token records which upload that comment carries, one line per
-# kind of coverage (dotnet: the bridge's measured run; shell: the bashcov receipt):
-#   attachment:<kind> <sha256 of the uploaded archive> <note id> <changed-files line coverage, or -> <upload path>
-# The close then refuses a Test Discipline row that does not link exactly that upload. The MAC covers these lines too
-# (_proof_tool_signed_text), so a container that edits one, to point the token at a file it uploaded itself, breaks the
-# signature. A token without attachment lines is signed exactly as before.
-# A bridge that posts receipts also signs the marker line "attachment:receipt-capable" into every token it mints: the
-# close requires a receipt only from such a token, so a token an older bridge minted (no marker) is still judged by the
-# rules it was minted under, and removing the marker breaks the signature.
-# The coverage receipt format this gate reads (the bridge writes it into the receipt body; see the bridge's
-# CoverageReceiptRule.ReceiptVersion). Sent with every coverage_receipt_check call.
-_PTG_RECEIPT_VERSION=1
+# ---- Attachment lines ----------------------------------------------------------------------------------------------
+# A token minted while coverage receipts existed may still carry "attachment:" lines after its body; the MAC covered
+# them (_proof_tool_signed_text), so they are read apart from the body when a stored token's signature is checked.
+# Nothing writes them any more: Test Discipline has no token (its one answer is the bridge's content ledger).
 _PTG_ATTACH_PREFIX='attachment:'
-_PTG_CAPABLE_LINE='attachment:receipt-capable'
-_PTG_ATTACH_PATTERN='^(dotnet|shell) [0-9a-f]{64} [1-9][0-9]{0,18} ([0-9]{1,3}(\.[0-9]{1,2})?|-) /uploads/[0-9a-f]{32}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
 
 # _proof_tool_attachments STORED -> the attachment lines of a token's text (prefix kept), sorted.
 _proof_tool_attachments() { printf '%s\n' "$1" | grep -E "^$_PTG_ATTACH_PREFIX" 2>/dev/null | LC_ALL=C sort; }
@@ -1165,8 +1151,7 @@ _proof_tool_attachments() { printf '%s\n' "$1" | grep -E "^$_PTG_ATTACH_PREFIX" 
 _proof_tool_signed_text() { if [ -n "$2" ]; then printf '%s\n%s' "$1" "$2"; else printf '%s' "$1"; fi; }
 
 # _proof_tool_stored_mac_holds STORED -> rc 0 iff the host key is present and the token text STORED carries an hmac
-# line that signs its body and attachment lines. The one check the carry-over of attachments, the attach command and
-# the receipt reader share.
+# line that signs its body and attachment lines.
 _proof_tool_stored_mac_holds() {
     local stored="$1" body atts mac
     [ -n "${KYKLOS_PROOF_HMAC_KEY:-}" ] || return 1
@@ -1174,138 +1159,6 @@ _proof_tool_stored_mac_holds() {
     atts="$(_proof_tool_attachments "$stored")"
     mac="$(printf '%s\n' "$stored" | sed -n 's/^hmac://p' | head -1)"
     [ -n "$mac" ] && _proof_tool_mac_matches "$mac" "$(_proof_tool_signed_text "$body" "$atts")"
-}
-
-# _proof_tool_attachment_valid LINE -> rc 0 iff LINE (without the prefix) is a well-formed attachment record.
-_proof_tool_attachment_valid() { printf '%s\n' "$1" | grep -cE "$_PTG_ATTACH_PATTERN" >/dev/null 2>&1 && [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ]; }
-
-# _proof_tool_receipt_only STORED -> rc 0 iff the token text STORED is exactly what the attach path writes for a story
-# with no measured file: one hmac line, the receipt-capable marker and at least one well-formed shell receipt record,
-# nothing else. Such a token records coverage receipts only and is NO C# coverage claim, so the C# checks judge it as a
-# story without a token (the receipt check judges its receipts). Anything else that records no file (a hand-made or
-# truncated token, a malformed or dotnet record, a stray line) is not one, and stays refused as unauthentic.
-# [CySec] Prevents CWE-345 and CWE-636: the shape is checked line by line, and nothing passes for it. It never admits a
-# C# change: a story whose change touches C# and holds only such a token is refused as having no coverage token, and
-# with the host key the signature must hold too (proof_tool_verify).
-_proof_tool_receipt_only() {
-    local line macs=0 marker=0 recs=0
-    while IFS= read -r line; do
-        case "$line" in
-            '') continue ;;
-            hmac:*) printf '%s\n' "${line#hmac:}" | grep -cxE '[0-9a-f]{64}' >/dev/null || return 1; macs=$((macs + 1)) ;;
-            "$_PTG_CAPABLE_LINE") marker=$((marker + 1)) ;;
-            "${_PTG_ATTACH_PREFIX}shell "*) _proof_tool_attachment_valid "${line#"$_PTG_ATTACH_PREFIX"}" || return 1; recs=$((recs + 1)) ;;
-            *) return 1 ;;
-        esac
-    done <<EOF
-$1
-EOF
-    [ "$macs" -eq 1 ] && [ "$marker" -eq 1 ] && [ "$recs" -ge 1 ]
-}
-
-# _proof_tool_receipt_only_reason STORY -> the no-token reason for a story whose token holds coverage receipts only.
-_proof_tool_receipt_only_reason() {
-    printf 'no-token: the token for story %s records only coverage receipts (a shell receipt, no measured file), so it is no C# coverage claim; a change to C# needs a dotnet coverage run' "$1"
-}
-
-# _proof_tool_attachments_with TOKFILE [LINE] -> the attachment lines a receipt-capable bridge writes into the story's
-# token: the receipt-capable marker, LINE (without the prefix; it replaces the record of its own kind) when given, and
-# the records of other kinds carried over only from a token whose MAC proves them (a planted line is never signed by a
-# later run). Sorted, prefix kept.
-_proof_tool_attachments_with() {
-    local tokfile="$1" line="${2:-}" kind="" stored=""
-    [ -z "$line" ] || kind="${line%% *}"
-    [ -f "$tokfile" ] && stored="$(cat "$tokfile" 2>/dev/null)"
-    {
-        if [ -n "$stored" ] && _proof_tool_stored_mac_holds "$stored"; then
-            _proof_tool_attachments "$stored" | grep -v -x -e "$_PTG_CAPABLE_LINE" 2>/dev/null \
-                | { if [ -n "$kind" ]; then grep -v "^$_PTG_ATTACH_PREFIX$kind " 2>/dev/null; else cat; fi; }
-        fi
-        [ -z "$line" ] || printf '%s%s\n' "$_PTG_ATTACH_PREFIX" "$line"
-        printf '%s\n' "$_PTG_CAPABLE_LINE"
-    } | sed '/^$/d' | LC_ALL=C sort -u
-}
-
-# proof_tool_attach --story N --attachment "<kind> <sha256> <note id> <figure> <upload path>" -> record one coverage
-# receipt in story N's Test Discipline token, keeping its file records. HOST ONLY: it needs the signing key, and it
-# refuses a token whose present MAC does not hold (it never signs what it cannot prove). The bridge calls it after it
-# posted the receipt comment of a shell (bashcov) coverage; a dotnet run records its receipt through emit --attachment.
-# [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": only the key holder records a receipt, and
-# only over a token it can authenticate.
-proof_tool_attach() {
-    local story="" line="" dim="Test Discipline" tokfile stored="" body="" roots="" atts mac tmp
-    local _PTG_PROJECT="${_PTG_PROJECT:-}"
-    while [ "$#" -gt 0 ]; do
-        case "$1" in
-            --story) story="${2:-}"; shift 2 || return 1 ;;
-            --project) _proof_tool_project_valid "${2:-}" || { echo "proof_tool_attach: --project needs a numeric GitLab project id" >&2; return 2; }
-                       _PTG_PROJECT="${2:-}"; shift 2 || return 1 ;;
-            --attachment) line="${2:-}"; shift 2 || return 1 ;;
-            *) echo "proof_tool_attach: unknown option '$1'" >&2; return 2 ;;
-        esac
-    done
-    story="$(_proof_tool_story_key "$story")"
-    [ -n "$story" ] || { echo "proof_tool_attach: pass --story <N>" >&2; return 1; }
-    _proof_tool_attachment_valid "$line" || { echo "proof_tool_attach: '$line' is not '<dotnet|shell> <sha256> <note id> <figure|-> /uploads/<secret>/<file>'" >&2; return 1; }
-    [ -n "${KYKLOS_PROOF_HMAC_KEY:-}" ] && _proof_tool_hash_tool || { echo "proof_tool_attach: no host signing key here: only the bridge records a coverage receipt" >&2; return 1; }
-    tokfile="$(_proof_tool_token_file "$dim" "$story")"
-    mkdir -p "$(dirname "$tokfile")" 2>/dev/null || return 1
-    _proof_tool_lock "$tokfile" || { echo "proof_tool_attach: could not lock the token of story $story" >&2; return 1; }
-    if [ -f "$tokfile" ]; then
-        stored="$(cat "$tokfile" 2>/dev/null)"
-        if ! _proof_tool_stored_mac_holds "$stored"; then
-            _proof_tool_unlock "$tokfile"
-            echo "proof_tool_attach: the Test Discipline token of story $story is not signed by this host's key (edited, or minted elsewhere): measure coverage again before attaching a receipt" >&2
-            return 1
-        fi
-        body="$(printf '%s\n' "$stored" | grep -v -e '^hmac:' -e '^root:' -e "^$_PTG_ATTACH_PREFIX" 2>/dev/null)"
-        roots="$(printf '%s\n' "$stored" | grep '^root:' 2>/dev/null)"
-    fi
-    atts="$(_proof_tool_attachments_with "$tokfile" "$line")"
-    mac="$(_proof_tool_hmac "$(_proof_tool_signed_text "$body" "$atts")")"
-    tmp="$tokfile.${BASHPID:-$$}.$RANDOM.tmp"
-    # [CySec] Mitigates CWE-362: written then renamed, so a reader never sees a half-written token.
-    if ! { { [ -z "$body" ] || printf '%s\n' "$body"; printf 'hmac:%s\n' "$mac"; [ -z "$roots" ] || printf '%s\n' "$roots"; printf '%s\n' "$atts"; } > "$tmp" && mv -f "$tmp" "$tokfile"; }; then
-        rm -f "$tmp"; _proof_tool_unlock "$tokfile"
-        echo "proof_tool_attach: could not write the token of story $story" >&2; return 1
-    fi
-    _proof_tool_unlock "$tokfile"
-    printf '[kyklos] proof-tool-attach: coverage receipt recorded for story %s: %s\n' "$story" "$line" >&2
-    return 0
-}
-
-# proof_tool_receipts --story N -> print "receipts: capable" (the token was minted by a receipt-capable bridge),
-# "receipts: legacy" (a signed token from an older bridge) or "receipts: none" (no token), then story N's attachment
-# records (without the prefix), one per line, after the keyed check that the token's MAC signs them. HOST ONLY (needs the
-# key). On a refusal: rc 1 and one "<verdict>: <what>" line on stdout.
-proof_tool_receipts() {
-    local story="" tokfile stored carry="" carried
-    local _PTG_PROJECT="${_PTG_PROJECT:-}"
-    while [ "$#" -gt 0 ]; do
-        case "$1" in
-            --story) story="${2:-}"; shift 2 || return 1 ;;
-            --project) _proof_tool_project_valid "${2:-}" || { echo "unavailable: --project needs a numeric GitLab project id"; return 1; }
-                       _PTG_PROJECT="${2:-}"; shift 2 || return 1 ;;
-            --carry-home) carry="${2:-}"; shift 2 || return 1 ;;
-            *) echo "unavailable: unknown option '$1'"; return 1 ;;
-        esac
-    done
-    story="$(_proof_tool_story_key "$story")"
-    [ -n "$story" ] || { echo "unavailable: the story is unknown (pass --story <N>)"; return 1; }
-    [ -n "${KYKLOS_PROOF_HMAC_KEY:-}" ] && _proof_tool_hash_tool || { echo "unavailable: no host signing key here, so the receipts cannot be authenticated"; return 1; }
-    # --carry-home <tree> (the bridge, for its home project): the project-less token measured in that tree, kept before
-    # tokens were kept per project, is carried to the project's key first; one measured elsewhere is refused.
-    if [ -n "$carry" ]; then
-        [ -n "$(_proof_tool_project)" ] || { echo "unavailable: --carry-home needs --project"; return 1; }
-        # The carry is not echoed: the answer's first line is the receipts status the bridge reads.
-        carried="$(proof_tool_carry_projectless "Test Discipline" "$story" "$carry")" || { printf '%s\n' "$carried"; return 1; }
-    fi
-    tokfile="$(_proof_tool_token_file "Test Discipline" "$story")"
-    [ -f "$tokfile" ] || { echo "receipts: none"; return 0; }
-    stored="$(cat "$tokfile" 2>/dev/null)"
-    _proof_tool_stored_mac_holds "$stored" || { echo "unauthentic: the Test Discipline token of story $story is not signed by this host's key over its records (edited, or minted elsewhere)"; return 1; }
-    if printf '%s\n' "$stored" | grep -cxF "$_PTG_CAPABLE_LINE" >/dev/null; then echo "receipts: capable"; else echo "receipts: legacy"; fi
-    _proof_tool_attachments "$stored" | grep -v -x -e "$_PTG_CAPABLE_LINE" | sed "s/^$_PTG_ATTACH_PREFIX//"
 }
 
 # _proof_tool_still_changed FILE -> exit 0 unless FILE is provably NOT part of the story's change any more: it no
@@ -1588,16 +1441,13 @@ _proof_tool_files_from() {
 # (and therefore un-verifiable, trivially-satisfiable) token.
 # [RiskMitigation RA-03] The token and its root sidecar are written as a pair and restored together on a failure.
 proof_tool_emit() {
-    local story="${KYKLOS_PROOF_STORY:-}" root_opt="" attach_opt="" capable_opt=0
+    local story="${KYKLOS_PROOF_STORY:-}" root_opt=""
     # The project this emit keeps the token under: dynamic scope, so a --project of one emit never leaks into the next.
     local _PTG_PROJECT="${_PTG_PROJECT:-}"
     _proof_tool_project_valid "${KYKLOS_PROOF_PROJECT:-}" || { echo "proof_tool_emit: KYKLOS_PROOF_PROJECT='${KYKLOS_PROOF_PROJECT}' is not a numeric GitLab project id" >&2; return 1; }
     # Options in any order: --story <N> binds the story; --root <dir> is the repository the files belong to (a tree
     # the bridge measured outside its solution root). With --root every path is recorded relative to that repository
     # and a file outside it is refused, so a token can never carry a host path the container cannot resolve.
-    # --attachment "<kind> <sha256> <note id> <figure> <upload path>" records the coverage receipt the run posted (see
-    # "Coverage receipts" above); it replaces the record of its kind and is signed with the files. --receipt-capable (implied
-    # by --attachment) signs the receipt-capable marker in, so the close requires a receipt from this token.
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --story) story="${2:-}"; shift 2 || return 1 ;;
@@ -1605,13 +1455,16 @@ proof_tool_emit() {
                        _PTG_PROJECT="$2"; shift 2 ;;
             --root) root_opt="${2:-}"; shift 2 || return 1
                     [ -n "$root_opt" ] || { echo "proof_tool_emit: --root needs a directory" >&2; return 1; } ;;
-            --receipt-capable) capable_opt=1; shift ;;
-            --attachment) attach_opt="${2:-}"; capable_opt=1; shift 2 || return 1
-                    _proof_tool_attachment_valid "$attach_opt" || { echo "proof_tool_emit: --attachment '$attach_opt' is not '<dotnet|shell> <sha256> <note id> <figure|-> /uploads/<secret>/<file>'" >&2; return 1; } ;;
             *) break ;;
         esac
     done
     local dim="$1"; shift
+    # Test Discipline has no token: its one answer is the bridge's content ledger, composed from every source of
+    # evidence (host runs, CI pipelines, shell reports). A token minted here would be read by nothing.
+    if [ "$(_proof_tool_slug "$dim")" = test-discipline ]; then
+        echo "proof_tool_emit: Test Discipline has no token; its one answer is the bridge's content ledger (test_facts, verify_proof_token). Run the story's tests through the bridge (run_tests or get_coverage with the story), or let its CI pipeline fold in." >&2
+        return 1
+    fi
     # --files-from <list> right after the dimension: the files come from that list (one per line) instead of the command
     # line, for a change too large for one; files given after it are kept too.
     if [ "${1:-}" = --files-from ]; then
@@ -1666,8 +1519,7 @@ proof_tool_emit() {
     mkdir -p "$(dirname "$(_proof_tool_token_file "$dim" "$story" write)")" 2>/dev/null || return 1
     # A SHELL-side emit is agent-callable with no tool run, so every emission leaves a DURABLE greppable trail —
     # who/what/which files — via escape_audit AND a loud stderr line (the transcript is a second record the
-    # state-dir eraser cannot reach). For a SEALED dimension (proof_tool_is_sealed) a container self-mint also fails
-    # the bridge seal check (proof_tool_verify_sealed); for the others the audit trail is the safeguard.
+    # state-dir eraser cannot reach).
     if [ -z "${_PTG_AUDIT_SOURCED:-}" ]; then
         # shellcheck source=/dev/null
         [ -f "$_PTG_LIB_DIR/escape-audit.sh" ] && . "$_PTG_LIB_DIR/escape-audit.sh" 2>/dev/null || true
@@ -1752,17 +1604,7 @@ proof_tool_emit() {
     # A run that merges earlier runs' entries keeps their measured-against lines and replaces only its own.
     measured="$(_proof_tool_merge_measured "$token" "$measured" "$prev_measured")"
     trunk="$(_proof_tool_merge_measured "$token" "$trunk" "$prev_trunk")"
-    local atts=""
-    # A token a receipt-capable bridge minted is never rewritten by an emit that cannot record receipts (an older CLI, a
-    # tool without --receipt-capable): that would drop its signed marker and records, and so turn it into a token the
-    # close judges by the older rules.
-    if [ "$capable_opt" != 1 ] && [ -f "$tokfile" ] && grep -qxF "$_PTG_CAPABLE_LINE" "$tokfile" 2>/dev/null; then
-        _proof_tool_unlock "$tokfile"
-        echo "proof_tool_emit($dim): the token of story $story was minted by a receipt-capable bridge; an emit without --receipt-capable must not rewrite it (measure coverage with the bridge)" >&2
-        return 1
-    fi
-    [ "$capable_opt" != 1 ] || atts="$(_proof_tool_attachments_with "$tokfile" "$attach_opt")"
-    mac="$(_proof_tool_hmac "$(_proof_tool_signed_text "$token" "$atts")")"
+    mac="$(_proof_tool_hmac "$token")"
     # [CySec] Mitigates CWE-362: one file per story, written then renamed, so a reader never sees a half-written token.
     tmp="$tokfile.${BASHPID:-$$}.$RANDOM.tmp"   # BASHPID: unique per subshell (a subshell inherits the parent's $$)
     # A tree token also names its repository (`root:`), so the bridge's keyed check reads the files where they are on
@@ -1777,8 +1619,7 @@ proof_tool_emit() {
     # No relative path (another drive) -> no sidecar, and the gates use the project root.
     local bf btmp="" tokbak="" bfbak="" ok=1 mf mtmp="" mfbak="" mmac="" mmac2=""; bf="$(_proof_tool_base_file "$tokfile")"; mf="$(_proof_tool_measured_file "$tokfile")"
     { printf '%s\n' "$token"; if [ -n "$mac" ]; then printf 'hmac:%s\n' "$mac"; fi
-      if [ -n "$root_opt" ]; then printf 'root:%s\n' "$root"; fi
-      if [ -n "$atts" ]; then printf '%s\n' "$atts"; fi; } > "$tmp" || ok=0
+      if [ -n "$root_opt" ]; then printf 'root:%s\n' "$root"; fi; } > "$tmp" || ok=0
     if [ "$ok" = 1 ] && [ -n "$base" ]; then btmp="$bf.${BASHPID:-$$}.$RANDOM.tmp"; printf '%s\n' "$base" > "$btmp" || ok=0; fi
     if [ "$ok" = 1 ] && { [ -n "$measured" ] || [ -n "$trunk" ]; }; then
         mtmp="$mf.${BASHPID:-$$}.$RANDOM.tmp"
@@ -1845,7 +1686,7 @@ proof_tool_verify() {
     # bridge's host check skips it (PROOF_TOOL_HOST_CHECK, set only by the CLI's `verify --host-check`): the host has
     # no container session, and its state folder is shared by every bridge on the machine, so any other project's
     # activity would make a token minted a minute ago look old. Every gate calls this function directly, so it keeps
-    # the rule, and the container gate applies it before it asks the host (proof_tool_verify_sealed).
+    # the rule.
     _proof_tool_fresh_for_session "$tokfile" "$story" || return 1
     stored="$(cat "$tokfile" 2>/dev/null)"
     [ -n "$stored" ] || { PROOF_TOOL_VERIFY_REASON="unauthentic: the token file is empty"; return 1; }
@@ -1879,19 +1720,13 @@ proof_tool_verify() {
 $body
 EOF
     # A token that records no file proves nothing (emit refuses to write one; a hand-made or truncated file is refused).
-    # A token holding coverage receipts only is no file claim: it never verifies, and says so (with the key, its
-    # signature must hold first, so an edited one is still called unauthentic).
     if ! printf '%s\n' "$body" | grep -c . >/dev/null; then
-        if ! _proof_tool_receipt_only "$stored"; then PROOF_TOOL_VERIFY_REASON="unauthentic: the token records no file"
-        elif [ -n "${KYKLOS_PROOF_HMAC_KEY:-}" ] && ! _proof_tool_stored_mac_holds "$stored"; then
-            PROOF_TOOL_VERIFY_REASON="unauthentic: the hmac field does not match the recorded files and hashes (the token was edited, or minted under another key)"
-        else PROOF_TOOL_VERIFY_REASON="$(_proof_tool_receipt_only_reason "$story")"; fi
+        PROOF_TOOL_VERIFY_REASON="unauthentic: the token records no file"
         return 1
     fi
     # AUTHENTICITY (keyed / host mode only): when a host-only HMAC key is configured, the token MUST carry a MAC
     # that matches the content body — a self-mint (no key) cannot forge it, and a keyless token is refused. A keyless
-    # (container) verify checks content only here; for a sealed dimension proof_tool_verify_sealed then asks the
-    # bridge to authenticate it.
+    # (container) verify checks content only.
     _proof_tool_signature_holds "$stored"
 }
 
@@ -1903,9 +1738,9 @@ _proof_tool_fresh_for_session() {
     local tokfile="$1" story="$2" _start
     _proof_tool_shared_dir >/dev/null && [ "${PROOF_TOOL_HOST_CHECK:-0}" != 1 ] || return 0
     # [RiskMitigation RA-01] fail closed: no marker can be made -> refuse; an earlier token -> refuse.
-    _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state}. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
+    _start="$(container_start_marker_ensure)" || { PROOF_TOOL_VERIFY_REASON="stale: the container start marker could not be created in ${KYKLOS_STATE_DIR:-/tmp/kyklos-state}. $(proof_tool_token_again_step "$story")"; return 1; }
     if [ "$tokfile" -ot "$_start" ]; then
-        PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session. $(proof_tool_coverage_story_run_step "$story")"; return 1
+        PROOF_TOOL_VERIFY_REASON="stale: the token is older than this session. $(proof_tool_token_again_step "$story")"; return 1
     fi
     return 0
 }
@@ -1926,51 +1761,37 @@ _proof_tool_signature_holds() {
 # proof_tool_verify_at_result DIM ROOT STORY -> rc 0 iff the DIM token of STORY is authentic and holds at the story's OWN
 # result in the repository at ROOT (default: the token root), never at whatever commit the checkout sits on. The places
 # the story landed on a trunk (its merges against their first parent, its own commits, or its branch ahead of the trunk
-# before the merge: proof_tool_story_result) are the ONE merged-result base of every dimension judged there:
-#   - Test Discipline: the rule the close applies (proof_tool_close_finding), the places holding C# plus the
-#     late-change check after a held place;
-#   - the dimensions proof_tool_judged_at_result names (Documentation, Non-Duplication): proof_tool_result_holds, the
-#     same places judged by the same per-place check (proof_tool_verify_at).
-# The bridge's close calls it through `verify --at-result`, because it runs on whatever the checkout is, usually the
-# trunk after the merge, where the checkout's own change window is empty and every change record would read stale.
-# Test Discipline checks made before the merge (the container gate, the auto-merge arm guard) keep the checkout check
-# (proof_tool_verify); any other dimension is judged by the checkout check. On failure PROOF_TOOL_VERIFY_REASON is one
-# "<verdict>: <why>" line.
+# before the merge: proof_tool_story_result) are the ONE merged-result base of the dimensions proof_tool_judged_at_result
+# names (Documentation, Non-Duplication): proof_tool_result_holds judges each place by the same per-place check
+# (proof_tool_verify_at). The bridge's close calls it through `verify --at-result`, because it runs on whatever the
+# checkout is, usually the trunk after the merge, where the checkout's own change window is empty and every change record
+# would read stale. Any other dimension is judged by the checkout check (proof_tool_verify); Test Discipline has no token
+# at all (its one answer is the bridge's content ledger). On failure PROOF_TOOL_VERIFY_REASON is one "<verdict>: <why>"
+# line.
 # [CySec] CWE-345 / CWE-367: the token is judged against the story's own landed change, never against whatever commit
 # the shared checkout sits on; the signature is checked first and any doubt git raises refuses (fail-closed).
 # [RiskMitigation RA-03] a merge whose resolution or a later unattributed commit changed the measured lines refuses.
 proof_tool_verify_at_result() {
-    local dim="$1" root="${2:-}" story="${3:-}" tokfile stored body finding judged=0
+    local dim="$1" root="${2:-}" story="${3:-}" tokfile stored body
     PROOF_TOOL_VERIFY_REASON=""
-    proof_tool_judged_at_result "$dim" && judged=1
-    [ "$judged" = 1 ] || [ "$(_proof_tool_slug "$dim")" = test-discipline ] || { proof_tool_verify "$dim" "$root" "$story"; return; }
+    proof_tool_judged_at_result "$dim" || { proof_tool_verify "$dim" "$root" "$story"; return; }
     if [ -n "$root" ]; then root="$(_proof_tool_canon_path "$root")"; else root="$(_proof_tool_root)"; fi
     story="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"
     [ -n "$story" ] || { PROOF_TOOL_VERIFY_REASON="no-token: the story could not be determined (pass --story <N>)"; return 1; }
     tokfile="$(_proof_tool_token_file "$dim" "$story")"
     [ -f "$tokfile" ] || { PROOF_TOOL_VERIFY_REASON="$(_proof_tool_no_token_reason "$dim" "$story" "$tokfile")"; return 1; }
-    # the container's checks of a judged dimension keep the session-freshness rule its checkout check applied
-    if [ "$judged" = 1 ]; then _proof_tool_fresh_for_session "$tokfile" "$story" || return 1; fi
+    # the container's checks keep the session-freshness rule the checkout check applied
+    _proof_tool_fresh_for_session "$tokfile" "$story" || return 1
     stored="$(cat "$tokfile" 2>/dev/null)"
     [ -n "$stored" ] || { PROOF_TOOL_VERIFY_REASON="unauthentic: the token file is empty"; return 1; }
     body="$(printf '%s\n' "$stored" | grep -v -e '^hmac:' -e '^root:' -e "^$_PTG_ATTACH_PREFIX" 2>/dev/null)"
     # a token recording no file (receipts only, or a truncated one) gets the checkout check's own answer: it never holds
     printf '%s\n' "$body" | grep -c . >/dev/null || { proof_tool_verify "$dim" "$root" "$story"; return 1; }
-    if [ "$judged" = 1 ]; then
-        # Each recorded file is judged in the repository that holds it (proof_tool_result_holds), BEFORE the signature: the
-        # answer "no hmac field" then always means "current, but unsigned", and a token whose files changed answers stale,
-        # whoever made it. Both refuse a gated row; the order only keeps each answer true.
-        proof_tool_result_holds "$dim" "$root" "$story" || return 1
-        _proof_tool_signature_holds "$stored"; return
-    fi
-    _proof_tool_signature_holds "$stored" || return 1
-    git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1 \
-        || { PROOF_TOOL_VERIFY_REASON="stale: $root is not a git work tree, so the story's own result cannot be found"; return 1; }
-    if finding="$(proof_tool_close_finding "$dim" PROVEN "$root" "$story" development "")"; then
-        PROOF_TOOL_VERIFY_REASON="stale: $(printf '%s' "$finding" | tr '\r\n' '  ' | sed 's/[[:space:]]*$//')"
-        return 1
-    fi
-    return 0
+    # Each recorded file is judged in the repository that holds it (proof_tool_result_holds), BEFORE the signature: the
+    # answer "no hmac field" then always means "current, but unsigned", and a token whose files changed answers stale,
+    # whoever made it. Both refuse a gated row; the order only keeps each answer true.
+    proof_tool_result_holds "$dim" "$root" "$story" || return 1
+    _proof_tool_signature_holds "$stored"
 }
 
 # _proof_tool_record_path ROOT F -> the canonical absolute path of token record F: F itself when absolute, else F under
@@ -2333,7 +2154,7 @@ _proof_tool_trunk_candidates() {
             names=(develop main master)
         fi
         # One read of the trunk refs per listing; the ancestry checks are reused while those refs are unchanged
-        # (the token step lists the candidates several times, and its git calls must not grow with each listing).
+        # (a tool-token emit lists the candidates several times, and its git calls must not grow with each listing).
         local n refs loc rem out="" trunk_refs=()
         for n in "${names[@]}"; do trunk_refs+=("refs/heads/$n" "refs/remotes/origin/$n"); done
         refs="$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' "${trunk_refs[@]}" 2>/dev/null)"
@@ -2424,7 +2245,8 @@ _proof_tool_cs_names() { grep -iE '\.cs"?$'; }
 _proof_tool_code_changed() {
     local changed
     changed="$(proof_tool_changed_files "$1")" || return 1
-    printf '%s\n' "$changed" | _proof_tool_cs_names | grep -c . >/dev/null
+    # The files the bridge's content ledger judges: C# and shell.
+    printf '%s\n' "$changed" | grep -cE '\.(cs|CS|sh)$' >/dev/null
 }
 
 # _proof_tool_source_changed PROJECT_DIR -> exit 0 iff the change window (proof_tool_changed_files) touches a
@@ -2499,11 +2321,6 @@ _proof_tool_diff_attributable() {
     # (d) no story reference at all -> ambiguous -> default attributable (run the gate).
     return 0
 }
-
-# proof_tool_is_sealed DIM -> rc 0 iff DIM's token is minted by the bridge under the host key, so a gate must have the
-# bridge confirm its signature (not only its content). Test Discipline is minted by the bridge's get_coverage; the
-# other gated dimensions are still minted inside the container and keep the content check until they move too.
-proof_tool_is_sealed() { [ "$(_proof_tool_slug "$1")" = test-discipline ]; }
 
 # proof_tool_bridge_seal DIM STORY -> rc 0 iff the bridge's keyed check (verify_proof_token) answers "authentic" for
 # the story's token. On failure it sets PROOF_TOOL_SEAL_REASON. FAIL-HARD: an unreachable bridge, a refused call or
@@ -2581,20 +2398,12 @@ proof_tool_bridge_seal() {
     fi
     text="$(bridge_mcp_text "$reply" | tr -d '\r' | head -1)"
     [ "$text" = authentic ] && return 0
-    PROOF_TOOL_SEAL_REASON="the bridge's signature check answered '${text:-nothing}' for story ${story}: the token is not one the bridge minted under the host key over these files. $(proof_tool_coverage_story_run_step "$story")"
+    if [ "$(_proof_tool_slug "$dim")" = test-discipline ]; then
+        PROOF_TOOL_SEAL_REASON="the bridge's verdict for story ${story} is '${text:-nothing}', not authentic. $(proof_tool_coverage_next_step "$story")"
+    else
+        PROOF_TOOL_SEAL_REASON="the bridge's signature check answered '${text:-nothing}' for story ${story}: the token is not one the bridge minted under the host key over these files"
+    fi
     return 1
-}
-
-# proof_tool_verify_sealed DIM ROOT STORY [PURPOSE] -> rc 0 iff the content check passes AND, for a sealed dimension, the
-# bridge confirms the signature for PURPOSE (arm, the default and strict reading, or stop). PROOF_TOOL_SEAL_REASON says
-# which part failed.
-proof_tool_verify_sealed() {
-    local dim="$1" root="${2:-}" story="${3:-}" purpose="${4:-arm}" key
-    PROOF_TOOL_SEAL_REASON=""
-    proof_tool_verify "$dim" "$root" "$story" || { PROOF_TOOL_SEAL_REASON="no valid content token (${PROOF_TOOL_VERIFY_REASON:-missing, or a recorded file changed since it was minted})"; return 1; }
-    proof_tool_is_sealed "$dim" || return 0
-    key="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"; [ -n "$key" ] || key="$(_proof_tool_detect_story "${root:-$(_proof_tool_root)}")"
-    proof_tool_bridge_seal "$dim" "$key" "$purpose"
 }
 
 # proof_tool_token_root DIM STORY FALLBACK -> the ONE root the story's DIM token's relative entries are read under, by
@@ -2629,6 +2438,14 @@ proof_tool_gate_finding() {
     proof_tool_is_gated "$dim" || return 1
     [ "$verdict" = "PROVEN" ] || return 1
     proof_tool_applies "$dim" "$proj" || return 1     # not applicable -> never block (fail-open safety)
+    # Test Discipline has one answer, the bridge's verdict (the content ledger, composed from every source of evidence):
+    # no token is read for it here.
+    if [ "$(_proof_tool_slug "$dim")" = test-discipline ]; then
+        key="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"; [ -n "$key" ] || key="$(_proof_tool_detect_story "$(_proof_tool_root)")"
+        proof_tool_bridge_seal "$dim" "$key" stop && return 1
+        printf 'Tool-gated dimension "%s": %s\n' "$dim" "$PROOF_TOOL_SEAL_REASON"
+        return 0
+    fi
     # a fresh, matching token FOR THIS STORY satisfies the gate; a sealed dimension also needs the bridge's signature check
     # The content is read under the one root the token names (proof_tool_token_root); the bridge's signature check runs
     # once, after it: its wait may take the whole hook timeout (see proof_tool_bridge_seal), and a cancelled hook does
@@ -2636,14 +2453,12 @@ proof_tool_gate_finding() {
     # The story is derived ONCE (from the project root, as before) and the same key goes to every read below.
     key="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"; [ -n "$key" ] || key="$(_proof_tool_detect_story "$(_proof_tool_root)")"
     local troot; troot="$(proof_tool_token_root "$dim" "$key" "$(_proof_tool_root)")"
-    # A dimension judged at the story's result (proof_tool_judged_at_result) is judged there, never at the checkout, and
-    # is not sealed, so the result check is its whole answer.
+    # A dimension judged at the story's result (proof_tool_judged_at_result) is judged there, never at the checkout, so
+    # the result check is its whole answer; any other token dimension is judged by its content.
     if [ -n "$key" ] && [ -n "$troot" ] && proof_tool_judged_at_result "$dim"; then
         proof_tool_verify_judged "$dim" "$troot" "$key" && return 1
     elif [ -n "$key" ] && [ -n "$troot" ] && proof_tool_verify "$dim" "$troot" "$key"; then
-        proof_tool_verify_sealed "$dim" "$troot" "$key" stop && return 1
-        printf 'Tool-gated dimension "%s": the token for this story has the right content, but %s.\n' "$dim" "$PROOF_TOOL_SEAL_REASON"
-        return 0
+        return 1
     fi
     if [ -n "$key" ] && [ ! -f "$(_proof_tool_token_file "$dim" "$key")" ] && [ -f "$(_proof_tool_legacy_token_file "$dim")" ]; then
         printf 'Tool-gated dimension "%s": the only %s token present is not bound to a story (minted by an older tool/bridge), so it cannot prove story %s. Re-run the tool with the current Kyklos (or pass --story %s to its emit), then re-set the proof.\n' "$dim" "$dim" "$key" "$key"
@@ -2941,7 +2756,7 @@ _proof_tool_merged_places() {
 
 # proof_tool_story_result REPO STORY -> "<result-commit> <base-commit or -> <trunk-ref>" lines for STORY in REPO, one
 # per place its change landed on a trunk; rc 1 when none is found. EVERY place is listed, on every path, so the close
-# (which judges these places) and the token step (whose window is their files: proof_tool_story_merged_window, plus the
+# (which judges these places) and a tool-token emit (whose window is their files: proof_tool_story_merged_window, plus the
 # same own commits through proof_tool_story_own_files) always see one change:
 #   - each merge named for the story in GitLab's form, and every other place its own commits landed by
 #     (_proof_tool_merged_places), on the first trunk holding any;
@@ -3016,8 +2831,8 @@ proof_tool_story_result() {
 # its last run of trunk commits carrying `Refs: #<N>`). rc 1 when the story is not merged (no place on a trunk) or the
 # places do not line up on one history (git cannot tell which is latest). The ONE answer to "which commit is the
 # story's result now", shared by the coverage emitter (proof_tool_changed_files_for: a measured tree must contain it)
-# and the close (proof_tool_close_finding: a stale record is explained against it), so the two never pick different
-# merges of a story merged more than once. [RiskMitigation RA-01]
+# and the checks judged at the result (proof_tool_result_holds), so the two never pick different merges of a story
+# merged more than once. [RiskMitigation RA-01]
 proof_tool_story_latest_place() {
     local repo="$1" res r b t line latest="" lr
     res="$(proof_tool_story_result "$repo" "$2")" || return 1
@@ -3108,8 +2923,7 @@ proof_tool_verify_at_trunk_head() {
             esac
         done < "$tokfile"
         if [ "$n" -le 0 ]; then
-            if _proof_tool_receipt_only "$(cat "$tokfile" 2>/dev/null)"; then PROOF_TOOL_VERIFY_REASON="$(_proof_tool_receipt_only_reason "$story")"
-            else PROOF_TOOL_VERIFY_REASON="no-token: the token for story $story records no file"; fi
+            PROOF_TOOL_VERIFY_REASON="no-token: the token for story $story records no file"
             return 1
         fi
         [ "$held" = 1 ] && return 0
@@ -3171,8 +2985,8 @@ proof_tool_story_own_files() {
     while read -r c; do
         [ -n "$c" ] || continue
         if ! git -C "$repo" merge-base --is-ancestor "$c" "$head" 2>/dev/null; then
-            printf 'story %s: the measured tree (HEAD %s) does not contain its own commit %s on %s, whose files belong to the story'"'"'s change; measure coverage on a tree that contains it (the trunk head). %s\n' \
-                "$key" "${head:0:8}" "${c:0:8}" "$ref" "$(proof_tool_coverage_story_run_step "$key")" >&2
+            printf 'story %s: the measured tree (HEAD %s) does not contain its own commit %s on %s, whose files belong to the story'"'"'s change; make the token on a tree that contains it (the trunk head). %s\n' \
+                "$key" "${head:0:8}" "${c:0:8}" "$ref" "$(proof_tool_token_again_step "$key")" >&2
             return 1
         fi
         p="$(git -C "$repo" rev-parse --verify -q "$c^" 2>/dev/null)" || p="$(git -C "$repo" hash-object -t tree /dev/null)"
@@ -3228,7 +3042,7 @@ _proof_tool_window_files() {
 # fork point) holds C#. rc 1 otherwise: HEAD on (or contained in) the trunk, no trunk ref to compare with
 # (undecidable), another story's branch, or a branch that changes no C#.
 # The ONE decision of which window a story is judged on, shared by the coverage emitter (proof_tool_changed_files_for)
-# and the close (proof_tool_close_finding), so the two cannot disagree: a follow-up branch of an already merged story
+# and the checks judged at the result (proof_tool_result_holds), so the two cannot disagree: a follow-up branch of an already merged story
 # is measured and judged over its own change, exactly as an unmerged branch is; the merged change is used only when
 # the checkout sits on what the trunk already holds (re-measuring the merged result).
 # [CySec] CWE-345: a branch that changes no C# never stands in for the story's merged result (a docs-only decoy branch
@@ -3259,8 +3073,8 @@ _proof_tool_holds_latest_place() {
     latest="$(proof_tool_story_latest_place "$1" "$2")" || return 0
     head="$(git -C "$1" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)"
     if [ -z "$head" ] || ! git -C "$1" merge-base --is-ancestor "${latest%% *}" "$head" 2>/dev/null; then
-        printf 'story %s was last merged at %s, which the measured tree (HEAD %s) does not contain; the close judges the story there, so measure coverage on a tree that contains that merge (the trunk head, or a work tree on that commit). %s\n' \
-            "$(_proof_tool_story_key "$2")" "$(git -C "$1" rev-parse --short "${latest%% *}" 2>/dev/null)" "${head:0:8}" "$(proof_tool_coverage_story_run_step "$(_proof_tool_story_key "$2")")" >&2
+        printf 'story %s was last merged at %s, which the measured tree (HEAD %s) does not contain; the close judges the story there, so make the token on a tree that contains that merge (the trunk head, or a work tree on that commit). %s\n' \
+            "$(_proof_tool_story_key "$2")" "$(git -C "$1" rev-parse --short "${latest%% *}" 2>/dev/null)" "${head:0:8}" "$(proof_tool_token_again_step "$(_proof_tool_story_key "$2")")" >&2
         return 1
     fi
 }
@@ -3492,7 +3306,7 @@ proof_tool_verify_at() {
         fi
         case "$h" in
             "$_PTG_CHANGE_PREFIX"*)
-                [ "$base" != "-" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story was merged without a merge commit, so its own change to ${f} cannot be isolated; measure coverage on the merged result. $(proof_tool_coverage_story_run_step "$story")"; return 1; }
+                [ "$base" != "-" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story was merged without a merge commit, so its own change to ${f} cannot be isolated; make the token on the merged result. $(proof_tool_token_again_step "$story")"; return 1; }
                 want="$_PTG_CHANGE_PREFIX$(_proof_tool_patch_id "$top" "$base" "$res" "$rel")"
                 [ "$want" = "$h" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story's own change to ${f} at ${res:0:8} differs from the one measured"; return 1; } ;;
             *)
@@ -3511,151 +3325,11 @@ proof_tool_verify_at() {
     # every record of this place's files is judged at a later place of the story: nothing is left to judge here
     if [ "$n" -le 0 ] && [ "$later" -gt 0 ]; then return 0; fi
     if [ "$n" -le 0 ]; then
-        if _proof_tool_receipt_only "$(cat "$tokfile" 2>/dev/null)"; then PROOF_TOOL_VERIFY_REASON="$(_proof_tool_receipt_only_reason "$story")"
-        elif [ -n "${_PTG_VERIFY_UNION:-}" ]; then PROOF_TOOL_VERIFY_REASON="no-token: the token for story $story records no file this result changes (it was measured over another of the story's merges)"
+        if [ -n "${_PTG_VERIFY_UNION:-}" ]; then PROOF_TOOL_VERIFY_REASON="no-token: the token for story $story records no file this result changes (it was measured over another of the story's merges)"
         else PROOF_TOOL_VERIFY_REASON="no-token: the token for story $story records no file"; fi
         return 1
     fi
     return 0
-}
-
-# _proof_tool_late_change REPO KEY TOKFILE HELD -> print "<commit> <file>" for the first commit, on a trunk's own line
-# after a place of story KEY that held (HELD: "<result> <trunk-ref>" lines), that changes a file TOKFILE records and is
-# not one of the story's own places. Only two kinds of commit are let through, each a place judged as such: the story's
-# own commit (a footer line cites this story, _proof_tool_own_mark) and a real two-parent merge named
-# for this story. Any other commit that edits a measured file refuses, whatever its message says and whoever's merge it
-# is (another story's merge included: neither its subject nor its token proves what its second parent or an amended
-# merge did to the file); the story is then measured again on the trunk head. rc 1 when there is none. When git cannot
-# read that history it prints "<result> -" (doubt), which the caller refuses.
-# [CySec] CWE-345 / CWE-367: a held place does not vouch for what a later commit did to the measured file, and a
-# commit message is not evidence of who measured it.
-_proof_tool_late_change() {
-    local repo="$1" key="$2" tokfile="$3" held="$4" top root line rel r t c cc own subj log p2 p3 proj rels=()
-    proj="$(_proof_tool_footer_own "$repo")"
-    top="$(_proof_tool_canon_path "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)")"
-    root="$(sed -n 's/^root://p' "$tokfile" | head -1)"
-    if [ -n "$root" ] && [ -d "$root" ]; then root="$(_proof_tool_canon_path "$root")"; else root="$(_proof_tool_root)"; fi
-    while IFS= read -r line; do
-        case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
-        rel="$(_proof_tool_token_rel "$top" "$root" "${line%:*}")"
-        [ -n "$rel" ] && rels+=("$rel")
-    done < "$tokfile"
-    [ "${#rels[@]}" -gt 0 ] || return 1
-    while read -r r t; do
-        [ -n "$r" ] || continue
-        if ! log="$("${_PTG_GIT[@]}" -C "$top" log --first-parent --format='%x01%H %P%n%s%n%B' "$r..$t" -- "${rels[@]}" 2>/dev/null)"; then
-            printf '%s -\n' "$r"; return 0
-        fi
-        # the story's own commits (a footer cites it) and its real merges were judged as places;
-        # every other commit that edits a measured file is a late change
-        c=""
-        while read -r own cc _ p2 p3; do
-            [ "$own" = 1 ] && continue
-            IFS= read -r subj < <(git -C "$top" log -1 --format=%s "$cc" 2>/dev/null)
-            if [ -n "${p2:-}" ] && [ -z "${p3:-}" ] && git -C "$top" cat-file -e "$p2^{commit}" 2>/dev/null \
-                && printf '%s' "${subj:-}" | grep -cE "^Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" >/dev/null; then
-                continue
-            fi
-            c="$cc"; break
-        done < <(printf '%s\n' "$log" | _proof_tool_own_mark "$key" "$proj")
-        [ -n "$c" ] || continue
-        printf '%s %s\n' "$c" "$("${_PTG_GIT[@]}" -C "$top" diff --name-only "$c^1" "$c" -- "${rels[@]}" 2>/dev/null | head -1)"
-        return 0
-    done <<< "$held"
-    return 1
-}
-
-# _proof_tool_bare_refusal COMMIT KEY REF RESULT HOW -> print the refusal for a commit without any Refs trailer that
-# changes C# right next to story KEY's own commits (_proof_tool_bare_cs_below).
-_proof_tool_bare_refusal() {
-    printf 'Test Discipline is PROVEN, but commit %s, which carries no Refs trailer, changes C# right next to the commits of story %s on %s (up to %s), so git cannot tell whether it is part of the story'"'"'s change. Give it the story'"'"'s Refs: #%s trailer (or the trailer of the story it belongs to), or merge the story with a merge commit, or measure coverage on the trunk head over that commit'"'"'s C# too, and close again. %s\n' "${1:0:8}" "$2" "$3" "${4:0:8}" "$2" "$5"
-}
-
-# _proof_tool_cited_finding REPO KEY CITED HOW -> print a refusal and rc 0 when a deliverable in CITED (branch names or
-# commit ids, separated by spaces or commas; merge requests written !N are skipped, git cannot read them) changes C#,
-# or when CITED names a branch or commit and none of them can be found in REPO; else rc 1. A cited commit on a trunk is
-# read against its first parent, a cited branch against its fork point from the trunk.
-_proof_tool_cited_finding() {
-    local repo="$1" key="$2" how="$4" item sha pair base asked=0 found=0
-    for item in $(printf '%s' "$3" | tr ',' ' '); do
-        case "$item" in !*|'') continue ;; esac
-        asked=1
-        sha="$(git -C "$repo" rev-parse --verify -q "${item}^{commit}" 2>/dev/null)" \
-            || sha="$(git -C "$repo" rev-parse --verify -q "origin/${item}^{commit}" 2>/dev/null)" || continue
-        found=1
-        pair="$(proof_tool_change_base_ref "$repo" "$sha" 2>/dev/null)" || pair=""
-        if [ -n "$pair" ] && ! git -C "$repo" merge-base --is-ancestor "$sha" "${pair%% *}" 2>/dev/null; then base="${pair#* }"
-        else base="$(git -C "$repo" rev-parse --verify -q "${sha}^" 2>/dev/null)" || continue; fi
-        if _proof_tool_window_files "$repo" "$base" "$sha" 2>/dev/null | _proof_tool_cs_names | grep -c . >/dev/null; then
-            printf 'Test Discipline is PROVEN, but git places no commit of story %s here, the cited %s changes C#, and the story has no coverage token. %s\n' "$key" "$item" "$how"
-            return 0
-        fi
-    done
-    if [ "$asked" = 1 ] && [ "$found" = 0 ]; then
-        printf 'Test Discipline is PROVEN, but git places no commit of story %s here and none of the cited deliverables (%s) can be found in %s, so whether the story changed C# is unknown, and it has no coverage token. Fetch them (git fetch origin), or cite the commit ids that landed (a squash merge whose message carries no Refs: #%s is otherwise invisible), and close again. %s\n' "$key" "$3" "$repo" "$key" "$how"
-        return 0
-    fi
-    return 1
-}
-
-# _proof_tool_mr_window REPO TRUNK CITED KEY TIP -> the files the commits of the merge requests CITED names (!N) changed, each
-# commit against its parent, read through the bridge (mr_commits, the project of REPO's origin): the own change of a
-# story merged by fast forward whose commits carry no Refs: #<N>. rc 1 when CITED names no merge request; rc 2, the
-# reason on stdout, when a list cannot be read, is cut short, or names a commit git does not hold on TRUNK, and when the
-# merge request is not the story's: it must be merged, hold the landed TIP among its commits, and either come from a
-# branch named for story KEY or have every commit carry Refs: #KEY (a cited merge request of other work isolates nothing).
-# [CySec] Prevents CWE-636 "Not Failing Securely": an unreadable or partial commit list never isolates a change.
-_proof_tool_mr_window() {
-    local repo="$1" trunk="$2" key="${4:-}" tip="${5:-}" item n url args reply sha full files="" asked=0 f mr branch state holds=0 owned cited_mrs=""
-    for item in $(printf '%s' "$3" | tr ',' ' '); do
-        case "$item" in '!'*) n="${item#!}" ;; *) continue ;; esac
-        case "$n" in ''|*[!0-9]*) continue ;; esac
-        asked=1
-        url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || { echo "git names no origin for $repo, so the bridge cannot tell whose merge request !$n to read"; return 2; }
-        args="$(jq -cn --arg m "$n" --arg r "$url" '{merge_request:$m, repository:$r, limit:"500"}' 2>/dev/null)" || { echo "jq is missing, so the commits of merge request !$n cannot be asked for"; return 2; }
-        reply="$(_PTG_CALL_WHOLE=1 proof_receipt_call mr_commits "$args")" || { echo "the commits of merge request !$n could not be read: $reply"; return 2; }
-        if ! command -v json_test >/dev/null 2>&1; then
-            # shellcheck source=/dev/null
-            [ -f "$_PTG_LIB_DIR/json-answer.sh" ] && . "$_PTG_LIB_DIR/json-answer.sh"
-        fi
-        command -v json_test >/dev/null 2>&1 || { echo "the JSON reader (hooks/lib/json-answer.sh) is missing, so the commits of merge request !$n cannot be read"; return 2; }
-        if ! printf '%s' "$reply" | json_test '.commits | type == "array"'; then
-            echo "the bridge's answer for the commits of merge request !$n is not a commit list: $(printf '%s' "$reply" | tr '\n' ' ' | cut -c1-200)"; return 2
-        fi
-        if ! printf '%s' "$reply" | json_test '.truncated == null and (.commits | length) == .total'; then
-            echo "the commit list of merge request !$n is cut short, so its change cannot be isolated whole"; return 2
-        fi
-        mr="$(_PTG_CALL_WHOLE=1 proof_receipt_call mr_get "$args")" || { echo "merge request !$n could not be read: $mr"; return 2; }
-        branch="$(printf '%s' "$mr" | json_read '.source_branch')" || { echo "the bridge's answer for merge request !$n names no source branch"; return 2; }
-        state="$(printf '%s' "$mr" | json_read '.state')" || state=""
-        [ "$state" = merged ] || { echo "merge request !$n is not merged (state: ${state:-unknown}), so it is not what landed"; return 2; }
-        owned=1; cited_mrs="$cited_mrs !$n"
-        [ "$(story_num_from_branch "${branch#origin/}" | sed -E 's/^0*([0-9])/\1/')" = "$key" ] || owned=0
-        while IFS= read -r sha; do
-            [ -n "$sha" ] || continue
-            full="$(git -C "$repo" rev-parse --verify -q "${sha}^{commit}" 2>/dev/null)" \
-                || { echo "commit $sha of merge request !$n is not in $repo (fetch it: git fetch origin)"; return 2; }
-            git -C "$repo" merge-base --is-ancestor "$full" "$trunk" 2>/dev/null \
-                || { echo "commit $sha of merge request !$n is not on $trunk, so it is not what landed there"; return 2; }
-            [ "$full" = "$tip" ] && holds=1
-            f="$(_proof_tool_window_files "$repo" "$full^" "$full" 2>/dev/null)" || { echo "git cannot compute the change of commit $sha of merge request !$n"; return 2; }
-            files="$files$f"$'\n'
-        done < <(printf '%s' "$reply" | jq -r '.commits[].sha' 2>/dev/null)
-        if [ "$owned" = 0 ]; then
-            # not a branch of the story: every commit must name it
-            while IFS= read -r sha; do
-                [ -n "$sha" ] || continue
-                refs_footer_cites "$(git -C "$repo" log -1 --format=%B "$sha" 2>/dev/null)" "$(_proof_tool_footer_own "$repo")" "$key" \
-                    || { echo "merge request !$n comes from $branch, which does not name story $key, and its commit $sha does not carry Refs: #$key, so it is not the story's"; return 2; }
-            done < <(printf '%s' "$reply" | jq -r '.commits[].sha' 2>/dev/null)
-        fi
-    done
-    [ "$asked" = 1 ] || return 1
-    # [CySec] Prevents CWE-636 "Not Failing Securely": the landed commit must be known and held by the cited merge
-    # requests together (a story may land through several), never assumed.
-    [ -n "$tip" ] || { echo "the commit that landed for story $key cannot be resolved, so the cited merge requests cannot be shown to hold it"; return 2; }
-    [ "$holds" = 1 ] || { echo "none of the cited merge requests ($cited_mrs ) holds the commit ${tip:0:8} that landed for story $key"; return 2; }
-    printf '%s' "$files" | sed '/^$/d' | sort -u
 }
 
 # _proof_tool_place_index REPO RES -> with several places in RES ("<result> <base> <trunk>" lines), fill the CALLER's
@@ -3663,8 +3337,8 @@ _proof_tool_mr_window() {
 # _place_files and _place_order (each place's files and its depth on the trunk, for _proof_tool_later_files). With one
 # place it leaves them empty: every record is then judged at that place. rc 1 when git cannot compute a place's window
 # (_PTG_PLACE_FAULT is "<result> <base>") or the merge-request list cannot be read (_PTG_PLACE_FAULT is "mr-files").
-# The one index of a story's places, shared by every check judged at the story's result (proof_tool_close_finding,
-# proof_tool_result_holds), so they always split the change the same way. Never call it in a subshell: it sets the
+# The one index of a story's places, shared by every check judged at the story's result (proof_tool_result_holds),
+# so they always split the change the same way. Never call it in a subshell: it sets the
 # caller's variables.
 # [CySec] CWE-636: a window git cannot compute is reported, never read as an empty change.
 _proof_tool_place_index() {
@@ -3700,162 +3374,7 @@ _proof_tool_later_files() {
     return 0
 }
 
-# proof_tool_close_finding DIM VERDICT PROJECT_DIR STORY [KIND [CITED]] -> print a refusal and rc 0 iff DIM is Test Discipline,
-# VERDICT is PROVEN, the story is not of the ops kind, and the close cannot be shown honest; otherwise print nothing,
-# rc 1. The invariant: a story WITH a coverage token closes only when the token holds at a place that contains the C#
-# it records. Every place git finds for the story (proof_tool_story_result) whose change window holds C# is judged and
-# must hold (one that does not refuses, as does a C# window with no token at all). A place with no C# is never a
-# success: when no placed window with C# was judged and held, the token is judged at a trunk head
-# (proof_tool_verify_at_trunk_head), so a stale landing git cannot place (a squash naming no story or several, a merge
-# of mixed work) still refuses. A held place is not enough either when, after it, a commit attributed to no story
-# (_proof_tool_late_change) changed a recorded file on the trunk: the token is then judged at a trunk head too, so an
-# unplaced stale landing still refuses after a held first merge. Any doubt refuses: a shallow clone, a failing git
-# diff, an unreadable object, a commit without any Refs trailer that changes C# right next to the story's own
-# commits, a fast-forwarded branch none of whose commits names the story (unless the close cites its merge request,
-# whose own commits, read through the bridge, then isolate it: _proof_tool_mr_window). A story with no token that git places, and whose placed windows hold no C#, closes. A
-# development story with no token that git places nowhere is judged on the deliverables the close cites (CITED,
-# _proof_tool_cited_finding); the one gap left is a close that cites only merge requests (!N), which git cannot read.
-# [CySec] CWE-345 / CWE-367: the evidence a close accepts is checked against the story's own commits, its cited
-# deliverables or the trunk head, never against whatever commit a shared checkout happens to sit on.
-# [RiskMitigation RA-02] A merged story's coverage claim is judged on what actually landed on the trunk.
-proof_tool_close_finding() {
-    local dim="$1" verdict="$2" proj="$3" story="$4" kind="${5:-}" cited="${6:-}" repo key res="" r b t tokfile how files held=0 placed=1 bare="" ctok=0 heldat="" late=""
-    [ "$(_proof_tool_slug "$dim")" = test-discipline ] || return 1
-    [ "$verdict" = PROVEN ] || return 1
-    [ "$(printf '%s' "$kind" | tr '[:upper:]' '[:lower:]')" != ops ] || return 1
-    key="$(_proof_tool_story_key "$story")"; [ -n "$key" ] || return 1
-    repo="$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null)" || return 1
-    tokfile="$(_proof_tool_token_file "$dim" "$key")"
-    # ctok: the story has a C# coverage token. A token holding coverage receipts only (a shell-only story's attached
-    # bashcov receipt) is none: the C# checks below judge such a story exactly as one with no token, and its receipts are
-    # judged by the coverage receipt check (proof_receipt_close_finding).
-    # [CySec] Prevents CWE-345 and CWE-636: only the exact receipt-only shape counts as "no C# token"; any other token,
-    # a hand-made or truncated one included, is judged as a C# claim and refused unless it holds.
-    if [ -f "$tokfile" ] && ! _proof_tool_receipt_only "$(cat "$tokfile" 2>/dev/null)"; then ctok=1; fi
-    how="Measure coverage again on the story's own commits: before the merge, on its branch head; after the merge, on the merged result (a work tree on the merge commit or the trunk head), passing that work tree as tree. $(proof_tool_coverage_story_run_step "$key") The only other way is the owner's override."
-    if [ "$ctok" = 1 ] && [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
-        printf 'Test Discipline is PROVEN with a coverage token, but %s is a shallow clone (or git cannot tell), so the places story %s landed cannot all be found. Fetch the full history (git fetch --unshallow origin) and close again.\n' "$repo" "$key"
-        return 0
-    fi
-    # The checkout is the story's own branch ahead of its trunk (a follow-up of a merged story, or a branch not merged
-    # yet): judged at its head, against its fork point, the window the coverage emitter records there. Otherwise every
-    # place git finds for the story.
-    res="$(proof_tool_story_branch_ahead "$repo" "$key")" || res="$(proof_tool_story_result "$repo" "$key")" || placed=0
-    # With several places the story's change is their union: each place is judged on the records of its own files, a
-    # place changing C# needs at least one, and a record outside the union refuses. A window git cannot compute refuses.
-    # A file the story changed at several places is judged at the LATEST of them (the newest one on the trunk), the story's
-    # last version of it, which is what a re-measure on the trunk records; an earlier place skips it (_PTG_VERIFY_LATER).
-    local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res"
-    local -A _place_files=() _place_order=()
-    if ! _proof_tool_place_index "$repo" "$res"; then
-        case "$_PTG_PLACE_FAULT" in
-            mr-files) printf 'Test Discipline is PROVEN, but the list of the merge-request files of story %s (%s) cannot be read, so its coverage token cannot be judged against the change the close reads. Close again.\n' "$key" "$_PTG_MR_FILES" ;;
-            *) r="${_PTG_PLACE_FAULT%% *}"; b="${_PTG_PLACE_FAULT#* }"
-               printf 'Test Discipline is PROVEN, but git cannot compute the change of story %s at %s against %s (a missing or corrupt object), so its coverage token cannot be judged. Repair or re-fetch the repository and close again.\n' "$key" "${r:0:8}" "${b:0:8}" ;;
-        esac
-        return 0
-    fi
-    # Every placed window that changes C# is judged; one that does not hold refuses.
-    while read -r r b t; do
-        [ -n "$r" ] || continue
-        _PTG_VERIFY_ONLY=""
-        case "$b" in !*)
-            # a commit without any Refs trailer right next to the story's own commits changes C#: git cannot tell
-            # whether it belongs to the story. Without a token that refuses; with one, the token must hold at a trunk
-            # head and record that commit's C# (judged after this loop), never this place alone.
-            [ "$ctok" = 1 ] || { _proof_tool_bare_refusal "${b#!}" "$key" "$t" "$r" "$how"; return 0; }
-            [ -n "$bare" ] || bare="${b#!} $r $t"
-            continue ;;
-        esac
-        if [ "$b" != "-" ]; then
-            if ! files="$(_proof_tool_window_files "$repo" "$b" "$r")"; then
-                printf 'Test Discipline is PROVEN, but git cannot compute the change of story %s at %s against %s (a missing or corrupt object), so its coverage token cannot be judged. Repair or re-fetch the repository and close again.\n' "$key" "${r:0:8}" "${b:0:8}"
-                return 0
-            fi
-            printf '%s\n' "$files" | _proof_tool_cs_names | grep -c . >/dev/null || continue
-            [ -z "$_PTG_VERIFY_UNION" ] || _PTG_VERIFY_ONLY="$files"
-            _PTG_VERIFY_LATER="$(_proof_tool_later_files "$r")"
-        else
-            # merged by fast forward with no commit of its own carrying `Refs: #<N>`: git cannot isolate its change,
-            # so only a token's claim can be judged; without a token the close cannot tell whether it changed C#.
-            # [CySec] CWE-636: an unknown change window refuses, it never counts as "no C#".
-            if [ "$ctok" = 0 ]; then
-                # The cited merge request's own commits isolate it instead (their files, each commit against its
-                # parent): no C# there is a place without C#; C# there needs a token; an unreadable list refuses.
-                local mrfiles mrrc=0
-                mrfiles="$(_proof_tool_mr_window "$repo" "$t" "$cited" "$key" "$(git -C "$repo" rev-parse --verify -q "$r^{commit}" 2>/dev/null)")" || mrrc=$?
-                if [ "$mrrc" = 0 ]; then
-                    printf '%s\n' "$mrfiles" | _proof_tool_cs_names | grep -c . >/dev/null || continue
-                    printf 'Test Discipline is PROVEN, but story %s was merged by fast forward (at %s), the commits of the merge request it cites (%s) change C#, and the story has no coverage token. %s\n' "$key" "${r:0:8}" "$cited" "$how"
-                    return 0
-                fi
-                if [ "$mrrc" = 2 ]; then
-                    printf 'Test Discipline is PROVEN, but story %s was merged by fast forward (at %s), none of its commits carries Refs: #%s, and the change of the merge request it cites cannot be read (%s), so whether it changed C# is unknown and the story has no coverage token. %s\n' "$key" "${r:0:8}" "$key" "$mrfiles" "$how"
-                    return 0
-                fi
-                printf 'Test Discipline is PROVEN, but story %s was merged by fast forward (at %s) and none of its commits carries Refs: #%s, so git cannot isolate its change to tell whether it changed C#, the close cites no merge request (!N) whose commits would isolate it, and the story has no coverage token. %s\n' "$key" "${r:0:8}" "$key" "$how"
-                return 0
-            fi
-        fi
-        if ! proof_tool_verify_at "$dim" "$key" "$repo" "$r" "$b" "$t"; then
-            case "$PROOF_TOOL_VERIFY_REASON" in
-                no-token:*) printf 'Test Discipline is PROVEN, but story %s changes C# (at %s) and has no coverage token (%s). %s\n' "$key" "${r:0:8}" "$PROOF_TOOL_VERIFY_REASON" "$how" ;;
-                *) printf 'Test Discipline is PROVEN, but the coverage token of story %s does not hold at the story'"'"'s own result %s (%s). %s\n' "$key" "${r:0:8}" "$PROOF_TOOL_VERIFY_REASON" "$how" ;;
-            esac
-            return 0
-        fi
-        held=1; heldat="$heldat$r $t"$'\n'
-    done <<< "$res"
-    if [ -n "$bare" ]; then
-        # the unattributed commit's C# must be what the token measured on the trunk as it is now
-        local bc br bt f missing=""
-        read -r bc br bt <<< "$bare"
-        while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            proof_tool_recorded_files "$dim" "$repo" "$key" | grep -cxF -- "$f" >/dev/null || missing="$missing $f"
-        done < <(_proof_tool_window_files "$repo" "$bc^" "$bc" | _proof_tool_cs_names)
-        if [ -z "$missing" ] && proof_tool_verify_at_trunk_head "$dim" "$key" "$repo"; then return 1; fi
-        _proof_tool_bare_refusal "$bc" "$key" "$bt" "$br" "$how"
-        return 0
-    fi
-    if [ "$held" = 1 ]; then
-        # A held place vouches for the recorded files as they were there. A later commit on the trunk that changes one
-        # of them and is attributed to no story may be the story's own late change landed without its trailer: the
-        # token must then also hold at a trunk head. Only a C# token records files; a receipt-only token has nothing
-        # this check could judge (it is judged by the coverage receipt check).
-        [ "$ctok" = 1 ] || return 1
-        late="$(_proof_tool_late_change "$repo" "$key" "$tokfile" "$heldat")" || return 1
-        proof_tool_verify_at_trunk_head "$dim" "$key" "$repo" && return 1
-        if [ "${late#* }" = "-" ]; then
-            printf 'Test Discipline is PROVEN, but git cannot read the history of the trunk after the place %s of story %s, so whether a later commit changed the files its coverage token records is unknown, and the token does not hold at the head of a trunk (%s). Repair or re-fetch the repository and close again. %s\n' "${late%% *}" "$key" "$PROOF_TOOL_VERIFY_REASON" "$how"
-        else
-            printf 'Test Discipline is PROVEN, but commit %s changes %s, a file the coverage token of story %s records, after the place where the token held, and it is not one of the story'"'"'s own places (a commit whose footer cites this story, or a real merge named for it): neither a commit message nor another story'"'"'s merge proves what it did to the measured lines, so the token does not hold at the head of a trunk (%s). Measure coverage again on the trunk head (story=%s, tree=<a work tree on the trunk head>) and close again. %s\n' "${late%% *}" "${late#* }" "$key" "$PROOF_TOOL_VERIFY_REASON" "$key" "$how"
-        fi
-        return 0
-    fi
-    if [ "$ctok" = 0 ]; then
-        # No C# token (none at all, or one holding coverage receipts only). When git places the story somewhere, every placed window was judged above (none changed C#). When
-        # git places it nowhere (a squash whose message names no story, branch deleted), its change is read from the
-        # deliverables the close cites: one that changes C# refuses; a cited branch or commit git cannot find refuses,
-        # because whether it changed C# is unknown. A development story whose cited commits change only shell code
-        # (no .NET token expected) still closes, and so does a close that cites only merge requests (!N), which git
-        # cannot read here.
-        # [CySec] CWE-636: an unplaced story with an unreadable cited change refuses instead of passing as "no C#".
-        [ "$placed" = 0 ] && [ "$(printf '%s' "$kind" | tr '[:upper:]' '[:lower:]')" = development ] || return 1
-        _proof_tool_cited_finding "$repo" "$key" "$cited" "$how" && return 0
-        return 1
-    fi
-    # No placed window with C# was judged and held: the token must hold at a trunk head.
-    proof_tool_verify_at_trunk_head "$dim" "$key" "$repo" && return 1
-    if [ "$placed" = 0 ]; then
-        printf 'Test Discipline is PROVEN with a coverage token, but git places no branch of story %s here (a branch named story-%s-..., or hotfix/<slug> whose commits carry Refs: #%s), no merge of it and no trunk commit of its own (one whose Refs: footer cites #%s) in %s, and the token does not hold at the head of a trunk (%s; the token is judged at a trunk head only). If the branch or its merge exists only on the remote, fetch it (git fetch origin) and close again. Otherwise: %s\n' "$key" "$key" "$key" "$key" "$repo" "$PROOF_TOOL_VERIFY_REASON" "$how"
-    else
-        printf 'Test Discipline is PROVEN with a coverage token, but no place git finds for story %s in %s changes the C# the token records, and the token does not hold at the head of a trunk (%s; the token is judged at a trunk head only). %s\n' "$key" "$repo" "$PROOF_TOOL_VERIFY_REASON" "$how"
-    fi
-    return 0
-}
-
-# ---- The coverage receipt at the close -----------------------------------------------------------------------------
+# ---- One bridge call ---------------------------------------------------------------------------------------------------
 # proof_receipt_call VERB ARGS-JSON -> the bridge verb's first answer line on stdout, rc 0; rc 1 with the reason on
 # stdout when the bridge cannot be reached, refuses, or has no such verb (an older bridge). One wait budget with the
 # signature check (PROOF_TOOL_SEAL_BUDGET_SECONDS), so a close hook never outlives its own time limit.
@@ -3869,7 +3388,7 @@ proof_receipt_call() {
     wait="${KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS:-600}"
     case "$wait" in ''|*[!0-9]*|?????*) wait=600 ;; esac
     left=$(( ${_PTG_SEAL_DEADLINE#*:} - $(date +%s) ))
-    [ "$left" -ge 1 ] || { echo "no time was left in this check's ${PROOF_TOOL_SEAL_BUDGET_SECONDS}s budget"; return 1; }
+    [ "$left" -ge 1 ] || { echo "this check had no time left in its ${PROOF_TOOL_SEAL_BUDGET_SECONDS}s budget (the bridge calls of one hook run share it, below the hook's own time limit); retry when the bridge answers faster"; return 1; }
     [ "$wait" -le "$left" ] || wait="$left"
     reply="$(bridge_mcp_call "$verb" "$args" "$wait")"; rc=$?
     [ "$rc" -eq 0 ] || { echo "the bridge could not be reached, or did not answer within ${wait}s (bridge client rc $rc)"; return 1; }
@@ -3885,80 +3404,6 @@ proof_receipt_call() {
         echo "the bridge refused $verb: $(printf '%s' "$text" | tr '\n' ' ' | cut -c1-300)"; return 1
     fi
     if [ "${_PTG_CALL_WHOLE:-}" = 1 ]; then printf '%s\n' "$text"; else printf '%s\n' "$text" | head -1; fi
-}
-
-# proof_tool_limit_accepted VERDICT STORY KIND PROJECT ROW CITED -> rc 0 when the story's PROVEN Test Discipline ROW cites a
-# tool-limit note the bridge posted for it and the owner accepted (the bridge judges it in coverage_receipt_check, reading
-# the owner's tick back through GitLab), else rc 1. The close then takes that note as the Test Discipline evidence in place
-# of a coverage token; the receipt check still runs and answers "bound" for it. Any doubt (no bridge, no answer) is rc 1.
-proof_tool_limit_accepted() {
-    local verdict="$1" story="$2" kind="$3" project="$4" row="$5" cited="$6" key args answer
-    [ "$verdict" = PROVEN ] || return 1
-    case "$row" in *note_*) ;; *) return 1 ;; esac
-    key="$(_proof_tool_story_key "$story")"; [ -n "$key" ] && [ -n "$project" ] || return 1
-    args="$(jq -cn --arg s "$key" --arg p "$project" --arg k "${kind:-development}" --arg r "$row" --arg c "$cited" --arg v "$_PTG_RECEIPT_VERSION" \
-        '{story:$s, project:$p, kind:$k, row:$r, cited:$c, version:$v}' 2>/dev/null)" || return 1
-    answer="$(proof_receipt_call coverage_receipt_check "$args")" || return 1
-    case "$answer" in "bound: tool-limit note "*) return 0 ;; esac
-    return 1
-}
-
-# proof_receipt_close_finding VERDICT STORY KIND PROJECT ROW CITED -> print a refusal and rc 0 when the story's PROVEN Test
-# Discipline row does not hold against its coverage receipts; else nothing, rc 1. The judgement is the bridge's
-# (coverage_receipt_check runs the same rule as the bridge's own story_close: the receipts the cited change needs, the
-# signed records, each linked upload re-fetched and re-hashed, the floor on the bound receipt's own figure), so the
-# two closes cannot judge a row apart. Exempt by kind only: documentation, analysis and ops stories. DEFAULT-ON; the
-# greppable opt-out is PROOF_COVERAGE_RECEIPT=off (audited). FAIL-HARD: an unreachable or older bridge refuses.
-# [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": a coverage claim passes only by linking the
-# receipt the signed token names.
-proof_receipt_close_finding() {
-    local verdict="$1" story="$2" kind="$3" project="$4" row="$5" cited="$6" key args answer
-    [ "$verdict" = PROVEN ] || return 1
-    case "$(printf '%s' "$kind" | tr '[:upper:]' '[:lower:]')" in documentation|analysis|ops) return 1 ;; esac
-    if kyklos_control_off "${PROOF_COVERAGE_RECEIPT:-}"; then
-        if [ -z "${_PTG_AUDIT_SOURCED:-}" ]; then
-            # shellcheck source=/dev/null
-            [ -f "$_PTG_LIB_DIR/escape-audit.sh" ] && . "$_PTG_LIB_DIR/escape-audit.sh" 2>/dev/null || true
-            _PTG_AUDIT_SOURCED=1
-        fi
-        command -v escape_audit >/dev/null 2>&1 && escape_audit "coverage-receipt-off" "story=$story PROOF_COVERAGE_RECEIPT=${PROOF_COVERAGE_RECEIPT:-}" 2>/dev/null || true
-        echo "[kyklos] coverage receipt check skipped: PROOF_COVERAGE_RECEIPT=${PROOF_COVERAGE_RECEIPT:-} [audit]" >&2
-        return 1
-    fi
-    key="$(_proof_tool_story_key "$story")"
-    [ -n "$key" ] || { printf 'Test Discipline is PROVEN, but the story number is unknown, so its coverage receipt cannot be checked.\n'; return 0; }
-    [ -n "$project" ] || { printf 'Test Discipline is PROVEN, but STORY_GITLAB_PROJECT is unset, so the coverage receipt on story %s cannot be checked.\n' "$key"; return 0; }
-    # The bridge judges; the gate says which receipt format it reads, so a receipt newer than this plugin is refused by
-    # name (RECEIPT-VERSION: update the plugin), never read by older rules.
-    args="$(jq -cn --arg s "$key" --arg p "$project" --arg k "${kind:-development}" --arg r "$row" --arg c "$cited" --arg v "$_PTG_RECEIPT_VERSION" \
-        '{story:$s, project:$p, kind:$k, row:$r, cited:$c, version:$v}')"
-    if ! answer="$(proof_receipt_call coverage_receipt_check "$args")"; then
-        # The transition: an older bridge has no receipt check, and the tokens it minted carry no receipt. Such a token
-        # (no receipt-capable marker) is judged by the rules it was minted under, with a warning; a token whose marker
-        # says a receipt-capable bridge minted it refuses, because that bridge must know the check.
-        case "$answer" in
-            "this bridge has no coverage_receipt_check verb"*)
-                # The marker is read from the token file, which the container could edit, so it is trusted only after the
-                # bridge's own keyed check (verify_proof_token, which every bridge has) proves the token: an older bridge
-                # signs the files alone, so a token a receipt-capable bridge signed (its marker and records under the
-                # MAC) fails that check whether or not its marker line was removed, and refuses below. A story with no
-                # token at all has nothing a receipt could bind; its coverage token gate judges it as before.
-                local tokfile; tokfile="$(_proof_tool_token_file "Test Discipline" "$key")"
-                if [ ! -f "$tokfile" ] || { ! grep -qxF "$_PTG_CAPABLE_LINE" "$tokfile" 2>/dev/null && proof_tool_bridge_seal "Test Discipline" "$key" stop; }; then
-                    printf '[kyklos] WARNING: story %s closes without a coverage receipt: its Test Discipline token was minted by a bridge older than coverage receipts, and that bridge cannot check them (%s). Relaunch to get a receipt-capable bridge.\n' "$key" "$answer" >&2
-                    return 1
-                fi
-                [ -n "${PROOF_TOOL_SEAL_REASON:-}" ] && answer="$answer; the token is not one this bridge signed ($PROOF_TOOL_SEAL_REASON)" ;;
-        esac
-        printf 'Test Discipline is PROVEN, but the coverage receipt of story %s could not be checked: %s. Start (or update) the bridge and close again.\n' "$key" "$answer"
-        return 0
-    fi
-    case "$answer" in
-        "bound: "*|"exempt: "*) return 1 ;;
-        "legacy: "*) printf '[kyklos] WARNING: story %s closes without a coverage receipt: %s\n' "$key" "${answer#legacy: }" >&2; return 1 ;;
-    esac
-    printf 'Test Discipline is PROVEN, but its coverage receipt does not hold: %s\n' "${answer#refused: }"
-    return 0
 }
 
 # proof_tool_notpertinent_finding DIM VERDICT PROJECT_DIR -> print a BLOCK reason and return 0 iff DIM is
@@ -4175,12 +3620,10 @@ proof_advreview_carry() {
 # ------------------------------------------------------------------------------------------------------------------
 # CLI surface — when this file is EXECUTED (not sourced), dispatch a subcommand. This is the SINGLE source of truth
 # for the token format: a producer (the bridge's coverage path, a CI coverage step, a skill) shells out to
-#   proof-tool-gate.sh emit [--story <N>] [--project <id>] [--root <dir>] [--receipt-capable] [--attachment "<record>"] <dimension> <file>...  # record the story-bound content token over the files
+#   proof-tool-gate.sh emit [--story <N>] [--project <id>] [--root <dir>] <dimension> <file>...  # record the story-bound content token over the files (never Test Discipline)
 #                                                       (with --root a relative <file> is read in that repository; a path with '..' is refused;
-#                                                        --attachment records the coverage receipt the run posted; --project keys it by the project,
+#                                                        --project keys it by the project,
 #                                                        else a container emit asks the bridge for the files' project)
-#   proof-tool-gate.sh attach --story <N> [--project <id>] --attachment "<record>"  # HOST ONLY: record a shell coverage receipt in the story's token
-#   proof-tool-gate.sh receipt --story <N> [--project <id> [--carry-home <tree>]]   # HOST ONLY: "receipts: capable|legacy|none", then the records, once the MAC proves them
 #   proof-tool-gate.sh verify <dimension> [--story <N>] [--project <id>] [--carry-home <tree>] [--root <dir>] [--host-check] [--at-result] # exit 0 iff a fresh matching token
 #                                                       for the story exists (--host-check: the bridge's keyed check, no container session;
 #                                                        --at-result: the close's check, judged at the story's own merge, not the checkout
@@ -4234,8 +3677,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
                           else
                               proof_tool_verify "$_v_dim" "$_v_root" "$_v_story" || { printf '%s\n' "$PROOF_TOOL_VERIFY_REASON"; exit 1; }
                           fi ;;
-        attach)           proof_tool_attach "$@" ;;     # attach --story <N> --attachment "<record>" (host only, keyed)
-        receipt)          proof_tool_receipts "$@" ;;   # receipt --story <N>: the keyed-checked receipt records
         advreview-emit)   proof_advreview_emit "$@" ;;
         advreview-verify) proof_advreview_verify "$@" ;;
         advreview-carry)  proof_advreview_carry "$@" ;;   # advreview-carry --project <id> (host only, keyed)
@@ -4273,6 +3714,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
                               esac
                           done
                           proof_tool_story_changed_lines "$_cl_dir" "$_cl_story" "${_cl_files[@]}" ;;
-        *) echo "usage: proof-tool-gate.sh {emit [--story <N>] [--project <id>] [--root <dir>] [--attachment <record>] <dimension> [--files-from <list>] <file>...|attach --story <N> [--project <id>] --attachment <record>|receipt --story <N> [--project <id> [--carry-home <tree>]]|verify <dimension> [--story <N>] [--project <id>] [--carry-home <tree>] [--root <dir>] [--host-check] [--at-result]|advreview-emit [--project <id>] <story> <report>|advreview-verify [--project <id>] <story> <token>|advreview-carry --project <id>|changed-files <dir> [--story <N>]|changed-lines <dir> --story <N> [--files-from <list>] <file>...|change-base <dir> --story <N> [--ranges]}" >&2; exit 2 ;;
+        *) echo "usage: proof-tool-gate.sh {emit [--story <N>] [--project <id>] [--root <dir>] <dimension> [--files-from <list>] <file>...|verify <dimension> [--story <N>] [--project <id>] [--carry-home <tree>] [--root <dir>] [--host-check] [--at-result]|advreview-emit [--project <id>] <story> <report>|advreview-verify [--project <id>] <story> <token>|advreview-carry --project <id>|changed-files <dir> [--story <N>]|changed-lines <dir> --story <N> [--files-from <list>] <file>...|change-base <dir> --story <N> [--ranges]}" >&2; exit 2 ;;
     esac
 fi

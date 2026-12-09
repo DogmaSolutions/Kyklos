@@ -33,7 +33,7 @@ and proof before work counts as done (mechanisms only; project specifics live in
   | `branch-cleanup-guard` | a finished branch is closed (merged and deleted) by the declared close mode |
   | `merge-green-guard` | no merge of a feature or hotfix branch into a trunk unless its pipeline is green, looked up in the project the merged repository's origin belongs to (a companion's nested source project, not the default one); its refusal names that project and the override that is honoured |
   | `mr-hands-off-guard` | a story merge request is armed when created and never merged by hand |
-  | `automerge-coverage-guard` | no auto-merge arming on changed production C# unless the content ledger shows every changed C# line run at that commit (or a valid Test Discipline token), plus the merged-result check (the rule itself lives in `hooks/lib/merged-result.sh`). A companion's nested source repository (a project the bridge does not serve, or serves without stories) has the session's story project for the one-shot override's Named Cause question and the ledger question: the bound project, else the tracker project, else the bridge's only story project (`hooks/lib/item-project.sh`, `item_story_project_of`). An arm of an existing merge request (the API, `mr_auto_merge`, a glab merge of the branch's open request) is refused while its head pipeline failed, was canceled or was skipped (a pipeline named only by its number is asked for its status). An arm written in a script the agent wrote and the command runs is judged the same way (`hooks/lib/script-reader.sh`). The owner's one-shot `automerge-coverage-ok` override, once spent, holds, for up to a day, for the same agent's retry of the same story's arm in that repository while the covered C# content is unchanged (each use audited and checked against the Named Cause); any change to that code needs the owner again |
+  | `automerge-coverage-guard` | no auto-merge arming on changed C# or shell unless the bridge's one Test Discipline verdict (`verify_proof_token`, answered by the content ledger from every source of evidence) is `authentic` at that commit, plus the merged-result check (the rule itself lives in `hooks/lib/merged-result.sh`). A companion's nested source repository (a project the bridge does not serve, or serves without stories) has the session's story project for the one-shot override's Named Cause question and the ledger question: the bound project, else the tracker project, else the bridge's only story project (`hooks/lib/item-project.sh`, `item_story_project_of`). An arm of an existing merge request (the API, `mr_auto_merge`, a glab merge of the branch's open request) is refused while its head pipeline failed, was canceled or was skipped (a pipeline named only by its number is asked for its status). An arm written in a script the agent wrote and the command runs is judged the same way (`hooks/lib/script-reader.sh`). The owner's one-shot `automerge-coverage-ok` override, once spent, holds, for up to a day, for the same agent's retry of the same story's arm in that repository while the covered content is unchanged (each use audited and checked against the Named Cause); any change to that code needs the owner again |
   | `slnx-green-guard` | no push of a branch touching a solution without a green full-solution build of exactly the pushed commit: either the recorder's record (`hooks/lib/record-slnx-green.sh`) or the bridge's own green build of that commit with no change since (the bridge's read-only `build_state` verb, asked through `hooks/lib/bridge-build-state.sh`). A bridge that cannot be asked, has no such build, or built another commit or tree never counts: the recorder's record then decides alone |
   | `script-lint-guard` | the script formal check (`hooks/lib/script-lint/`) on the scripts a pushed branch changes |
   | `public-push-artifact-guard` | no AI/agent artifact pushed into a public source repository |
@@ -227,17 +227,14 @@ through the generated table `hooks/lib/conversation-phrases.generated.tsv`, read
 engine runs are in `hooks/tests/fixtures/conversation-phrases/`. Adding a language is a catalog, its sample-sentence file
 and the table written again; no hook changes (the public guide's "Adding a language" has the steps).
 
-### The Test Discipline token and its receipt
+### The Test Discipline verdict
 
-The bridge judges a story's coverage on its story lines (at least 95 % of them run under a test or carry a limit); the
-plugin compares no figure with a floor. The proof tool gate sends the receipt format it reads (`version`) with every
-`coverage_receipt_check` call, so a receipt newer than the plugin is refused by name (`RECEIPT-VERSION`: update the
-plugin) and never read by older rules. The proof CLI writes each token's `.measured` sidecar (the commit each change
-fingerprint was measured against, handed in by the bridge) with the token and its `.base` in one step, and its verifier
-tries that commit before its own fork point, so a local trunk ref older than the one the bridge fetched no longer makes a
-good token stale. The CLI's `changed-lines` is a thin call to the bridge's `story_lines` verb: without a reachable bridge it
+The bridge holds the one Test Discipline verdict: its content ledger, fed by host runs, CI pipelines and bashcov reports,
+judged against the changed-line floor of the story's Proof Discipline. The plugin computes no figure, floor, trunk move
+or receipt of its own: the arm guard, the stop guard, the story tool's done gates and the proof tool gate each ask the
+bridge (`verify_proof_token` with "Test Discipline") and refuse any answer other than `authentic`. The CLI's `changed-lines` is a thin call to the bridge's `story_lines` verb: without a reachable bridge it
 fails closed with "bridge unreachable: changed lines unknown" (BRIDGE-UNREACHABLE). The rules themselves are the bridge's
-(its README, "Story lines and the token's question").
+(its README).
 
 ### Repository model
 

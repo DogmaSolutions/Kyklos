@@ -123,7 +123,7 @@ start-up with *"Export:MaxAttempts must be between 1 and 10 (was 0)"*. Both are 
 
 Kyklos applies the same rule to itself: every setting of the [Bridge](COMPONENTS.md#kyklos-bridge) and the [Launcher](COMPONENTS.md#kyklos-launcher) is declared once, with its allowed
 values, and a wrong value stops the program at start-up naming the setting. For example the Bridge setting
-[`Agile:Proof:TestDisciplineSource`](WORKFLOW.md#bridge-owner-settings) accepts only `ledger` or `token`; anything else stops the Bridge before it serves a
+[`Agile:Proof:AdversarialAgentHardening`](WORKFLOW.md#bridge-owner-settings) accepts only `off` or `on`; anything else stops the Bridge before it serves a
 single request.
 
 ## Practical examples

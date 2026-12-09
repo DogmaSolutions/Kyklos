@@ -52,19 +52,19 @@ Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full
 
 **Confirm:** `git fetch origin && git log --oneline HEAD..origin/<target>` lists the commits the branch lacks.
 
-**Fix (agent):** merge the target into the branch (`git fetch origin && git merge origin/<target>`), run the tests of the merged result, push, wait for the new pipeline, then arm again. Where the message says "shallow clone" run `git fetch --unshallow`. Where it says the target "cannot be resolved", run `git fetch origin`, or set `KYKLOS_CHANGE_BASE_REF` to the target (for example `origin/develop`). Where it says the target cannot be told apart, name it in the push: `git push -o merge_request.target=<branch> ...`.
+**Fix (agent):** merge the target into the branch (`git fetch origin && git merge origin/<target>`), push, wait for the new pipeline, then arm again. The evidence already recorded still counts; only a file whose content the merge changed needs a new run (`test_facts` names it). Where the message says "shallow clone" run `git fetch --unshallow`. Where it says the target "cannot be resolved", run `git fetch origin`, or set `KYKLOS_CHANGE_BASE_REF` to the target (for example `origin/develop`). Where it says the target cannot be told apart, name it in the push: `git push -o merge_request.target=<branch> ...`.
 
 **"cannot read" / "GitLab did not say":** the Bridge or GitLab did not answer. The guard never lets a merge through unchecked; see [Bridge unreachable](#bridge-unreachable) and retry.
 
 ## Auto-merge arming blocked: coverage
 
-**You see:** `Auto-merge arming BLOCKED: this change touches C# (...) and neither the content ledger nor a token settles it for story N.` (also: `the Test Discipline coverage token for story N does not cover these changed C# files`, `has the right content, but ...`)
+**You see:** `Auto-merge arming BLOCKED: this change touches C# or shell (...) and the bridge's Test Discipline verdict for story N at <commit> is not authentic: ...`
 
-**Cause:** the change touches C# production code and there is no evidence that tests ran every changed line at the commit being armed. "Arming" a merge request means telling GitLab to merge it by itself once its pipeline is green. Evidence is either the *content ledger*, the Bridge's record of which changed lines a passing test has run (filled by its coverage runs), or a *Test Discipline token*, a signed note from a whole-suite coverage run that says the changed files are covered. A plain push without arming is still allowed.
+**Cause:** the change touches C# code or shell scripts, and the evidence that tests ran its changed lines does not reach the story's changed-line floor at the commit being armed. "Arming" a merge request means telling GitLab to merge it by itself once its pipeline is green. The evidence is the *content ledger*, the Bridge's record of which lines of which content a passing test has run, fed by the Bridge's own runs on the host and by the branch's CI pipelines; the arm reads the same verdict as the close. A plain push without arming is still allowed.
 
-**Confirm (agent):** call the Bridge verb `test_facts` for the story; it lists each changed line, and marks a line with GAP (a gap in coverage) where no passing test ran it, and the message's `Ledger:` part says why the ledger does not settle it.
+**Confirm (agent):** call the Bridge verb `test_facts` for the story; it lists each changed line, marks a line with GAP (a gap in coverage) where no passing run ran it, and names the test projects that reach the gaps.
 
-**Fix (agent):** run `get_coverage` through the Bridge without a story and with a filter over the tests that run the changed lines (runs add up) until `test_facts` shows no GAP at this commit, then arm again. For a file with a listed gap, add or extend a test that runs it. If the message says the branch must be checked out, check it out in the Bridge's solution folder. If the token is "not signed by this host's key", measure again on the host. A one-shot override exists only for the case no token can settle (the person decides).
+**Fix (agent):** run `get_coverage` through the Bridge without a story and with `projects` set to the test projects `test_facts` names, or let the branch's pipeline finish (its reports count too); runs add up. Repeat until `test_facts` shows the floor reached at this commit, then arm again. For a file with a listed gap, add or extend a test that runs it. If the message says the branch must be checked out, check it out in the Bridge's solution folder. A one-shot override exists only for a gap no reasonable run can close (the person decides, and the story names the cause).
 
 ## Merge request create refused: unarmed
 

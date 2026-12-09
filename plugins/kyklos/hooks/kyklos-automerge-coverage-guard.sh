@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # kyklos-automerge-coverage-guard.sh (Kyklos) — PreToolUse Bash. Refuses ARMING AUTO-MERGE on a change that touches
-# production C# unless the content ledger shows every changed C# line run by a passing test at the armed commit
-# (ledger_answers_story, the answer the story close reads), or a fresh Test Discipline coverage token covers those files.
+# C# or shell unless the bridge's one Test Discipline verdict (verify_proof_token, answered by the content ledger from
+# every source of evidence: host runs, CI pipelines, imported receipts) is "authentic" for the armed commit.
 #
 # Why: arming auto-merge lets a change merge itself as soon as CI is green, so it is the last point where the agent
-# still decides. An agent that pushes a refactor with auto-merge armed and lets CI "measure it" has skipped the local
-# measure-before-push loop. This guard requires the same evidence the story close requires, at the moment the merge
-# is delegated: the Test Discipline token the bridge's get_coverage emits over the changed, covered files.
+# still decides. This guard asks for the same evidence the story close asks for, at the moment the merge is delegated.
+# It judges nothing itself: the floor and what counts as production code are the bridge's call.
 #
 # What counts as arming:
 #   - git push with the push option merge_request.merge_when_pipeline_succeeds or merge_request.auto_merge (bare,
@@ -16,26 +15,23 @@
 #   - any of the above written inside a local script file the command runs (bash|sh|python3 <file>, ./<file>);
 #   - the bridge tool mr_auto_merge with action arm (the bridge itself applies the merged-result rule to a merge request
 #     behind its target, so this guard adds the coverage check and the same-repository check).
-# Plain pushes, and changes with no production C#, are never touched. Neither is text that only QUOTES an arm (a
+# Plain pushes, and changes with no C# or shell file, are never touched. Neither is text that only QUOTES an arm (a
 # commit message, an echo or printf, a grep pattern, a heredoc written to a file, a script that is staged but not run):
 # lib/mr-hands-off.sh decides text versus call for this guard and the hands-off guard alike.
 #
 # Change set: the working tree vs HEAD plus the WHOLE branch since it forked from its trunk
-# (proof_tool_changed_files -- the window the coverage emitter and the proof gate use), existing *.cs files that are
-# not test code. A repository that contains C# but whose trunk base cannot be resolved (no origin/develop|main|master,
-# a shallow clone that does not reach the fork point, or a wrong KYKLOS_CHANGE_BASE_REF) is REFUSED: the change set
-# cannot be known, so arming cannot be judged. The token must be bound to the branch's story, verify
-# (every recorded file unchanged) and record every one of those files.
+# (proof_tool_changed_files). A repository that contains C# but whose trunk base cannot be resolved (no
+# origin/develop|main|master, a shallow clone that does not reach the fork point, or a wrong KYKLOS_CHANGE_BASE_REF) is
+# REFUSED: the change set cannot be known, so arming cannot be judged.
 #
-# Default ON. The only off switch: KYKLOS_AUTOMERGE_COVERAGE=off (parsed by kyklos_control_off; audited).
-# The ledger path is default ON too; KYKLOS_AUTOMERGE_LEDGER=off leaves only the token path.
+# Default ON. The only off switches: KYKLOS_AUTOMERGE_COVERAGE=off (the whole check, parsed by kyklos_control_off;
+# audited) and KYKLOS_AUTOMERGE_LEDGER=off (which refuses every arm the check covers: it never admits).
 # One-shot override of the COVERAGE verdict only (never of the merged-result check): a marker set in a separate
 # command, bound to one repository and to the agent that sets it, spent by the first arm it admits, expiring
-# (override-marker.sh), audited. Once spent it holds for that agent's retry of the same story's arm in that repository
-# while the covered C# content is unchanged (override_hold_admits), so a retry never needs the owner again:
+# (override-marker.sh), audited, and only on a story that names the cause of its gap (Named Cause). Once spent it holds
+# for that agent's retry of the same story's arm in that repository while the covered content is unchanged
+# (override_hold_admits), so a retry never needs the owner again:
 #   bash hooks/lib/override-marker.sh set automerge-coverage-ok <repo-dir>
-# It exists for the cases no token can settle: a change to the token builder itself, measured by the previous build,
-# or a change for which no proportionate token exists yet (the full shard set is the only measurement).
 # Wired: PreToolUse, matcher Bash, and matcher mcp__KyklosBridge__mr_auto_merge.
 # [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
 # and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
@@ -159,7 +155,7 @@ block() {
     exit 0
 }
 # _ac_help_anchor MESSAGE -> the troubleshooting guide's section for a refusal: a broken install; the coverage evidence
-# (coverage, its token, the content ledger: also every refusal of refuse_coverage); otherwise the merged-result check
+# (coverage, the Test Discipline verdict: also every refusal of refuse_coverage); otherwise the merged-result check
 # (a branch behind its target, its head, a shallow clone, a target that cannot be read).
 _ac_help_anchor() {
     case "$1" in
@@ -365,17 +361,17 @@ refuse_coverage() {
     if override_take "$OK_NAME" "$(override_scope_of "$repo")" "$INPUT"; then
         command -v escape_audit >/dev/null 2>&1 && escape_audit "$OK_NAME" "mode=$_mode story=$story repo=$repo arm=$(printf '%s' "$_arm_text" | grep -oE 'merge_requests/[0-9]+' | head -1)" 2>/dev/null || true
         override_hold_keep "$OK_NAME" "$(override_scope_of "$repo")" "$INPUT" "$story" "$content" 2>/dev/null || true
-        echo "[kyklos] auto-merge coverage guard: OVERRIDDEN ($OK_NAME spent) for story ${story:-?} in $repo: this arm passes WITHOUT a covering Test Discipline token, and a retry passes too while the covered code stays as it is. Refusal it replaced: $msg" >&2
+        echo "[kyklos] auto-merge coverage guard: OVERRIDDEN ($OK_NAME spent) for story ${story:-?} in $repo: this arm passes WITHOUT an authentic Test Discipline verdict, and a retry passes too while the covered code stays as it is. Refusal it replaced: $msg" >&2
         return 0
     fi
     if override_hold_admits "$OK_NAME" "$(override_scope_of "$repo")" "$INPUT" "$story" "$content"; then
         override_cause_named "$_ocp" "$story" "$OK_NAME" \
             || block_state "$msg The $OK_NAME override spent on story ${story:-?} would still hold for this unchanged code, but $OVERRIDE_CAUSE_WHY."
         command -v escape_audit >/dev/null 2>&1 && escape_audit "$OK_NAME-held" "mode=$_mode story=$story repo=$repo spent=$OVERRIDE_HOLD_SET" 2>/dev/null || true
-        echo "[kyklos] auto-merge coverage guard: the owner's $OK_NAME override for story ${story:-?} (spent $OVERRIDE_HOLD_SET) still holds: the code it covered is unchanged, so this arm passes again WITHOUT a covering Test Discipline token. Refusal it replaced: $msg" >&2
+        echo "[kyklos] auto-merge coverage guard: the owner's $OK_NAME override for story ${story:-?} (spent $OVERRIDE_HOLD_SET) still holds: the code it covered is unchanged, so this arm passes again WITHOUT an authentic Test Discipline verdict. Refusal it replaced: $msg" >&2
         return 0
     fi
-    block "$msg One-shot override, only when the user decides so and no token can settle it: a change to the token builder itself, or a change for which no proportionate token exists yet (the full shard set is the only measurement), where the user's one-shot approval is the path. It is spent by the first arm it admits and audited, and then holds for a retry while the covered code is unchanged: bash $OVERRIDE_MARKER_CLI set $OK_NAME <repo-dir>, in a separate command."
+    block "$msg One-shot override, only when the user decides so and the verdict cannot be settled by a reasonable run (the story names the cause of the gap): the user's one-shot approval is the path. It is spent by the first arm it admits and audited, and then holds for a retry while the covered code is unchanged: bash $OVERRIDE_MARKER_CLI set $OK_NAME <repo-dir>, in a separate command."
 }
 # defer_refusal REPO STORY MESSAGE -> note a coverage refusal; the verdict is given once every repository is judged, so a
 # marker is never spent on an arm that another repository refuses anyway.
@@ -726,7 +722,7 @@ esac
 if kyklos_control_off "${KYKLOS_AUTOMERGE_COVERAGE:-}"; then
     [ "$_AC_PROBE" = 1 ] && exit 0
     command -v escape_audit >/dev/null 2>&1 && escape_audit "automerge-coverage-off" "mode=$_mode" 2>/dev/null || true
-    echo "[kyklos] auto-merge coverage guard: OFF (KYKLOS_AUTOMERGE_COVERAGE=off) — arming allowed without a Test Discipline token." >&2
+    echo "[kyklos] auto-merge coverage guard: OFF (KYKLOS_AUTOMERGE_COVERAGE=off) — arming allowed without a Test Discipline verdict." >&2
     exit 0
 fi
 
@@ -801,49 +797,36 @@ else
             elif [ -n "$_orig" ] && [ -n "$_proj_path" ] && [ "$(_lc "$_orig")" = "$(_lc "$_proj_path")" ]; then _match+=("$_r")
             fi
         done
-        [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: this call arms a merge request of project '$_url_proj', but it runs from a repository that is not that project, so the guard would check the wrong change set. Run it from a work tree of the branch being merged (cd into it, or git -C), where the C# change can be checked against its Test Discipline token."
+        [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: this call arms a merge request of project '$_url_proj', but it runs from a repository that is not that project, so the guard would check the wrong change set. Run it from a work tree of the branch being merged (cd into it, or git -C), where the change can be judged by the Test Discipline verdict."
         _repos=("${_match[@]}")
     fi
 fi
-[ "${#_repos[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: this command arms auto-merge, but it does not run inside a git work tree, so the changed C# files cannot be checked against a Test Discipline coverage token. Run it from the repository whose branch is being merged. (Opt-out, if the user decides so: KYKLOS_AUTOMERGE_COVERAGE=off.)"
+[ "${#_repos[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: this command arms auto-merge, but it does not run inside a git work tree, so its changed C# and shell files cannot be judged by the Test Discipline verdict. Run it from the repository whose branch is being merged. (Opt-out, if the user decides so: KYKLOS_AUTOMERGE_COVERAGE=off.)"
 
 # is_test_code PATH -> rc 0 for test code: a path segment that IS test/tests or ends in Test/Tests after a
 # separator or as a capitalised word (Foo.Tests, UnitTests, tests), or a *Test.cs / *Tests.cs file. Case matters, so
 # a production folder or file that merely ends in lowercase "test" (Latest/, Contest.cs) is NOT exempted.
 is_test_code() { printf '%s' "$1" | grep -cE '(^|/)([Tt]ests?|[^/]*[._-][Tt]ests?|[^/]*Tests?)(/|$)|(Tests?|[._-][Tt]ests?)\.cs$' >/dev/null; }
 
-# ledger_answers_story REPO STORY [JUDGED [BRANCH]] -> rc 0 when the bridge's content ledger (test_facts) says every changed executable C#
-# line of STORY was run by a passing test, for exactly the commit REPO has checked out: the answer's "Story N at <sha>"
-# head is a prefix of REPO's HEAD, and its C# summary reads "gap 0, expired 0". The same answer the story close reads,
-# so a change the close would accept is never refused here for want of the old whole-suite token. Anything else (no
-# bridge, an older bridge without test_facts, a refusal, another head, a GAP or an EXPIRED line, an unreadable answer)
-# answers rc 1 and the token check below decides exactly as before. Default ON; the only off switch:
-# KYKLOS_AUTOMERGE_LEDGER=off. LEDGER_REASON names why the ledger did not settle it, for the refusal text.
-# Which changed C# file is production code is the ledger's call, not this hook's (one judge): an answer for this commit
-# with no C# summary says no changed C# production line (only test code, such as a test project's support files) and
-# admits; LEDGER_ANSWERED=1 says the ledger judged this commit, so its refusal stands even for files the hook's own
-# name rule (is_test_code) would have skipped.
-# [CySec] CWE-636: fails closed; the ledger can only admit, never weaken the existing token refusal.
+# ledger_answers_story REPO STORY [JUDGED] -> rc 0 when the bridge's one Test Discipline verdict (verify_proof_token,
+# answered by the content ledger from every source of evidence) is "authentic" for STORY and the head it judged is the
+# commit being armed (JUDGED, the checkout when not given). The floor and what counts as production code are the
+# bridge's call, never this hook's. Anything else (no bridge, a refusal, gaps, unavailable, another head) answers rc 1
+# with LEDGER_REASON naming why. The only off switch, KYKLOS_AUTOMERGE_LEDGER=off, refuses: it never admits.
+# [CySec] CWE-636: fails closed; only an "authentic" answer for the armed head admits.
 LEDGER_REASON=""
-LEDGER_ANSWERED=""
 ledger_answers_story() {
-    local repo="$1" story="$2" judged="${3:-}" branch="${4:-}" here project="" reply text answered summary run exe gap exp rc dirty
-    LEDGER_REASON=""; LEDGER_ANSWERED=""
+    local repo="$1" story="$2" judged="${3:-}" here project="" text answered verdict dirty
+    LEDGER_REASON=""
     if kyklos_control_off "${KYKLOS_AUTOMERGE_LEDGER:-}"; then LEDGER_REASON="the ledger check is off (KYKLOS_AUTOMERGE_LEDGER=off)"; return 1; fi
     # JUDGED is the commit being armed (784-arm-mr); the checkout when none is named.
     here="$(git -C "$repo" rev-parse HEAD 2>/dev/null)"; [ -n "$judged" ] || judged="$here"
-    # The ledger answers from committed content only, while the change set below includes the working tree: an
-    # uncommitted C# edit is never covered by the ledger's answer, so it leaves the decision to the token check. Only
-    # when the judged head is the checkout: another head's change set holds no working-tree edit.
+    # The verdict reads committed content only: an uncommitted C# or shell edit of the checkout is refused first.
     if [ "$judged" = "$here" ]; then
         git -C "$repo" status --porcelain --untracked-files=all >/dev/null 2>&1 || { LEDGER_REASON="the work tree's state cannot be read (git status failed)"; return 1; }
-        dirty="$(git -C "$repo" status --porcelain --untracked-files=all -- '*.cs' '*.CS' 2>/dev/null | head -3 | tr '\n' ' ')"
-        if [ -n "$dirty" ]; then LEDGER_REASON="the work tree holds uncommitted C# changes (${dirty% }), which the ledger cannot answer for: commit them"; return 1; fi
+        dirty="$(git -C "$repo" status --porcelain --untracked-files=all -- '*.cs' '*.CS' '*.sh' 2>/dev/null | head -3 | tr '\n' ' ')"
+        if [ -n "$dirty" ]; then LEDGER_REASON="the work tree holds uncommitted C# or shell changes (${dirty% }), which the verdict cannot answer for: commit them"; return 1; fi
     fi
-    if ! command -v bridge_mcp_call >/dev/null 2>&1; then
-        [ -f "$_AC_HERE/lib/bridge-mcp.sh" ] && . "$_AC_HERE/lib/bridge-mcp.sh"
-    fi
-    command -v bridge_mcp_call >/dev/null 2>&1 || { LEDGER_REASON="the bridge client is missing"; return 1; }
     # The story's project, as the bridge's one repository resolver names it for this repository (a bridge serving several
     # projects answers each story in its own project's tree); without an answer the question names none, as before.
     if [ -f "$_AC_HERE/lib/item-project.sh" ]; then
@@ -851,41 +834,19 @@ ledger_answers_story() {
         command -v item_story_project_of >/dev/null 2>&1 || . "$_AC_HERE/lib/item-project.sh"
         project="$(item_story_project_of "$repo" 2>/dev/null)" || project=""
     fi
-    # The branch judged (the pushed or armed request's), so the ledger reads that branch's head, never whatever commit the
-    # bridge's bound tree (a shared checkout, perhaps on another trunk) has checked out when the story records no branch.
-    reply="$(bridge_mcp_call test_facts "$(jq -cn --arg s "$story" --arg p "$project" --arg b "$branch" '{story:$s} + (if $p == "" then {} else {project:$p} end) + (if $b == "" then {} else {branch:$b} end)')" 120)"; rc=$?
-    [ "$rc" -eq 0 ] && [ -n "$reply" ] || { LEDGER_REASON="the bridge's ledger could not be asked (exit $rc${project:+, project $project})"; return 1; }
-    if bridge_mcp_is_error "$reply"; then
-        text="$(bridge_mcp_text "$reply" | tr '\n' ' ' | cut -c1-300)"
-        [ -n "$text" ] || text="$(printf '%s' "$reply" | jq -r '.error.message // empty' 2>/dev/null | cut -c1-300)"
-        LEDGER_REASON="the bridge refused test_facts${project:+ for project $project}: ${text:-no reason given}"; return 1
-    fi
-    text="$(bridge_mcp_text "$reply")"
-    # The bridge writes "story N at <sha>"; a client may capitalise the first letter. Either spelling is read.
-    answered="$(printf '%s\n' "$text" | sed -n "s/^[Ss]tory ${story} at \([0-9a-f]\{7,40\}\) .*/\1/p" | head -1)"
-    [ -n "$answered" ] || { LEDGER_REASON="the ledger did not answer for story ${story} ($(printf '%s' "$text" | head -1 | cut -c1-160))"; return 1; }
+    # The one Test Discipline answer: the bridge's verdict (the content ledger, composed from every source of evidence),
+    # asked through the library's one bridge call, which shares the hook run's wait budget (a companion and its nested
+    # source are two calls; their waits together stay under the hook's own time limit).
+    text="$(_PTG_CALL_WHOLE=1 proof_receipt_call verify_proof_token "$(jq -cn --arg s "$story" --arg p "$project" '{dimension:"Test Discipline", story:$s, purpose:"arm"} + (if $p == "" then {} else {project:$p} end)')")" \
+        || { LEDGER_REASON="${text:-the bridge could not be asked}${project:+ (project $project)}"; return 1; }
+    verdict="$(printf '%s\n' "$text" | head -1 | tr -d '\r')"
+    if [ "$verdict" != "authentic" ]; then LEDGER_REASON="$(printf '%s' "$text" | head -4 | tr '\n' ' ' | cut -c1-400)"; return 1; fi
+    answered="$(printf '%s\n' "$text" | sed -n "s/.*story ${story} at \([0-9a-f]\{7,40\}\).*/\1/p" | head -1)"
+    [ -n "$answered" ] || { LEDGER_REASON="the verdict names no head for story ${story}"; return 1; }
     case "$judged" in
-        "$answered"*) : ;;
-        *) LEDGER_REASON="the ledger answered for ${answered}, not for the commit being armed (${judged:0:12})"; return 1 ;;
+        "$answered"*) return 0 ;;
+        *) LEDGER_REASON="the verdict judged ${answered}, not the commit being armed (${judged:0:12}): push the branch so the bridge reads it"; return 1 ;;
     esac
-    summary="$(printf '%s\n' "$text" | grep -E '^dotnet: run [0-9]+ of [0-9]+ ' | head -1)"
-    if [ -z "$summary" ]; then
-        # The ledger lists a C# summary whenever it judged a changed C# production file; a readable answer for this commit
-        # without one (no production line at all, or shell files only) says no changed C# line is production code.
-        if printf '%s\n' "$text" | grep -cE '^(no changed C# or shell production line$|shell: run [0-9]+ of [0-9]+ )' >/dev/null; then
-            LEDGER_ANSWERED=1; LEDGER_REASON="the ledger says no changed C# line is production code"; return 0
-        fi
-        LEDGER_REASON="the ledger answer has no C# summary"; return 1
-    fi
-    run="$(printf '%s' "$summary" | sed -n 's/^dotnet: run \([0-9]*\) of \([0-9]*\) .*/\1/p')"
-    exe="$(printf '%s' "$summary" | sed -n 's/^dotnet: run \([0-9]*\) of \([0-9]*\) .*/\2/p')"
-    gap="$(printf '%s' "$summary" | sed -n 's/.*, gap \([0-9]*\),.*/\1/p')"
-    exp="$(printf '%s' "$summary" | sed -n 's/.*, expired \([0-9]*\),.*/\1/p')"
-    [ -n "$run" ] && [ -n "$exe" ] && [ -n "$gap" ] && [ -n "$exp" ] || { LEDGER_REASON="the ledger's C# summary could not be read ($summary)"; return 1; }
-    LEDGER_ANSWERED=1
-    if [ "$gap" -eq 0 ] && [ "$exp" -eq 0 ] && [ "$run" -eq "$exe" ]; then return 0; fi
-    LEDGER_REASON="the ledger says ${run} of ${exe} changed C# lines run, ${gap} not run (GAP), ${exp} expired"
-    return 1
 }
 
 # ---- 4. Judge each repository's change set ---------------------------------------------------------------------
@@ -901,7 +862,7 @@ fi
 _seen=""
 for _r in "${_repos[@]}"; do
     case " $_seen " in *" $_r "*) continue ;; esac; _seen="$_seen $_r"
-    git -C "$_r" rev-parse --is-inside-work-tree >/dev/null 2>&1 || block "Auto-merge arming BLOCKED: '$_r' is not a git work tree, so its changed C# files cannot be checked against a Test Discipline coverage token."
+    git -C "$_r" rev-parse --is-inside-work-tree >/dev/null 2>&1 || block "Auto-merge arming BLOCKED: '$_r' is not a git work tree, so its changed C# and shell files cannot be judged by the Test Discipline verdict."
     # Fail closed when the branch's change set cannot be known, but only where it matters: a repository with C#.
     if git -C "$_r" ls-files -- '*.cs' '*.CS' 2>/dev/null | grep -c . >/dev/null && ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
         if [ "$(git -C "$_r" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
@@ -934,73 +895,43 @@ for _r in "${_repos[@]}"; do
             || block_state "Auto-merge arming BLOCKED: the trunk the armed branch ${_arm_branch:-?} forked from cannot be resolved in '$_r', so its changed C# files cannot be determined. Fetch the trunk ('git fetch origin'), then arm again."
         _changed="$(git -C "$_r" diff --name-only "${_jbase#* }" "$_judged" 2>/dev/null || true)"
     fi
-    _prod=(); _cs=()
+    # The files the content ledger judges (C# and shell); which of them is production code is the bridge's call.
+    _judged_files=()
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
-        # A name with a line break arrives in git's quoted form and cannot be opened: it is required (fail closed), not skipped.
-        case "$_f" in \"*.cs\"|\"*.CS\") _prod+=("$_f"); _cs+=("$_f"); continue ;; esac
-        case "$_f" in *.cs|*.CS) : ;; *) continue ;; esac
+        # A name with a line break arrives in git's quoted form and cannot be opened: it is judged (fail closed), not skipped.
+        case "$_f" in \"*.cs\"|\"*.CS\"|\"*.sh\") _judged_files+=("$_f"); continue ;; esac
+        case "$_f" in *.cs|*.CS|*.sh) : ;; *) continue ;; esac
         if [ "$_judged" = "$_here" ]; then [ -f "$_r/$_f" ] || continue
         else git -C "$_r" cat-file -e "$_judged:$_f" 2>/dev/null || continue; fi
-        _cs+=("$_f")
-        is_test_code "$_f" && continue
-        _prod+=("$_f")
+        _judged_files+=("$_f")
     done <<< "$_changed"
-    [ "${#_cs[@]}" -gt 0 ] || continue
+    [ "${#_judged_files[@]}" -gt 0 ] || continue
 
     # The story (784-arm-mr): the one the armed request's (or pushed) branch names, else the checkout's when it is the
     # judged head; another head's story is never read from the checkout.
     _story=""
     [ -n "$_arm_branch" ] && _story="$(_proof_tool_story_key "$(story_num_from_branch "$_arm_branch")")"
     [ -n "$_story" ] || [ "$_judged" != "$_here" ] || _story="$(_proof_tool_detect_story "$_r")"
-    if [ "${#_prod[@]}" -gt 0 ]; then _list="$(printf '%s, ' "${_prod[@]}")"; else _list="$(printf '%s, ' "${_cs[@]}")"; fi; _list="${_list%, }"
-    if [ "${#_prod[@]}" -gt 0 ]; then _covered="$(covered_content "$_r" "$_judged" "$_here" "${_prod[@]}")"
-    else _covered="$(covered_content "$_r" "$_judged" "$_here" "${_cs[@]}")"; fi
+    # The refusal names the files that look like production code (the bridge decides; this is only for the message).
+    _named=(); for _f in "${_judged_files[@]}"; do is_test_code "$_f" || _named+=("$_f"); done
+    [ "${#_named[@]}" -gt 0 ] || _named=("${_judged_files[@]}")
+    _list="$(printf '%s, ' "${_named[@]}")"; _list="${_list%, }"
+    _covered="$(covered_content "$_r" "$_judged" "$_here" "${_judged_files[@]}")"
     if [ -z "$_story" ]; then
-        [ "${#_prod[@]}" -gt 0 ] || continue
-        block_state "Auto-merge arming BLOCKED: this change touches C# (${_list}) but no story can be derived from the branch or the last commit in '$_r', so no Test Discipline coverage token can match it. Put the work on a feature/story-<N>-... branch (or add 'Refs: #<N>' to the commit), measure coverage locally with the bridge get_coverage (story=<N>), then arm auto-merge. A plain push without auto-merge is still allowed."
+        _only_tests=1
+        for _f in "${_judged_files[@]}"; do is_test_code "$_f" || _only_tests=0; done
+        [ "$_only_tests" = 1 ] && continue
+        block_state "Auto-merge arming BLOCKED: this change touches C# or shell (${_list}) but no story can be derived from the branch or the last commit in '$_r', so the bridge cannot be asked for its Test Discipline verdict. Put the work on a feature/story-<N>-... branch (or add 'Refs: #<N>' to the commit), then arm auto-merge. A plain push without auto-merge is still allowed."
     fi
-    # The content ledger first: the answer the story close reads. A change whose every changed C# line a passing test
-    # ran, at exactly this commit, needs no whole-suite token.
-    _lbranch="$_arm_branch"; [ -n "$_lbranch" ] || _lbranch="$(git -C "$_r" symbolic-ref -q --short HEAD 2>/dev/null || true)"
-    case "$(story_num_from_branch "$_lbranch" 2>/dev/null | sed -E 's/^0*([0-9])/\1/')" in "$_story") ;; *) _lbranch="" ;; esac
-    if ledger_answers_story "$_r" "$_story" "$_judged" "$_lbranch"; then continue; fi
-    # Only test code by this hook's name rule and the ledger could not judge the commit: nothing to prove here, as before.
-    [ "${#_prod[@]}" -gt 0 ] || [ -n "$LEDGER_ANSWERED" ] || continue
-    # A token reads the checked-out files: for another head than the checkout only the ledger can settle the arm.
-    if [ "$_judged" != "$_here" ]; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and the content ledger does not settle it for story ${_story} at the armed head ${_judged:0:12}. Ledger: ${LEDGER_REASON}. $(proof_tool_coverage_next_step "$_story") Or check out the branch ${_arm_branch:-of the merge request} to use a Test Discipline token. A plain push without auto-merge is still allowed." && continue
-    fi
-    # The token's entries are read under the root the token names (proof_tool_token_root, the rule the Stop gate uses):
-    # its .base sidecar, else this repository. Entries are then compared with this repository's changed files, so a root
-    # that is a subfolder of the repository (a solution below its top) is mapped back; a root outside it matches nothing.
-    _tr="$(proof_tool_token_root "$DIM" "$_story" "$_r")"
-    if proof_tool_verify "$DIM" "$_tr" "$_story" && ! proof_tool_verify_sealed "$DIM" "$_tr" "$_story" arm; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} has the right content, but ${PROOF_TOOL_SEAL_REASON} Or let the content ledger settle it: $(proof_tool_coverage_next_step "$_story") A plain push without auto-merge is still allowed." && continue
-    fi
-    if ! proof_tool_verify "$DIM" "$_tr" "$_story"; then
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# (${_list}) and neither the content ledger nor a token settles it for story ${_story}. Ledger: ${LEDGER_REASON}. The usual way: $(proof_tool_coverage_next_step "$_story") Runs add up; then arm again. The old way still works: a valid Test Discipline token (missing here, or a recorded file changed since it was measured). $(proof_tool_coverage_story_run_step "$_story") A plain push without auto-merge is still allowed." && continue
-    fi
-    # Each recorded entry, resolved under the token's root (an absolute one as it is), is compared as a path relative to
-    # this repository; an entry outside it matches none of this repository's files.
-    _rc_top="$(_proof_tool_canon_path "$_r")"
-    _recorded="$(proof_tool_recorded_files "$DIM" "$_tr" "$_story" | while IFS= read -r _e; do
-        [ -n "$_e" ] || continue
-        case "$_e" in /*|[A-Za-z]:/*) _a="$(_proof_tool_canon_path "$_e")" ;; *) _a="$(_proof_tool_join_rel "$_tr" "$_e")" ;; esac
-        case "$_a" in "$_rc_top"/*) printf '%s\n' "${_a#"$_rc_top"/}" ;; esac
-    done)"
-    _missing=()
-    for _f in "${_prod[@]}"; do
-        printf '%s\n' "$_recorded" | grep -cxF -- "$_f" >/dev/null || _missing+=("$_f")
-    done
-    if [ "${#_missing[@]}" -gt 0 ]; then
-        _ml="$(printf '%s, ' "${_missing[@]}")"; _ml="${_ml%, }"
-        defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: the Test Discipline coverage token for story ${_story} does not cover these changed C# files: ${_ml}. get_coverage records a changed file with no executable code (an interface, an enum) by itself, so each file listed here has code the measured run did not cover: add or extend a test that exercises it. $(proof_tool_coverage_next_step "$_story") Pass tree=<this repository> when it is not the bridge's solution root, then arm auto-merge. A plain push without auto-merge is still allowed." && continue
-    fi
+    # The one Test Discipline answer is the bridge's verdict, composed from every source of evidence (host runs, CI
+    # pipelines, imported receipts). This hook judges nothing itself.
+    if ledger_answers_story "$_r" "$_story" "$_judged"; then continue; fi
+    defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# or shell (${_list}) and the bridge's Test Discipline verdict for story ${_story} at ${_judged:0:12} is not authentic: ${LEDGER_REASON}. $(proof_tool_coverage_next_step "$_story") Every passing run, on the host or in CI, adds to the ledger; then arm again. A plain push without auto-merge is still allowed." && continue
 done
 case "${#_ref_repo[@]}" in
     0) : ;;
     1) refuse_coverage "${_ref_repo[0]}" "${_ref_story[0]}" "${_ref_msg[0]}" "${_ref_content[0]}" ;;
-    *) block_state "$(printf '%s ' "${_ref_msg[@]}")This arm is refused in ${#_ref_repo[@]} repositories (${_ref_repo[*]}); a one-shot override names one repository, so it is not used here: settle each with its coverage token." ;;
+    *) block_state "$(printf '%s ' "${_ref_msg[@]}")This arm is refused in ${#_ref_repo[@]} repositories (${_ref_repo[*]}); a one-shot override names one repository, so it is not used here: settle each with runs the ledger records." ;;
 esac
 exit 0

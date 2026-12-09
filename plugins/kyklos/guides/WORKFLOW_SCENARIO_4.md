@@ -5,7 +5,7 @@
 > Before we explore the workflow and rules of this specific scenario, this is a memento of [the cardinal rules of the Kyklos SSDLC workflow](WORKFLOW.md):
 > - Rule 1: The deliverable is on the remote, and merged
 > - Rule 2: No commit of the story is left behind
-> - Rule 3: The evidence describes the merged result
+> - Rule 3: Every source of evidence adds up
 > - Rule 4: The review saw the finished code
 > - Rule 5: A merge request merges itself, and only on the merged result
 
@@ -62,7 +62,7 @@ flowchart TD
   a commit in `Repo/` is judged by the source's own settings, read from the companion's [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches).
 - **Secrets.** The companion push credential reaches only the companion; a source push credential exists only if the project gives one. The [Bridge](COMPONENTS.md#kyklos-bridge) reads both projects on GitLab with its own
   tokens.
-- **Signatures.** The tokens record the tree they measured (the source, not the companion), and the close checks them against the host's copy of the source as merged.
+- **Signatures.** The test evidence is recorded for the source's content (not the companion's), from the host's runs on the source and from the source's pipelines, and the close reads its verdict for the source change.
 - **When the checks run.** At each write (no internal reference or agent file may enter a public source), each commit and push, and at the close.
 - **What a failure causes.** A commit left in the source checkout, or a source change not merged on the source's trunk, keeps the story open.
 - **Impact on the user.** The person commits or pushes in the source when the agent may not, and the story waits for them (it is recorded as blocked on the person).

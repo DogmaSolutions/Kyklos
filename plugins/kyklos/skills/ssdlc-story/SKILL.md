@@ -117,7 +117,7 @@ story file list <id>                                             # the files an 
 story file get <id> <file> [--note <n>] [--out <path>] [--force]  # download one into the workspace; <file>: name, upload path or link; SHA-256 checked
 story file attach <id> <path> [--note <n> | --new-note [--text <t>]]  # upload a workspace file; the bridge writes GitLab's link (description by default)
 story file replace <id> <file> <path> / story file delete <id> <file>  # the stored copy goes too unless another place links it
-story attach-coverage <id> <bashcov report or folder> [--tree <host tree>]  # SHELL coverage receipt (see below)
+story attach-coverage <id> <bashcov report or folder> [--tree <host tree>]  # SHELL coverage into the content ledger (see below)
 story set <id> status=Todo --reopen --reason "<why>"             # reopen a CLOSED story: explicit + explained
 story reopen-root-cause <id> --reason "<why>" | --file <f>        # record why an ALREADY reopened story was reopened
 story proof <id> --draft --branch <deliverable>                  # bridge mode on: assemble the proof from the evidence the bridge holds
@@ -135,10 +135,9 @@ story epic close|reopen|delete|archive <E0N>                     # close: all is
 story set <id> epic=<E0N>                                        # MOVE a story to another (open) epic
 ```
 
-**Shell coverage receipt.** `story attach-coverage` sends the report to the bridge, which posts one comment on the
-story and records the receipt's fingerprint in the Test Discipline token; link the printed archive in the Test
-Discipline row. A .NET receipt is posted by the bridge's own coverage run (`get_coverage` / `run_tests` with `story`).
-The close refuses a PROVEN Test Discipline row that does not link the latest receipt of each kind the change needs.
+**Shell coverage.** `story attach-coverage` sends a bashcov report to the bridge, which adds its facts to the content
+ledger, beside the facts of the bridge's own .NET runs and of the branch's CI pipelines. The close reads one Test
+Discipline verdict from that ledger (`test_facts` shows it line by line); no receipt is linked in the row.
 
 **Epics: only through these commands or the bridge's epic verbs** (`epic_list`, `epic_get`, `epic_set`, `epic_close`,
 `epic_reopen`, `epic_delete`, `epic_archive`; move a story with `story_field_set` field `epic`). An epic is a GitLab

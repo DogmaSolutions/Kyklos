@@ -5,7 +5,7 @@
 > Before we explore the workflow and rules of this specific scenario, this is a memento of [the cardinal rules of the Kyklos SSDLC workflow](WORKFLOW.md):
 > - Rule 1: The deliverable is on the remote, and merged
 > - Rule 2: No commit of the story is left behind
-> - Rule 3: The evidence describes the merged result
+> - Rule 3: Every source of evidence adds up
 > - Rule 4: The review saw the finished code
 > - Rule 5: A merge request merges itself, and only on the merged result
 
@@ -42,7 +42,7 @@ flowchart TD
     H --> PL{"Pipeline"}
     PL -->|"red"| C
     PL -->|"green"| M["GitLab merges the request"]
-    M --> CL{"story close: rules 1 to 5<br/>on the merged result"}
+    M --> CL{"story close: rules 1 to 5,<br/>evidence from every source"}
     CL -->|"pass"| D["Closed"]
     CL -->|"fail"| X2["Refused, findings listed"]
 ```
@@ -50,7 +50,7 @@ flowchart TD
 - **Files and resources.** As in [Scenario 1](WORKFLOW_SCENARIO_1.md); the push comes from the person's machine or from the [push-authorised session](INFRASTRUCTURE_SESSION.md).
 - **Secrets.** The container holds a push credential only if one is configured; the push rule refuses the push anyway while [`KYKLOS_CI_MONITOR`](WORKFLOW.md#greppable-opt-out-switches) and `KYKLOS_ALLOW_PUSH` are unset. The person
   pushes with their own credential.
-- **Signatures.** The tokens are made on the host before the push and checked at the close against the merged files; a person's push does not change them unless the files change.
+- **Signatures.** The evidence is recorded on the host before the push (and by the pipeline after it) and read at the close; a person's push, or a trunk that moved meanwhile, does not change it unless the story's files change.
 - **When the checks run.** The push rule at the agent's attempt; the close only after the merge.
 - **What a failure causes.** The story cannot close before the person's push and the merge (rules 1 and 2); the remote rows stay open. A blocked story does not stop the agent's turn: the blocker
   is recorded on the story and re-checked at every Stop.

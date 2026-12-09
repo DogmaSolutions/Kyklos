@@ -5,7 +5,7 @@
 > Before we explore the workflow and rules of this specific scenario, this is a memento of [the cardinal rules of the Kyklos SSDLC workflow](WORKFLOW.md):
 > - Rule 1: The deliverable is on the remote, and merged
 > - Rule 2: No commit of the story is left behind
-> - Rule 3: The evidence describes the merged result
+> - Rule 3: Every source of evidence adds up
 > - Rule 4: The review saw the finished code
 > - Rule 5: A merge request merges itself, and only on the merged result
 
@@ -21,7 +21,7 @@ The story's kind decides which rows it must prove (see the [Proof Table](PROOF.m
 - An **analysis** story proves Completeness and Adversarial Review. When it changes no files, the close has no deliverable to check on the remote; the [Bridge](COMPONENTS.md#kyklos-bridge) leaves Completeness open, and the agent
   fills it with evidence of where each item of the specification is answered.
 
-Both kinds (and *ops* stories) carry **no [coverage receipt](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt)**, and the review timing of rule 4 does not apply to them.
+Both kinds carry **no [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) row**, and the review timing of rule 4 does not apply to them.
 They still need an [adversarial review](ADVERSARIAL_REVIEW.md), and they must have moved past the
 Design phase before they can close.  
 
@@ -52,7 +52,7 @@ flowchart TD
 
 - **Files and resources.** The documents in the repository, or the story's own notes for an analysis.
 - **Secrets.** As in the other scenarios; nothing specific to these kinds.
-- **Signatures.** The [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked) is checked as for every story. A [Documentation](PROOF_DIMENSION_DOCUMENTATION.md) token is needed only when source code changed too; no [coverage receipt](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt) exists for these kinds.
+- **Signatures.** The [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked) is checked as for every story. A [Documentation](PROOF_DIMENSION_DOCUMENTATION.md) token is needed only when source code changed too; no Test Discipline evidence is asked of these kinds.
 - **When the checks run.** At the push and merge of the documents, and at the close. Rule 4's review timing does not apply.
 - **What a failure causes.** A public document that carries internal details is refused by the lint; the close is refused until the documents are merged.
 - **Impact on the user.** None in the normal flow. See the [Documentation](PROOF_DIMENSION_DOCUMENTATION.md), [Completeness](PROOF_DIMENSION_COMPLETENESS.md) and

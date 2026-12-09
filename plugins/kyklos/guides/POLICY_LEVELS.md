@@ -192,7 +192,7 @@ own tests. A section's identifier names the whole section, its rules included.
 | `testing.no-pre-existing-failures` | rule | No pre-existing failures | `kyklos-zero-failures-gate` (no off-switch) |
 | `testing.proven-where-it-runs` | rule | Proven where it runs, not only where it is built. |  |
 | `testing.repeat-under-load` | rule | Repeat under load (only where timing can matter). |  |
-| `testing.prove-merged-result` | rule | Prove the merged result. |  |
+| `testing.evidence-composes` | rule | Evidence composes; it is never thrown away. (former identifier `testing.prove-merged-result`, kept as an alias) |  |
 | `testing.tests-can-fail` | rule | FAIL | `kyklos-test-quality-guard` (no off-switch) |
 | `testing.mutation-opt-out` | rule | Mutation testing runs by default; a project may opt out. |  |
 | `testing.mutation-where-it-matters` | rule | Mutation testing only where it matters. |  |

@@ -1025,64 +1025,8 @@ Author each dimension in the story body. $(_done_gate_exception)"
       [ -n "$_clcp" ] && die "close: refusing — correlation gate: $_clcp"
     fi
   fi
-  # Test Discipline token AT CLOSE, judged at the story's OWN result (its branch head, or its merge into the trunk),
-  # never at whatever commit the shared checkout sits on: from the trunk the old Stop-time check compared the token
-  # with another story's state or skipped it, so a story closed on a stale token. A proof-content check, so it sits
-  # behind the same --no-proof-gate migrate escape; the owner's override label is the tracker exception.
-  if [ "$no_proof" -eq 0 ]; then
-    require_lib "$HERE/../../hooks/lib/proof-tool-gate.sh" proof_tool_close_finding proof_receipt_close_finding proof_tool_limit_accepted \
-      || die "close: refusing — cannot load $HERE/../../hooks/lib/proof-tool-gate.sh completely (see above), so the Test Discipline token cannot be judged" 1
-    if command -v proof_tool_close_finding >/dev/null 2>&1; then
-      local _tdp _tdv _tdf
-      _tdp="$(backend_proof_read "$dir" "$handle" 2>/dev/null || true)"
-      _tdv="$(proof_verdict_class "$(printf '%s' "$_tdp" | awk -F'|' 'NF>=3 && $2 ~ /Test Discipline/ {print $3; exit}')" 2>/dev/null || true)"
-      # A row citing a tool-limit note the owner accepted (judged by the bridge) needs no coverage token: the note is the
-      # evidence, and the receipt check below still judges it.
-      local _tdrow; _tdrow="$(printf '%s' "$_tdp" | awk -F'|' 'NF>=3 && $2 ~ /Test Discipline/ {print; exit}')"
-      if [ "${STORY_BACKEND:-local}" = gitlab ] && proof_tool_limit_accepted "$_tdv" "$(basename "$handle")" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)" "${STORY_GITLAB_PROJECT:-}" "$_tdrow" "${5:-}" 2>/dev/null; then
-        _tdf=""
-      else
-      _tdf="$(proof_tool_close_finding "Test Discipline" "$_tdv" "$(proof_source_root "$(dirname "$dir")" 2>/dev/null)" "$(basename "$handle")" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)" "${5:-$(backend_get_field "$dir" "$handle" Branch 2>/dev/null || true)}" 2>/dev/null | head -1 || true)"
-      fi
-      [ -n "$_tdf" ] && die "close: refusing — $_tdf $(_done_gate_exception)"
-    fi
-  fi
-  # Coverage FLOOR AT CLOSE, on every backend and for every kind of change: the bridge reads the coverage figure the row
-  # declares and judges it against the story's own floor or the project floor (hooks/lib/coverage-floor-call.sh). The plugin
-  # compares nothing itself, so a story that needs no receipt (a script coverage cannot measure, a local story) is judged
-  # all the same, and a close the bridge cannot answer is refused. Behind the same --no-proof-gate migrate escape.
-  if [ "$no_proof" -eq 0 ]; then
-    require_lib "$HERE/../../hooks/lib/coverage-floor-call.sh" proof_floor_close_finding \
-      || die "close: refusing - cannot load $HERE/../../hooks/lib/coverage-floor-call.sh completely, so the coverage floor cannot be judged" 1
-    require_lib "$HERE/../../hooks/lib/proof-tool-gate.sh" proof_receipt_call \
-      || die "close: refusing - cannot load $HERE/../../hooks/lib/proof-tool-gate.sh completely, so the coverage floor cannot be judged" 1
-    local _flp _flrow _flv _flm _flf
-    _flp="$(backend_proof_read "$dir" "$handle" 2>/dev/null || true)"
-    _flrow="$(printf '%s' "$_flp" | awk -F'|' 'NF>=3 && $2 ~ /Test Discipline/ {print; exit}')"
-    _flv="$(proof_verdict_class "$(printf '%s' "$_flrow" | awk -F'|' '{print $3}')" 2>/dev/null || true)"
-    _flm="$(printf '%s' "$_flrow" | awk -F'|' '{print $5}')"
-    _flf="$(proof_floor_close_finding "$_flv" "$(basename "$handle")" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)" "$([ "${STORY_BACKEND:-local}" = gitlab ] && printf '%s' "${STORY_GITLAB_PROJECT:-}")" "$_flm" 2>/dev/null | head -1 || true)"
-    [ -n "$_flf" ] && die "close: refusing - $_flf $(_done_gate_exception)"
-  fi
-  # Coverage receipt AT CLOSE: a PROVEN Test Discipline row must link the receipt (the comment each coverage run posts on
-  # the story, with its compressed report set) that the story's signed token records, for each kind of code the cited
-  # change touches (C#: the bridge's run; shell: story attach-coverage). The bridge judges it (coverage_receipt_check),
-  # with the same rule as its own story_close. Receipts live on the tracker issue, so only the gitlab backend has them;
-  # a documentation, analysis or ops story is exempt by its kind. Behind the same --no-proof-gate migrate escape.
-  # [CySec] Prevents CWE-636 "Not Failing Securely": require_lib above names the receipt check, so a library that lost
-  # it refuses the close instead of skipping the check without a word.
-  if [ "$no_proof" -eq 0 ] && [ "${STORY_BACKEND:-local}" = gitlab ]; then
-    command -v proof_receipt_close_finding >/dev/null 2>&1 \
-      || die "close: refusing — the coverage receipt check (proof_receipt_close_finding) is not loaded, so the Test Discipline receipt cannot be judged" 1
-    local _rcp _rcv _rcrow _rccited _rcf
-    _rcp="$(backend_proof_read "$dir" "$handle" 2>/dev/null || true)"
-    _rcrow="$(printf '%s' "$_rcp" | awk -F'|' 'NF>=3 && $2 ~ /Test Discipline/ {print; exit}')"
-    _rcv="$(proof_verdict_class "$(printf '%s' "$_rcrow" | awk -F'|' '{print $3}')" 2>/dev/null || true)"
-    _rccited="${5:-}"
-    [ -n "$_rccited" ] || _rccited="$(backend_get_field "$dir" "$handle" Branch 2>/dev/null || true)"
-    _rcf="$(proof_receipt_close_finding "$_rcv" "$(basename "$handle")" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)" "${_GL_PID:-${STORY_GITLAB_PROJECT:-}}" "$_rcrow" "$_rccited" 2>/dev/null | head -1 || true)"
-    [ -n "$_rcf" ] && die "close: refusing — $_rcf $(_done_gate_exception)"
-  fi
+  # Test Discipline is not judged here: its one verdict is the bridge's (the content ledger, through verify_proof_token),
+  # asked by the bridge's own story_close and by the stop and merge guards, never a second time by this tool.
   # Pre-implementation-phase gate — a story still in ssdlc:phase::Requirements|Design at close never
   # advanced to Implementation/Testing (the automatic advances are owned by hooks/kyklos-phase-advance.sh), so no
   # work was committed under it and closing it is incoherent with the SSDLC lifecycle (the on-close auto-advance to

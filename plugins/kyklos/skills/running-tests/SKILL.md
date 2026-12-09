@@ -80,19 +80,16 @@ In a companion topology the story lives in the companion and its deliverables in
 evidence belongs to the companion's story project, and the proof cites the deliverables with the source project's path
 (`group/project!<n>`, `group/project@<branch>`).
 
-## Large suites: earn the Test Discipline evidence through the ledger
+## Earn the Test Discipline evidence through the ledger
 
-For a large suite (dozens of test projects) the default way to earn the story's Test Discipline evidence is the
-**content ledger route**, not a whole-suite run with `story`: call `test_facts` for the story (it names the test
-projects that reach the changed lines and gives the call), then `get_coverage` WITHOUT `story` and with `projects`
-(the named test projects; a `projects` run builds and starts only those), and repeat `test_facts` until it answers
-`gap 0, expired 0`. Runs add up, so each run measures only what is still open. A whole-suite run with `story` (the
-token route) is for small suites, or for a suite whose committed run settings declare test shards; the bridge refuses
-it before anything runs when the recorded durations of the test projects say it cannot fit the run's time limit, and
-says so. A long suite always runs as short shard runs, one call per shard, and a time limit is never raised to fit a
-long run. In a tree that declares test shards, each `run_tests` call with `story` and no filter runs ONE shard (the
-next one not yet kept at the story's head) and answers `SHARDS-REMAINING` with the shards left: repeat the same call
-once per shard; the call that runs the last shard issues the token. Never pass a larger `timeoutMinutes` instead.
+The story's Test Discipline evidence is the **content ledger**, and every source adds to it: the bridge's runs on the
+host and the branch's CI pipelines. Call `test_facts` for the story (it names the test projects that reach the changed
+lines and gives the call), then `get_coverage` WITHOUT `story` and with `projects` (the named test projects; a
+`projects` run builds and starts only those), or let the branch's pipeline run, and repeat `test_facts` until the
+changed-line floor is reached. Runs add up, so each run measures only what is still open, and a trunk that moves
+meanwhile throws nothing away. A long suite always runs as short shard runs, one call per shard, and a time limit is
+never raised to fit a long run: each shard's passing run adds its facts on its own, and no call has to be the last.
+Never pass a larger `timeoutMinutes` instead.
 Shard a long suite by declaring its test shards (`CoverageShards` in the committed run settings), and test a change by
 the scoped route by default: `test_facts` names the test projects that reach the changed lines, and `run_tests` or
 `get_coverage` with those `projects` runs only them; every test launch prints a one-line shard check (in the bridge's

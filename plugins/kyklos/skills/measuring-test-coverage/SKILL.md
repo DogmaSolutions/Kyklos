@@ -48,8 +48,8 @@ scores exactly its cyclomatic complexity; an uncovered complex method explodes (
 coverage = 110). It needs no extra tooling — the **cobertura** report already carries per-method `complexity`
 and line-rate, so compute it straight from there:
 
-- The score is computed by the **KyklosBridge**, by the same host run that measures coverage and mints the Test
-  Discipline token: **`get_coverage` reports `crap`** (the gate outcome, the project threshold from
+- The score is computed by the **KyklosBridge**, by the same host run that measures coverage and records
+  its ledger facts: **`get_coverage` reports `crap`** (the gate outcome, the project threshold from
   `.claude/standards.env` `CRAP_THRESHOLD`, the maximum and the worst methods, honouring a committed
   `crap-triage.txt`). Cite that max CRAP (+ the worst method) in the Test Discipline Proof row, alongside
   coverage and the mutation score.
@@ -98,27 +98,23 @@ Discipline / Risk Assessment Proof rows when a high-CRAP method is accepted rath
     going on the host in the meantime, so nothing is lost. Repeating the same `get_coverage` call joins the run already
     queued or going rather than starting a second one. Reports are saved under `reportDir`
     (`.kyklos/coverage/<jobId>` in the solution) for `copy_file` or direct reading.
-  - **Measure before you arm auto-merge:** arming auto-merge on a change that touches production C# needs the
-    content ledger to show every changed C# line of the story run by a passing test at the commit being armed
-    (`test_facts` for the story: `gap 0, expired 0`), the same answer the close reads. Get there with `get_coverage`
-    WITHOUT `story` and a `filter` over the tests that run the changed lines; runs add up, so run only what covers the
-    remaining GAP lines. For a large suite this is the DEFAULT route: take the test projects `test_facts` names and run
-    `get_coverage` WITHOUT `story` and with `projects` (only those projects are built and started), then `test_facts`
-    again. A Test Discipline token from a whole-suite `get_coverage` with `story` is for small suites or declared test
-    shards (the bridge refuses it before anything runs when the recorded durations of the test projects put it above
-    the run's time limit); it is still accepted
-    (`hooks/kyklos-automerge-coverage-guard.sh` refuses the arm when neither settles it; off switch for the ledger
-    path only: `KYKLOS_AUTOMERGE_LEDGER=off`). A plain push to let CI run is still fine.
+  - **One verdict, every source.** Test Discipline has one answer: the bridge's content ledger, which every passing
+    run adds to (host runs, the branch's CI pipelines, bashcov reports handed over with `story attach-coverage`). A
+    line counts when any of them ran its current content; the sources never disagree, and a moving trunk never throws
+    evidence away. The story passes when the share of changed lines run reaches the changed-line floor of its Proof
+    Discipline. Arming auto-merge, the stop check and the close all read that same verdict
+    (`hooks/kyklos-automerge-coverage-guard.sh` refuses the arm when it is not `authentic`).
+  - **The route to evidence:** call `test_facts` for the story; it names the gap lines and the test projects that
+    reach them. Run `get_coverage` WITHOUT `story` and with `projects` set to those (only those projects are built and
+    started), or with a `filter` over the tests that run the gap lines; or let the branch's pipeline run. Runs add up,
+    so run only what covers the remaining GAP lines, then `test_facts` again. A plain push to let CI run is fine.
   - **Short runs only.** A long suite always runs as short shard runs, one call per shard, and a time limit is never
-    raised to fit a long run. Where the committed run settings declare test shards, each `get_coverage` call with
-    `story` and no filter runs ONE shard, the next one not yet kept at the story's head, and answers
-    `SHARDS-REMAINING` naming the shards left: repeat the same call once per shard; the call that runs the last shard
-    combines them and issues the token. A run that reached its limit is split, never given a larger `timeoutMinutes`.
-  - **Bind the proof token to your story (small suites and declared shards; a large suite uses the ledger route above):**
-    pass `story` (e.g. `42`). Without it the Test Discipline token takes
-    its story from the branch name or last commit, which finds none on a trunk such as `develop`. The result's
-    `proofToken` field says whether a token was issued and, if not, why. A token is issued only for a GREEN run:
-    fix the failures and measure again.
+    raised to fit a long run. Each shard's passing run adds its facts on its own; no call has to be the last one, and
+    one shard that reaches the changed lines is enough. A run that reached its limit is split, never given a larger
+    `timeoutMinutes`.
+  - **Naming the story is optional.** A run given `story` (e.g. `42`) measures exactly like any other run and then
+    answers with the story's Test Discipline verdict. Only a GREEN run records facts: fix the failures and measure
+    again.
   - **Fixtures a project leaves out of coverage runs:** a project whose fixtures run their code in another process
     (no coverage can be captured from them) lists them in the bridge setting `KYKLOS_BRIDGE_COVERAGE_EXCLUDED_FIXTURES`. They
     are left out of `get_coverage` runs only (never `run_tests`), the result names them so the figure is never read as

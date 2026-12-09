@@ -176,8 +176,9 @@ finds what the author cannot. But a review only counts if it is real: an agent u
 **A realistic case.** The "Retry Export" story is ready; its tests pass. The reviewer's round 1 finds **F1, major**: the
 wait between attempts ignores the cancellation token, so stopping the service during a wait leaves the export running for
 up to 4 seconds; it adds the test `A_shutdown_during_a_wait_ends_the_export_at_once`, expected to fail. The author fixes
-it and pushes. The close is now refused by the freshness check (*"the [adversarial review](ADVERSARIAL_REVIEW.md) is not newer than the newest work
-the remote received"*): the fix itself has not been reviewed. Round 2 reviews the pushed fix, finds nothing, and its token
+it and pushes. The close is now refused by the freshness check (*"code the tests measure changed after the [adversarial review](ADVERSARIAL_REVIEW.md)
+the proof presents"*): the fix itself has not been reviewed. Only the story's own commits count: a merge of the trunk,
+which brings other people's work, never makes a review stale. Round 2 reviews the pushed fix, finds nothing, and its token
 goes into the row. Had the author instead edited round 1's report to read "no findings", its SHA-256 would no longer match
 the body the Bridge kept, and the token would not verify.
 

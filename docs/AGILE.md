@@ -51,8 +51,9 @@ Requirements → Design → Implementation → Testing → Deployment → Review
 - **Reviewing.** Before a change merges, a fresh reviewer, ideally another model, attacks it: blast radius, real external behaviour, behaviour under load, and at least one new test meant to break it.
   The review is posted to the story with a content-bound token, so it cannot be faked or reused (see [Adversarial reviews](ADVERSARIAL_REVIEW.md)).
 - **Merging.** A change merges only on a green pipeline over the merged result (see [CI](CI.md)). When two stories touch the same files, they merge one after the other, and both test suites run on the combined result.
-- **Closing.** The story closes only when its [Proof Table](PROOF.md) is complete and every gate agrees, and only once its change is **merged into the trunk on the remote**: the close certifies
-  the merged result, never a local or merely pushed branch (see [The Kyklos Workflow](WORKFLOW.md)).
+  That is merge safety, and it is separate from the story's test evidence, which every source (host runs and CI pipelines) adds to and a moving trunk never invalidates.
+- **Closing.** The story closes only when its [Proof Table](PROOF.md) is complete and every gate agrees, and only once its change is **merged into the trunk on the remote**: a local or merely pushed
+  branch never closes a story (see [The Kyklos Workflow](WORKFLOW.md)).
 - **Grouping.** Stories are aggregated into **Epics**: an epic is a theme with a goal and, optionally, start and due dates; progress is read per epic, and an epic closes only when all its stories are
   closed. On [GitLab](https://about.gitlab.com/) every story must belong to an epic; with the [file storage](STORAGES.md#file-system-storage-for-standalone-and-offline-use), leaving a story ungrouped must be an explicit choice, never an accident.
 

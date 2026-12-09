@@ -20,7 +20,7 @@ of a status or phase label is refused, because each scope must hold exactly one 
 | `ssdlc:phase::` | `Requirements`, `Design`, `Implementation`, `Testing`, `Deployment`, `Review`           | where the story is in the SSDLC; moving backwards needs a recorded reason, and a story nobody has started cannot pass Design |
 
 Phases advance on their own, by the Kyklos workflow rules, at lifecycle events: a commit on the story's branch moves the story to Implementation, a push to Testing, the close to Review. The story's specification lives in the issue
-description; proofs, reviews, [coverage receipts](PROOF_DIMENSION_TEST_DISCIPLINE.md#shell-scripts-the-token-and-the-coverage-receipt) and the [risk register](PROOF_DIMENSION_RISK_ASSESSMENT.md) are posted as marked notes on the issue, where people can read them.
+description; proofs, reviews and the [risk register](PROOF_DIMENSION_RISK_ASSESSMENT.md) are posted as marked notes on the issue, where people can read them.
 
 ### Adoption of existing issues
 

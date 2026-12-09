@@ -4,8 +4,10 @@
 
 **Test Discipline** is the row of the [Proof Table](PROOF.md) that answers the question agents most often answer falsely:
 *"did the tests really run the code this story changed, and do they pass?"*. Kyklos never takes the agent's word for it.
-The [Kyklos Bridge](COMPONENTS.md) runs the tests itself on the host, records which changed lines a passing run executed,
-signs that record with a key the agent never sees, and the close of the story asks the Bridge, not the agent. The row also
+The [Kyklos Bridge](COMPONENTS.md) keeps one record of which lines passing test runs executed, fed by every source it can
+read: its own runs on the host and the CI pipelines of the story's branch. Each source is optional, at least one is
+needed, and their facts add up. The record is signed with a key the agent never sees, and every gate (the proof draft,
+the arm of a merge request, the end of the agent's turn and the close) asks the Bridge for one verdict, not the agent. The row also
 carries the highest [CRAP score](WORKFLOW.md#glossary) of the changed code, the mutation statement and, for tests that
 depend on timing, how many times they passed in a row under CPU load.
 
@@ -16,9 +18,10 @@ not carry it.
 ## What it checks
 
 1. **The changed lines ran under a passing test run.** Every executable line the story changed (for C#: every statement;
-   for shell scripts: every line that holds a command) was executed by a green test run of the [Bridge](COMPONENTS.md#kyklos-bridge), on the exact content
-   the story ships. A line no passing run executed is a **gap**; a line whose covering test changed since it ran is
-   **expired** and counts as a gap. By default no gap is allowed.
+   for shell scripts: every line that holds a command) was executed by a passing test run, on the [Bridge](COMPONENTS.md#kyklos-bridge) or in CI,
+   on the exact content the story ships. A line no passing run executed is a **gap**; a line whose covering test changed
+   since it ran is **expired** and counts as a gap. The share of changed lines that ran must reach the story's
+   changed-line floor (`Min Changed-Line Coverage` in its [Proof Discipline](PROOF.md#the-owners-proof-discipline), 100 % for a new story).
 2. **The code is not too complex for its tests.** The highest [CRAP score](WORKFLOW.md#glossary) of the changed methods stays under the project's
    ceiling. CRAP combines complexity and coverage (`complexity² × (1 − coverage)³ + complexity`), so complex code has to be
    either simplified or tested more.
@@ -31,8 +34,8 @@ not carry it.
 **Supported languages and tools.** **C# on .NET** is measured completely: the [Bridge](COMPONENTS.md#kyklos-bridge) runs the
 NUnit, xUnit or MSTest tests (on VSTest or Microsoft.Testing.Platform), collects coverage with coverlet (`coverlet.collector`,
 or `coverlet.MTP` / `Microsoft.Testing.Extensions.CodeCoverage` on Microsoft.Testing.Platform), computes the CRAP score from
-it and runs mutation testing with Stryker.NET. **Bash scripts** (`.sh`, `.bash`) get line coverage with bashcov in the agent's
-container, with no CRAP score and no mutation testing. **Every other language** (PowerShell, F#, Visual Basic, JavaScript,
+it and runs mutation testing with Stryker.NET. **Bash scripts** (`.sh`, `.bash`) get line coverage with bashcov, in the agent's
+container or in CI, with no CRAP score and no mutation testing. **Every other language** (PowerShell, F#, Visual Basic, JavaScript,
 TypeScript, Python, ...) is not measured: its lines are not story lines, and the row rests on the evidence the agent cites; a
 JavaScript, TypeScript or Scala change near a security annotation still makes a mutation run due, which the agent runs with
 the project's own Stryker tool. The full list is in [Supported languages and tools](SUPPORT_MATRIX.md).
@@ -41,18 +44,29 @@ the project's own Stryker tool. The full list is in [Supported languages and too
 
 ### The content ledger: what the Bridge records after every passing run
 
-The evidence for C# code is the **content ledger**: a host-side file in which the [Bridge](COMPONENTS.md#kyklos-bridge) writes, after each of its own
-passing coverage runs, one fact per source file the run's coverage report names. It has one second source: a CI pipeline
-whose reports the Bridge has verified (see [Coverage measured in CI](#coverage-measured-in-ci-coverage_receipt_ci)).
+The evidence for C# code and shell scripts is the **content ledger**: a host-side file in which the [Bridge](COMPONENTS.md#kyklos-bridge) writes one fact
+per source file a passing run's coverage report names. Every source of evidence writes to it, and nothing else answers
+Test Discipline:
+
+- the Bridge's own passing coverage runs on the host (a whole run or a single shard);
+- a CI pipeline whose reports the Bridge has verified (see [Coverage measured in CI](#coverage-measured-in-ci-coverage_receipt_ci));
+- the bashcov report of shell suites run in the agent's container (see [Shell scripts](#shell-scripts-bashcov-reports));
+- a receipt archive imported from another computer (see [Where the evidence lives](#where-the-evidence-lives-and-what-a-team-shares)).
+
+The sources never disagree: a line counts as run when any of them ran it, and no source removes another's fact.
 
 - **What a fact holds:** the file's content identity (its git blob hash, computed with the repository's own clean filters, so
   a Windows checkout with CRLF line ends and the committed LF file have one identity), the executable lines of that
   content, the lines the run executed, the test files the run used (each with its own content hash), the run's id and time,
   and a signature.
-- **Keyed by content only.** No branch, commit, path or project is part of the key. A branch switch, a merge of the trunk, a
-  rename or a documentation change never loses a fact: the same content keeps its facts.
-- **Which runs record facts:** a passing `get_coverage` run (with any test filter, or with `projects`, which measures only the named test projects and is the cheap route: a filter alone still builds and starts every test project; for a large suite it is the default route, and a whole-suite run with the `story` is for small suites or declared test shards, which the Bridge refuses before it starts when the recorded durations of the test projects put it above the run's time limit) and a [`run_tests`](#how-tests-run-on-the-host) run given a `story`,
-  which collects coverage in the same pass. A run that is not green records nothing, and so does a run that leaves one of
+- **Keyed by content only.** No branch, commit, path or project is part of the key. A branch switch, a merge of the trunk,
+  another story's merge, a rename or a documentation change never loses a fact: the same content keeps its facts, however
+  much time passes. Only a change of that content, or of the tests that ran it, does.
+- **Which host runs record facts:** a passing `get_coverage` run (with any test filter, or with `projects`, which measures
+  only the named test projects and is the cheap route: a filter alone still builds and starts every test project) and a
+  [`run_tests`](#how-tests-run-on-the-host) run given a `story`, which collects coverage in the same pass. A run given a
+  `story` measures exactly like any other run and then answers with the story's verdict. Runs add up: each shard of a
+  sharded suite counts on its own, and no run has to be the last one. A run that is not green records nothing, and so does a run that leaves one of
   the processes it started alive after a short grace (a leftover process could still write into the report).
 - **Facts from CI:** [`coverage_receipt_ci`](#coverage-measured-in-ci-coverage_receipt_ci) writes facts for the story's changed
   files from a finished, green pipeline of exactly the tested commit whose expected coverage reports are all present. Each
@@ -136,9 +150,8 @@ In words:
 - **How a fact is signed.** Each ledger line carries an HMAC-SHA256 (a keyed hash) over every field of the fact. Changing a
   single line number, or the content hash, breaks it.
 - **When signatures are checked.** Every time the ledger is read: by [`test_facts`](#the-answer-for-a-story-test_facts), by the Stop check when the agent ends
-  its turn after setting the row, when a merge request is armed (the arm needs zero gaps and zero expired lines for
-  exactly the branch head, with a clean working tree; see [rule 5 of the workflow](WORKFLOW.md#rule-5-a-merge-request-merges-itself-and-only-on-the-merged-result)),
-  and at the close.
+  its turn after setting the row, when a merge request is armed (the arm reads the same verdict for the branch head; see
+  [rule 5 of the workflow](WORKFLOW.md#rule-5-a-merge-request-merges-itself-and-only-on-the-merged-result)), and at the close.
 - **What a failed check causes.** A line whose signature does not verify, that cannot be read, or that this Bridge
   process neither wrote nor found when it first opened the ledger, reads as **absent** and is named in the answer. Its
   changed lines become gaps. Downstream the close is refused with `gaps: <file>:<lines>`, and the arm of the merge request is
@@ -151,46 +164,18 @@ In words:
 The same signing key also signs the adversarial-review token (see [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md))
 and the Bridge's copy of the owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline) section.
 
-### Shell scripts: the token and the coverage receipt
+### Shell scripts: bashcov reports
 
-Shell scripts are measured with bashcov, which runs inside the agent's container. Their evidence therefore travels a
-different, equally sealed path:
+Shell scripts are measured with bashcov, in the agent's container or in a CI job. Their facts go to the same content
+ledger as C#, and the same verdict judges them:
 
-1. The agent runs the suites with bashcov and calls `story attach-coverage`, which hands the coverage report to the [Bridge](COMPONENTS.md#kyklos-bridge)
-   verb `coverage_receipt`. When CI measures the scripts with bashcov, [`coverage_receipt_ci`](#coverage-measured-in-ci-coverage_receipt_ci)
-   takes the reports from the pipeline instead.
+1. In the container, the agent runs the suites with bashcov and calls `story attach-coverage`, which hands the coverage
+   report to the [Bridge](COMPONENTS.md#kyklos-bridge) verb `coverage_receipt`. When CI measures the scripts with bashcov, the Bridge reads the
+   reports from the pipeline instead (see [Coverage measured in CI](#coverage-measured-in-ci-coverage_receipt_ci)).
 2. The Bridge reads the story's changed scripts and their text itself, from the tree it serves (never from what the agent
-   claims), builds the **coverage receipt** (a summary, the changed files' line-by-line coverage and the compressed report
-   set), posts it as **one comment on the story**, and records the archive's SHA-256 fingerprint, the comment's id and the
-   upload's address in the story's **Test Discipline token**.
-3. The token is a small file in the Bridge's state folder, kept per project and per story. Its text holds the changed
-   files with their change fingerprints and the receipt record, and an HMAC-SHA256 under the same signing key over all of
-   it. Editing a recorded file afterwards makes the token stale; changing the receipt record breaks the signature.
-4. At the close the Bridge checks the token's signature, that the row links **exactly** the upload the token records, and
-   downloads the archive again to confirm its SHA-256 still matches. A row that links another archive, an archive that
-   changed, or a comment that was deleted refuses the close (`coverage-receipt`).
-
-The same token and receipt path exists for C# as an opt-out: with the Bridge setting
-`Agile:Proof:TestDisciplineSource=token` a .NET coverage run posts a .NET receipt and mints the token instead of writing
-ledger facts. The default is `ledger`. The setting `Agile:Proof:CoverageReceiptRequired=false` switches the receipt
-requirement off (default on).
-
-On that token path a story is also compared with the trunk commit it started from (its **base**), unless its
-[Proof Discipline](PROOF.md#the-owners-proof-discipline) sets `No-Drop Check: off`. The base figure comes
-from every trustable source of that commit, line by line: the Bridge's own run of the base and, where the Bridge serves
-the project's CI, the coverage reports of a finished, green trunk pipeline of exactly that commit (read as
-[`coverage_receipt_ci`](#coverage-measured-in-ci-coverage_receipt_ci) reads a pipeline). When the Bridge's base run cannot be made, the
-pipeline alone is the base; the base is unknown only when neither exists. The trunk pipeline is read for the base only
-when the story's own figure includes CI evidence, so a figure measured on the host alone is compared with the same base
-as without CI. (A base judged on every production file,
-because the story changes an existing test, reads the Bridge's own run only.) The base has one of three states. A **known green** base is judged by the no-drop rule: no changed line may lose coverage it had there. A **known
-red** base (tests fail there) and an **unknown** base (it could not be measured: no report, no base commit found, a run
-cut at a limit) give a **branch-only** token, recorded as such on the receipt and in the token's answer (`base red: ...`
-or `base unknown: ...; the token is branch-only`), as long as the story's own run is green and runs every changed line
-and the story changes no test (a deleted test can lose coverage of lines the story never touched, which only the
-comparison with the base shows).
-When the story's run leaves a changed line unrun, an unknown base is refused (`BASE-UNMEASURABLE`, naming the lines) and a
-red base is judged by the no-drop rule on the tests that pass there.
+   claims), and writes one signed fact per script the report names, keyed by the script's content.
+3. [`test_facts`](#the-answer-for-a-story-test_facts) and the close then count those lines exactly as C# lines. No receipt
+   has to be linked in the row.
 
 ### Coverage measured in CI: `coverage_receipt_ci`
 
@@ -213,39 +198,24 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
   caps on archive size, file size and report count. A refused pipeline adds nothing. A job that only reported a coverage
   figure and left no report (a gate job that reads the merged report other jobs made and prints its figure) refuses
   nothing: it is named in the answer, and the reports the other jobs left are judged.
-- **On a Bridge whose close reads the content ledger (the default):** the reports become ledger facts of the story's
-  changed files, a line counting as run when any report ran it. Each fact is keyed by the file's content at the
+- **What a pipeline adds:** its Cobertura reports (from .NET and from bashcov) become ledger facts of the story's changed
+  files, a line counting as run when any report ran it. Each fact is keyed by the file's content at the
   pipeline's commit, names the source files of the tests the JUnit results show passed (so it expires when one of them
   changes), is signed with the Bridge's key and marked with the pipeline and its jobs. Nothing is written when a test
   failed or no passed test can be named. [`test_facts`](#the-answer-for-a-story-test_facts) and the close then count those lines exactly as lines
   of a host run. CI facts only ever add: when a file content has any fact of the Bridge's own runs, those alone decide
   which lines are executable and which are expired, so a CI fact can turn a gap into a run line and never a run or
   not-executable line into a gap. A pipeline that cannot be used adds nothing and refuses nothing. `Agile:Proof:ContentLedgerCiFacts=false` turns this off; the verb then refuses, naming the setting.
-- **On a Bridge set to the token source:** the reports, together with this Bridge's own green run of the same head when
-  there is one, go through the same receipt and token step as a story-bound `get_coverage`: same union per line,
-  story-line judgement, C.R.A.P. score and trunk-base comparison; the .NET receipt is posted on the story and the token
-  records it.
 - **Without asking:** whenever a story's coverage is asked (`test_facts`, the proof draft, the close), the Bridge itself
   looks for the newest pipeline of the story head and folds it in once, after the same checks. A pipeline still running
   is named in the answer ("its coverage will count once it finishes: ask again after it ends"), so the agent waits for it
   instead of starting a long host suite; one that cannot be used is named and ignored. Calling `coverage_receipt_ci` is
-  only needed for a pipeline of another commit, or on a Bridge set to the token source.
+  only needed for a pipeline of another commit.
 - **Where a person sees it:** every pipeline read is a step in the Bridge GUI's *Recent steps of this agent*, naming the
   pipeline, its jobs, how many lines it ran and how many of them it added to the host's evidence, or why it was refused.
   Each result (a pipeline folded in, or refused for good) is also one comment on the story, never twice for the same
   pipeline; a pipeline still running gets no comment. The *Coverage facts* page names each run's source (*on this bridge*,
   or *in CI* with the pipeline and its jobs) and can show one source only.
-- **Changed shell scripts:** when the story changes shell scripts, the same verb also builds their shell receipt from the
-  pipeline's bashcov reports, through the same steps as `story attach-coverage`: the scripts and their text come from the
-  Bridge's own tree, a line counts as run when any report ran it, and the receipt is posted on the story and recorded in
-  its token. The outcome says so in its own line and field (`Shell receipt: recorded: ...` or `Shell receipt: refused: ...`,
-  `shellReceipt`), apart from the proof token's; a pipeline whose reports name none of the changed scripts is refused for
-  them, and a run measured with `story attach-coverage` still counts as before. The token keeps one shell receipt, so a
-  pipeline's receipt never replaces one already recorded with a higher figure (more changed lines run) for the same
-  commit: it is refused, the refusal names the commit the recorded receipt measured, and the recorded one stays, because
-  CI evidence only adds. A recorded receipt measured at another commit no longer measures the tree's head and never
-  blocks (an abbreviated commit, at least seven characters, is compared by prefix). One whose commit cannot be told (its
-  receipt comment names none or too short a one, was deleted or could not be read) is kept, and the refusal says why.
 
 ### What the close applies to this row
 
@@ -261,18 +231,18 @@ flowchart TD
     NP -- yes --> X1["Refused: tool-not-pertinent<br/>(not for an ops story)"]
     NP -- no --> M{"PROVEN row carries the<br/>story-line figure and a CRAP score<br/>within the story's limits?"}
     M -- no --> X2["Refused: metrics-format"]
-    M -- yes --> T{"Bridge answer for the change:<br/>C# via the ledger,<br/>shell via the token"}
-    T -- "gaps / unauthentic / stale" --> X3["Refused: tool-token"]
-    T -- authentic --> RC{"Receipt required and bound?<br/>(shell, or the token opt-out)"}
-    RC -- no --> X4["Refused: coverage-receipt"]
-    RC -- yes --> CS{"Change touches a control surface<br/>(hooks, skill scripts, CI files)?"}
+    M -- yes --> T{"Content ledger verdict<br/>for the changed C# and<br/>shell lines (all sources)"}
+    T -- "gaps / unavailable" --> X3["Refused: tool-token"]
+    T -- authentic --> CS{"Change touches a control surface<br/>(hooks, skill scripts, CI files)?"}
     CS -- "yes, no end-to-end run cited" --> X5["Refused: operative-proof"]
     CS -- no --> OK2["Row holds"]
 ```
 
-The checks are judged on the **merged result** (see [rule 3 of the workflow](WORKFLOW.md#rule-3-the-evidence-describes-the-merged-result)):
-the story's own change as it landed on the trunk, read from the remote. Each check acts on the repository the story lives
-in. In a repository the [Bridge](COMPONENTS.md#kyklos-bridge) does not serve, a story check reports *"not judgeable here"*, records the skip and passes no
+The changed lines are the story's own change, read from git objects (the story head against its merge base with the
+trunk); evidence is judged by content (see [rule 3 of the workflow](WORKFLOW.md#rule-3-every-source-of-evidence-adds-up)).
+When the trunk moves after the evidence was recorded, nothing is measured again: only a file whose content the story's
+lines changed (for example through a merge that resolved a conflict) needs a new run, and the answer names it. Each check
+acts on the repository the story lives in. In a repository the [Bridge](COMPONENTS.md#kyklos-bridge) does not serve, a story check reports *"not judgeable here"*, records the skip and passes no
 judgement; a close of a story in a project the Bridge does not serve is refused (`PROJECT-NOT-SERVED`).
 
 ### Tests marked Explicit: evidence is a run that passed
@@ -286,7 +256,7 @@ requirement of the target environment (a real server, real hardware, a real exte
   test, even when it is also marked `[Explicit]`.
 - **`[Explicit]` is accepted.** The plugin no longer refuses it. The spec items its name and its `Category`, `Trait` or
   `Property` tags name (and those of its class) count for the Test Discipline and Completeness rows **only when the content
-  ledger holds a passing run of its test file with the content that file has at the story's merged result**. A test or a
+  ledger holds a passing run of its test file with the content that file has at the story's head**. A test or a
   class carrying the `Explicit` attribute, and a named argument `TestCase(..., Explicit = true)`, are read as Explicit;
   `Explicit = false` is not. A test made Explicit only by one test case's argument still has cases every run selects:
   mark the whole test `[Explicit]`, or move the target-environment case into its own Explicit test in a file of its own.
@@ -312,8 +282,8 @@ Tests that are not marked `Explicit` count exactly as before: their name or tags
   hosts and the coverage collector see it as their `TEMP`/`TMP` (Windows) or `TMPDIR`, so no other run and no cleaner of the
   user's temp folder can delete a file a run is using. It is removed when the run ends.
 - **A run ends at its time limit.** The limit a run asks for (`timeoutMinutes`, else the Bridge's default) bounds the whole
-  run: the build, the tests, and the steps after them (recording the facts, the token step, the receipt). A run that
-  reaches it is stopped wherever it is, and the answer names the limit and the step; nothing it measured earns a token.
+  run: the build, the tests, and the steps after them (recording the facts). A run that reaches it is stopped wherever
+  it is, and the answer names the limit and the step; nothing it measured is recorded.
 - **Host-only values are removed** from the environment of everything the run starts: the signing key, the Bridge's own
   token and settings. A project can name the secrets its own tests need (`KYKLOS_BRIDGE_ENV_SECRETS`); the signing key
   is never among them.
@@ -372,9 +342,8 @@ proof row's text and links (the gate reads the signed note alone); the uploaded 
 
 | Metric | Rule |
 |--------|------|
-| `Story lines (ledger)` or `Story lines (receipt)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; the row's own figure must reach `Min Coverage`. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner lowered its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
+| `Story lines (ledger)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; the row's own figure must reach `Min Coverage`. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner lowered its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
 | `CRAP (max)` | required when the change touches C#; the highest [CRAP score](WORKFLOW.md#glossary) of the changed methods, at or under the project's `CRAP_THRESHOLD` (set in [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) or the [Launcher](COMPONENTS.md#kyklos-launcher) configuration) and under the story's `Max CRAP Score` when the owner set one. A method the project accepted in its `crap-triage.txt` ledger, with a reason, does not fail the run's gate. |
-| `Receipt` | for shell scripts (and for C# under the token opt-out): a link to the attached `coverage-receipt-*` archive, exactly the one the token records. |
 | `Mutation` | the mutation statement: the score and level of the run when one was required, or `Mutation: not required (no security-sensitive code changed)`. A run is required only when a line the branch changed in production code lies within ten lines of a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) security annotation; `mutation-due.sh check` answers which case applies. A story whose Proof Discipline asks a `Mutation Level` needs an attached report at that level whatever the code says ([The Mutation Level](#the-mutation-level)). A project that suspends mutation testing says so instead. |
 | `Repeat under load (<file>)` | for each changed test file that depends on timing, threads, processes, the network, file locks or a browser: the pass count, for example `5/5`. A failing or near-limit repeat means 20 runs and a fix, never a retry. |
 | one metric per specification item the row proves | as for every row: the item's key and the test that proves it. |
@@ -392,6 +361,11 @@ it holds are for the parser's *earlier* content; the new content has none, so [`
 one, and the close passes. Without the ledger the empty-input branch would have shipped untested, and the 96 % would have
 been a figure about different code.
 
+**Why evidence is never thrown away.** The aim is reasonable effort on the purpose of the story, not certifiable
+perfection. A fact is about content, so it stays true while that content stays: re-measuring because the trunk moved, or
+because time passed, would cost hours and prove nothing new. Whether two stories that each pass alone still pass together
+is a question for the merge, which the merge request's pipeline answers (see [The Kyklos workflow](WORKFLOW.md)).
+
 **Why a key the agent never sees.** If the agent could compute the signature, nothing would stop a hand-written fact. Keeping
 the key in the host's credential store and in the [Bridge](COMPONENTS.md#kyklos-bridge) process only means a fact exists only because the Bridge itself
 watched a passing run, or verified, with its own read-only CI access, that a finished green pipeline of exactly that
@@ -403,23 +377,22 @@ the [adversarial review](ADVERSARIAL_REVIEW.md).
 
 | What | Where | Shared? | What it is for |
 |------|-------|---------|----------------|
-| **Content ledger** | `content-ledger/facts.jsonl` in the [Bridge](COMPONENTS.md#kyklos-bridge)'s state folder (`KYKLOS_BRIDGE_STATE_DIR`) | No: each line is signed with the key of the machine whose Bridge wrote it | The C# evidence: which lines of which content passing runs executed. Read by [`test_facts`](#the-answer-for-a-story-test_facts), the arm and the close. |
-| **[Coverage receipt](#shell-scripts-the-token-and-the-coverage-receipt)** | A comment on the story in the issue tracker, with the compressed report set attached; the comment records the archive's SHA-256 | Yes, by construction: everyone who can open the story sees it | The shell evidence (and C# under the token opt-out): figures, line-by-line coverage and full reports. The close downloads the archive again and checks its fingerprint. |
-| **Test Discipline token** | A small file in the Bridge's state folder, kept per project and per story | No: it belongs to the machine whose Bridge signed it | The link between one run and one receipt, and the content of the changed files at that moment, signed. |
-| **Trunk-base cache** | `base-coverage` in the Bridge's state folder | No, on purpose | Used by the receipt path only: coverage runs of the trunk commit a story started from, to compare each changed file with its coverage before the story and to tell which failing tests already failed there. Rebuilt when missing (at most 24 entries, each kept 14 days). Sharing it would let one machine's broken base run judge every developer's stories. |
+| **Content ledger** | `content-ledger/facts.jsonl` in the [Bridge](COMPONENTS.md#kyklos-bridge)'s state folder (`KYKLOS_BRIDGE_STATE_DIR`) | No: each line is signed with the key of the machine whose Bridge wrote it | The one Test Discipline evidence, for C# and shell: which lines of which content passing runs executed, from every source. Read by [`test_facts`](#the-answer-for-a-story-test_facts), the arm and the close. |
+| **CI pipeline reports** | The artifacts of the branch's pipelines on the CI server | Yes: every developer's Bridge can read them | Each Bridge folds a pipeline's reports into its own ledger, so evidence measured in CI counts on every computer without a new run. |
 
-**What this means for a team.** The receipt is shared; the ledger and the tokens are not. A run's receipt also carries
-the ledger lines that run recorded, signed with the key. When every developer's Bridge reads the **same** signing key
-from a shared secrets manager (`KYKLOS_PROOF_KEY_SOURCE=secrets-manager`), the agent on another computer calls
-`coverage_receipt_import` with the story and the receipt comment's note id: the Bridge checks the archive against the
-fingerprint the receipt records and every line against the key (or the previous key), refuses anything else whole, and
-adds the facts to its own ledger, so the story needs no new run there. Without a shared key, the receipt's lines do not
-verify on another computer: that developer runs the covering tests once, which costs time but loses nothing, because
-facts are keyed by content and only the tests that cover the changed lines need to run.
+**What this means for a team.** The ledger is not shared; the evidence behind it can be. A pipeline's reports count on
+every developer's Bridge, because each Bridge reads and checks them itself. A coverage receipt archive already posted on a
+story (a comment with the compressed reports and the signed ledger lines of one run) can be imported on another computer
+when every developer's Bridge reads the **same** signing key from a shared secrets manager
+(`KYKLOS_PROOF_KEY_SOURCE=secrets-manager`): the agent calls `coverage_receipt_import` with the story and the receipt
+comment's note id, the Bridge checks the archive against the fingerprint the comment records and every line against the
+key (or the previous key), refuses anything else whole, and adds the facts to its own ledger. Without either, that
+developer runs the covering tests once, which costs time but loses nothing, because facts are keyed by content and only
+the tests that cover the changed lines need to run.
 
 A shared key keeps the guarantee that matters (the agent never sees the key) and adds an organisational one: everyone
-who can read the shared entry can sign. Committing tokens or ledger files to a repository is not how evidence travels:
-it would add commits and merge conflicts on every measurement, and the issue tracker already holds the receipt. How to
+who can read the shared entry can sign. Committing ledger files to a repository is not how evidence travels: it would
+add commits and merge conflicts on every measurement. How to
 share the key: [Secrets](SECRETS.md#the-proof-signing-key-where-it-comes-from); what else a team shares, and what stays
 on each computer: [Working as a team](TEAMS.md).
 
@@ -442,13 +415,13 @@ edit changes either line.
 
 | Quality Dimension | Verdict | Evidence | Metrics |
 |---|---|---|---|
-| Test Discipline | ✅ PROVEN | Content ledger at the merged result: every changed C# line of `UploadRetry.cs` and `RetryOptions.cs` ran under a passing Bridge run; the timing-dependent `UploadRetryTests` ran 5 times under load (`run_tests` repeat 5, load 4). Mutation: not required (no security-sensitive code changed). | <kbd>Story lines (ledger):</kbd> covered or limited 42 of 42 story lines<br><kbd>CRAP (max, get_coverage):</kbd> 12.0<br><kbd>Repeat under load (UploadRetryTests):</kbd> 5/5<br><kbd>Mutation:</kbd> not required (no security-sensitive code changed) |
+| Test Discipline | ✅ PROVEN | Content ledger at the story head: every changed C# line of `UploadRetry.cs` and `RetryOptions.cs` ran under a passing Bridge run; the timing-dependent `UploadRetryTests` ran 5 times under load (`run_tests` repeat 5, load 4). Mutation: not required (no security-sensitive code changed). | <kbd>Story lines (ledger):</kbd> covered or limited 42 of 42 story lines<br><kbd>CRAP (max, get_coverage):</kbd> 12.0<br><kbd>Repeat under load (UploadRetryTests):</kbd> 5/5<br><kbd>Mutation:</kbd> not required (no security-sensitive code changed) |
 
-**PROVEN (shell scripts, receipt).**
+**PROVEN (shell scripts, host and CI together).**
 
 | Quality Dimension | Verdict | Evidence | Metrics |
 |---|---|---|---|
-| Test Discipline | ✅ PROVEN | bashcov over `test-export-hook.sh`; the Bridge posted the receipt and recorded it in the token. | <kbd>Story lines (receipt):</kbd> covered or limited 31 of 31 story lines<br><kbd>Receipt:</kbd> `coverage-receipt-shell.zip` (attached)<br><kbd>Mutation:</kbd> not required (no security-sensitive code changed) |
+| Test Discipline | ✅ PROVEN | Content ledger at the story head: bashcov over `test-export-hook.sh` in the container ran 27 of the changed lines, the branch's pipeline ran the other 4. | <kbd>Story lines (ledger):</kbd> covered or limited 31 of 31 story lines<br><kbd>Mutation:</kbd> not required (no security-sensitive code changed) |
 
 **UNPROVEN, and what fixes it.**
 
@@ -459,9 +432,7 @@ edit changes either line.
 The fix: run [`test_facts`](#the-answer-for-a-story-test_facts) to see the gap lines and the tests that cover the rest, add the test that reaches lines
 41 to 44 if none does, then run [`get_coverage`](#how-tests-run-on-the-host) without a story and with `projects` set to the test projects `test_facts` names under
 "test projects to measure next" (a filter alone still builds and starts every test project). Runs add up: repeat until
-`test_facts` shows no gap at that commit, then draft the proof again. Where a refusal reads a Test Discipline token, a
-coverage receipt or a test tree's run instead of the ledger, only a run bound to the story makes one: `get_coverage` with
-the `story`, over the whole suite (`projects` is refused together with a story). If those lines
+`test_facts` shows no gap at that commit, then draft the proof again. A green pipeline of the branch counts as well. If those lines
 genuinely cannot run in a test (for example code for another operating system), the owner may accept the gap; the agent
 cannot.
 
@@ -487,8 +458,7 @@ Only people can relax this row, and every relaxation is shown in the row with wh
 - **The owner's [`proof-override`](WORKFLOW.md#the-owners-proof-override-label) label** on the story waives the proof gates of the close; it must name the open item that
   removes the cause of the gap (setting [`Agile:Proof:NamedCauseRequired`](WORKFLOW.md#bridge-owner-settings), on by default).
 - **Project settings** (opt-outs, never the default): `KYKLOS_TOOL_GATE_TEST_DISCIPLINE=0` accepts the verdict without
-  the tool check, `Agile:Proof:TestDisciplineSource=token` uses the token and .NET receipt instead of the ledger, and
-  `Agile:Proof:CoverageReceiptRequired=false` drops the receipt requirement.
+  the tool check, and `Agile:Proof:ContentLedgerCiFacts=false` stops CI pipelines from adding facts.
 
 ## Related pages
 

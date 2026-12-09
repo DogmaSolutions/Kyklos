@@ -16,7 +16,7 @@ local backend); read and write it only through `story proof`.
 
 **Start with the draft: `story proof <id> --draft [--branch "<deliverable>"]`** (the bridge's `proof_draft` verb). The
 bridge fills every row its evidence proves (Test Discipline, Non-Duplication, Documentation, Adversarial Review,
-Completeness: tokens, coverage receipt, verified reviews, the cited change and its pipeline, the changed tests, the
+Completeness: tokens, the content ledger's Test Discipline verdict, verified reviews, the cited change and its pipeline, the changed tests, the
 spec), with links and spec-item citations. A row whose evidence is missing, unreadable or stale stays `UNPROVEN` with
 `OPEN (proof_draft): <what is missing>`; the judgement rows (Security Posture, Defense in Depth, Poka-Yoke, ...) stay
 open with a prompt of what to judge. Then:
@@ -108,8 +108,8 @@ counts toward the required set.
    mutation is tested.
 10. **Configurability** — configuration is defaulted, loaded, validated and overridable; tests prove each,
    including how invalid configuration is rejected.
-11. **Test Discipline** — the story's Test Discipline token holds: **the bridge** issued it only when at least 95 % of
-    the story's lines (for C#, its statements) run under a test or carry a limit; the project's `COVERAGE_THRESHOLD`
+11. **Test Discipline** — the bridge's Test Discipline verdict is `authentic`: the share of the story's changed lines
+    (for C#, its statements) that a passing run executed, on the host or in CI, reaches the story's changed-line floor; the project's `COVERAGE_THRESHOLD`
     holds for CI (see [`measuring-test-coverage`]); and each test would FAIL if its behaviour broke. The row also cites
     the evidence the managed policy's Testing section requires. A story with no
     executable behaviour marks the row NOT_PERTINENT. Coverage is the **floor**; settings live in
@@ -265,22 +265,13 @@ The **Metrics gate** is on by default (opt out with `PROOF_METRICS_GATE=off`; `p
   bridge's. CRAP applies, with `PROOF_TD_CRAP_APPLICABLE` unset, when the story's change (else the recent diff, else
   the tree) holds .NET files; `off` opts out a stack that cannot compute it, `on` forces it. The score must be
   ≤ `PROOF_TD_MAX_CRAP`, else `CRAP_THRESHOLD`, else 30; a present CRAP is always thresholded.
-- **A refused token says GAP or its limit's code first** — a `GAP` needs the missing evidence; `PROCESS-DID-NOT-RUN`
-  and `REPORT-UNREADABLE` are retries after fixing the cause (never put to the owner); a `BASE-UNMEASURABLE` of a
-  green run makes the bridge post a note for the owner to tick, and once ticked the row cites it (`#note_<id>`) as the
-  evidence, with no token and no override (the bridge README, "Every refusal has a class").
-- **The token's coverage question (decided by the bridge only)** — at least 95 % of the story lines (the lines the
-  story's own commits changed; for C#, statements) run under a test or carry a limit: at most 5 % uncovered, rounded
-  down, so under 20 story lines tolerate none; judged per receipt kind (C#, shell), every uncovered line listed. A
-  story's own coverage floor is **obsolete** (`story_field_set` answers so for `coverage-floor`); `coverage_floor_check` (opt-out `PROOF_COVERAGE_FLOOR=off`) only reports.
-  The CI floor `COVERAGE_THRESHOLD` is a different control.
-- **Test Discipline coverage receipt (at the close, default on)** — on the gitlab backend, a PROVEN row of a
-  development story whose change touches C# or measured shell scripts must **link the coverage receipt** of each kind:
-  posted by `get_coverage` / `run_tests` with `story` (.NET) or `story attach-coverage <id> <bashcov report or folder>`
-  (shell), each printing the link, e.g. `<kbd>Receipt (bridge):</kbd> [coverage-receipt-<id>-dotnet-<run>.zip](/uploads/...)`.
-  `coverage_receipt_check` refuses a changed or stale upload, another run's or story's receipt, and a receipt with no
-  figure; link the latest. Documentation, analysis and ops stories are exempt. Opt-out (audited):
-  `PROOF_COVERAGE_RECEIPT=off`.
+- **The Test Discipline verdict (decided by the bridge only)** — one answer, from the content ledger, which every
+  source of evidence feeds: host runs, the branch's CI pipelines, bashcov reports (`story attach-coverage`). It judges
+  the story's changed C# and shell lines together: `authentic` when the share that a passing run executed reaches the
+  changed-line floor of the story's Proof Discipline (`Min Changed-Line Coverage`); `gaps: ...` naming the files and
+  lines (run what `test_facts` names, or let the pipeline run; runs add up); `unavailable: ...` naming the cause (fix
+  it, never put it to the owner). A trunk that moved after the evidence was recorded asks for no new run. No coverage
+  receipt is linked. The CI floor `COVERAGE_THRESHOLD` is a different control.
 - **Non-Duplication report-link** — the cell **links** the scan output: attach it with `story attach <report-file>`
   and paste the link it prints.
 - **Documentation changed-file link** — the cell **links the changed doc file(s)** in the source repository.
