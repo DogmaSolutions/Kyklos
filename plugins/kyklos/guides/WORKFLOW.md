@@ -253,6 +253,7 @@ This section lists **every** kind of override the product offers, from the stron
 | Kind | What it lifts | Who may grant it | How | How long it lasts | How it is audited |
 |---|---|---|---|---|---|
 | [Owner's `proof-override` label](#the-owners-proof-override-label) | most close gates of one story | a person other than the closing agent | a label on the story, plus an `Override cause:` line | while the label stays on the story | the tracker's label history, the cause line, `override_audit` |
+| [Narrower `<dimension>-proof-override` and `<metric>-proof-override` labels](#narrower-override-labels-one-dimension-or-one-metric) | the findings of one proof dimension, or of one Test Discipline metric, of one story | a person other than the closing agent | a label on the story, plus an `Override cause:` line | while the label stays on the story | the tracker's label history, the cause line, the close's answer, `override_audit` |
 | [`push-override` and `merge-override` labels](#the-push-override-and-merge-override-labels) | the push rule, or the merge-on-green rule, for one story's branch | a person other than the agent | a label on the story | while the label stays on the story | the tracker's label history; the answer names it |
 | [`proof-grandfather` label](#the-proof-grandfather-label) | the format rules of a migrated, historical close | a person other than the agent | a label on the story | permanent for that story | the tracker's label history |
 | [The owner's tick on a tool-limit note](#the-owners-tick-on-a-tool-limit-note) | the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) evidence of one story, when the host cannot measure the trunk base | an owner account | ticking the note's accept box | while the story's files stay as measured | the note, its edit record, the named cause |
@@ -361,6 +362,41 @@ The agent runs [`story close <id>`](#how-the-close-checks-the-rules), and the cl
 **Do not use it** to skip a review that found real defects, to close a story whose change never merged, or to make a red pipeline look green. Those are the failures the gates exist to catch:
 a gate's real condition is fixed, not hidden. Setting `Agile:Proof:NamedCauseRequired` to `false` in the Bridge settings drops the named-cause requirement; it is an owner opt-out for a team that
 tracks its gaps elsewhere, not a convenience.
+
+### Narrower override labels: one dimension or one metric
+
+**What they override.** `proof-override` waives the whole proof table. A narrower label waives less: only the findings of **one** proof dimension, or of **one** metric of the
+[Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) row, so an override granted for one known gap never also lets through an unrelated shortfall nobody looked at.
+
+| Label | Waives |
+|---|---|
+| `<dimension>-proof-override`, one per [proof dimension](PROOF.md#the-proof-table-1): `completeness-proof-override`, `feature-availability-proof-override`, `input-validation-proof-override`, `robustness-proof-override`, `resilience-proof-override`, `security-posture-proof-override`, `defense-in-depth-proof-override`, `observability-proof-override`, `thread-safety-proof-override`, `configurability-proof-override`, `test-discipline-proof-override`, `non-duplication-proof-override`, `documentation-proof-override`, `poka-yoke-proof-override`, `risk-assessment-proof-override`, `i18n-proof-override`, `adversarial-review-proof-override` | every finding of that dimension and its metrics: its verdict, its metrics, the spec items its row must cite, its tool token, its NOT_PERTINENT check (for Completeness also a spec item no proven row cites; for Adversarial Review also the review token, the newest-round, fresh-review and unchecked-risk checks) |
+| `crap-score-proof-override` | the C.R.A.P. score: a missing score, or a score above the story's `Max CRAP Score` |
+| `changed-line-coverage-proof-override` | the coverage of the story's changed lines: a missing story-line figure, or the content ledger's verdict over the changed lines |
+| `mutation-level-proof-override` | the mutation report the story's `Mutation Level` asks for |
+
+A threshold the owner changed in the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline) and the last measurement leaves unmet belongs to its Test Discipline metric: a
+C.R.A.P. ceiling to `crap-score-proof-override`, a missing or stale measurement to `changed-line-coverage-proof-override`, and both to `test-discipline-proof-override`.
+
+A narrower label never lifts a gate that judges no dimension: the specification checks, Remote Truth, the changed files that cannot be read, the phase walk, the named cause and
+the other problems of the Proof Discipline section (a line that cannot be read, a spec item removed without the owner). Those are lifted only by `proof-override`, which keeps its
+behaviour unchanged.
+
+**Who may apply them, and how.** Exactly as for [`proof-override`](#the-owners-proof-override-label): the label counts only when its latest event is an *add* by a tracker user other than
+the closing account, and only when the story names the cause of its gap with an `Override cause:` line.
+
+**What the close says.** The close names every finding a narrower label waived, with the label that waived it (`waived by crap-score-proof-override: [metrics-format] Test Discipline: ...`).
+An override label that waives nothing is named too, with the reason: a name that is not in the list (for example a misspelled `crap-proof-override`), a label for a dimension the story's
+kind does not prove (an analysis story has no Test Discipline row), a label the closing account added itself, or a label without a named cause. Fail-hard: a finding no granted label
+clearly covers refuses the close as usual. The list of label names lives once, in `ProofOverrideLabels` in the Bridge; the close, the proof check and `override_audit` all read it. The story tool creates
+every one of them in the project, with the colour of `proof-override`, from its label catalog (`_GL_KNOWN_LABELS` in the GitLab story backend), so the owner can apply them; a
+test fails when a label the Bridge reads is missing from that catalog.
+
+**How it is audited.** `override_audit` lists every use of every override label, each with its named cause; a use of a narrower label ends with `| label: <name>`.
+
+**Example.** A story's change raises the C.R.A.P. score of one method above the ceiling, and a separate story already splits that method. The agent writes
+`Override cause: <that story>` on the story and asks the owner for `crap-score-proof-override`. The close passes over the score and names the label; a coverage shortfall on the same story is
+still refused.
 
 ### The `push-override` and `merge-override` labels
 
