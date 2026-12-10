@@ -75,8 +75,8 @@ In words:
    recorded by its content hash. Any later edit to the story's change makes the token stale, so the pass must be the last
    thing before the row is set. Every check judges the token at the story's own result, never at the commit the
    checkout sits on: the story's branch before the merge, its merges into the trunk after it. Another story merged
-   afterwards does not make it stale, so a merged story keeps its token up to its close; a later revert, or a commit
-   with no `Refs:` trailer, that changes a recorded file does. Uncommitted edits are read only on the story's own
+   afterwards does not make it stale, so a merged story keeps its token up to its close; a later revert does, and so does a
+   commit with no `Refs:` trailer that removes or rewrites a line the story added (one that only adds lines does not). Uncommitted edits are read only on the story's own
    branch, checked out. A story merged without a
    token gets one on a checkout that contains the merge, over the files `proof-tool-gate.sh changed-files <repository>
    --story <N>` lists.

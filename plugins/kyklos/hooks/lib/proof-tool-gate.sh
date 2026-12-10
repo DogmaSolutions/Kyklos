@@ -1931,7 +1931,7 @@ _proof_tool_result_group() {
         fi
         held=1
         # a place a trunk holds is followed by the trunk's later commits, which may undo it; an open branch has none
-        git -C "$repo" merge-base --is-ancestor "$r" "$t" 2>/dev/null && heldat="$heldat$r $t"$'\n'
+        git -C "$repo" merge-base --is-ancestor "$r" "$t" 2>/dev/null && heldat="$heldat$r $t $b"$'\n'
     done <<< "$res"
     if [ "$held" = 1 ]; then
         [ -n "$heldat" ] || return 0
@@ -1974,18 +1974,27 @@ _proof_tool_commit_where() {
 }
 
 # _proof_tool_undone_after REPO HELD REL... -> print what undid the story's change after a place that held (HELD: "<result>
-# <trunk-ref>" lines), rc 0; rc 1 when nothing did. Undone means: a recorded file REL no longer exists at the head of the
-# place's trunk, or a later commit on the trunk's own line that changes a recorded file is a git-native revert or
-# carries no Refs trailer (for a merge: such a commit among those it brought in). Another story's commit carrying its Refs
-# trailer is that story's work and never undoes this one. A history git cannot read counts as undone (doubt refuses).
+# <trunk-ref> <base>" lines), rc 0; rc 1 when nothing did. Undone means: a recorded file REL no longer exists at the head of
+# the place's trunk, or a later commit on the trunk's own line that changes a recorded file is a revert, or carries no
+# Refs trailer and removes or rewrites a line the story's own change added (_proof_tool_removes_story_lines; for a merge:
+# such a commit among those it brought in). An unattributed commit that only adds lines, or changes lines the story did
+# not add, leaves the story's change standing as measured. Another story's commit carrying its Refs trailer is that
+# story's work and never undoes this one. A history git cannot read counts as undone (doubt refuses).
 # [CySec] CWE-345 / CWE-367: a held place does not vouch for a trunk where the story's change was reverted or edited by a
 # commit attributed to no story.
 _proof_tool_undone_after() {
-    local repo="$1" held="$2" r t rel c p1 p2 log sub
+    local repo="$1" held="$2" r t b rel c p1 p2 log sub added
     shift 2
     [ "$#" -gt 0 ] || return 1
-    while read -r r t; do
+    while read -r r t b; do
         [ -n "$r" ] || continue
+        # the lines the story's change added at this place, per recorded file; with no base they cannot be known, and
+        # every unattributed commit then counts (doubt refuses)
+        added=""
+        if [ -n "${b:-}" ] && [ "$b" != "-" ]; then
+            added="$(_proof_tool_added_lines "$repo" "$b" "$r" "$@")" \
+                || { printf 'git cannot compute the change of the story at %s' "${r:0:8}"; return 0; }
+        fi
         for rel in "$@"; do
             git -C "$repo" cat-file -e "$t:$rel" 2>/dev/null || { printf '%s no longer exists at the head of %s' "$rel" "$t"; return 0; }
         done
@@ -1996,14 +2005,56 @@ _proof_tool_undone_after() {
             if [ -n "${p2:-}" ]; then
                 while read -r sub; do
                     [ -n "$sub" ] || continue
-                    _proof_tool_attributed "$repo" "$sub" || { printf 'commit %s (merged by %s) %s %s after the story'"'"'s result %s' "${sub:0:8}" "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$sub")" "$(_proof_tool_commit_records "$repo" "$sub" "$@")" "${r:0:8}"; return 0; }
+                    _proof_tool_attributed "$repo" "$sub" || _proof_tool_spares_story "$repo" "$sub" "$b" "$added" "$@" || { printf 'commit %s (merged by %s) %s %s after the story'"'"'s result %s' "${sub:0:8}" "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$sub")" "$(_proof_tool_commit_records "$repo" "$sub" "$@")" "${r:0:8}"; return 0; }
                 done < <("${_PTG_GIT[@]}" -C "$repo" log --no-merges --format=%H "$p1..$c" -- "$@" 2>/dev/null)
             else
-                _proof_tool_attributed "$repo" "$c" || { printf 'commit %s %s %s after the story'"'"'s result %s' "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$c")" "$(_proof_tool_commit_records "$repo" "$c" "$@")" "${r:0:8}"; return 0; }
+                _proof_tool_attributed "$repo" "$c" || _proof_tool_spares_story "$repo" "$c" "$b" "$added" "$@" || { printf 'commit %s %s %s after the story'"'"'s result %s' "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$c")" "$(_proof_tool_commit_records "$repo" "$c" "$@")" "${r:0:8}"; return 0; }
             fi
         done <<< "$log"
     done <<< "$held"
     return 1
+}
+
+# _proof_tool_added_lines REPO BASE RESULT REL... -> the lines the change BASE..RESULT added to the recorded files REL, one
+# per output line as "<file><TAB><line>" (blank lines left out: removing one undoes nothing measurable); rc 1 when git
+# cannot compute the change.
+_proof_tool_added_lines() {
+    local repo="$1" base="$2" result="$3" out
+    shift 3
+    out="$("${_PTG_GIT[@]}" -C "$repo" diff --no-color --no-ext-diff --no-renames -U0 "$base" "$result" -- "$@" 2>/dev/null)" || return 1
+    printf '%s\n' "$out" | _proof_tool_diff_lines '+'
+}
+
+# _proof_tool_diff_lines SIGN -> read a unified diff on standard input and print each non-blank line it marks with SIGN
+# ('+' added, '-' removed) as "<file><TAB><line>", the file named by the diff's "+++ b/" header (its "--- a/" one for a
+# removed file). The "---"/"+++" headers are read only before a file's first hunk, so a content line that starts the
+# same way ("-- " removed, "++ " added) is still read as content.
+_proof_tool_diff_lines() {
+    awk -v sign="$1" '
+        /^diff --git / { old = ""; file = ""; head = 1; next }
+        /^@@/ { head = 0; next }
+        head && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
+        head && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); if (file == "/dev/null") file = old; next }
+        head { next }
+        substr($0, 1, 1) == sign { line = substr($0, 2); if (line ~ /[^[:space:]]/) print file "\t" line }'
+}
+
+# _proof_tool_spares_story REPO COMMIT BASE ADDED REL... -> rc 0 iff COMMIT, which carries no Refs trailer, leaves the story's
+# own change standing: it is no revert, the story's base is known (BASE not "-"), and it removes or rewrites none of the
+# lines ADDED (from _proof_tool_added_lines) in the same recorded file. An additive edit, or one of lines the story did
+# not add, is not an undo. A change of a binary recorded file has no lines to compare, so it is never spared.
+# [CySec] CWE-345: only a commit proven to keep every line the story added is spared; a revert, an unknown base, a
+# binary change or a diff git cannot compute still refuses.
+_proof_tool_spares_story() {
+    local repo="$1" c="$2" base="$3" added="$4" removed
+    shift 4
+    [ -n "$base" ] && [ "$base" != "-" ] || return 1
+    _proof_tool_is_revert "$(git -C "$repo" log -1 --format=%s "$c" 2>/dev/null)" && return 1
+    removed="$("${_PTG_GIT[@]}" -C "$repo" diff --no-color --no-ext-diff --no-renames -U0 "$c^1" "$c" -- "$@" 2>/dev/null)" || return 1
+    ! grep -qE '^(Binary files .* differ|GIT binary patch)$' <<< "$removed" || return 1
+    removed="$(printf '%s\n' "$removed" | _proof_tool_diff_lines '-')"
+    [ -n "$removed" ] && [ -n "$added" ] || return 0
+    ! grep -qxF -f <(printf '%s\n' "$added") <<< "$removed"
 }
 
 # _proof_tool_commit_records REPO COMMIT REL... -> the recorded files REL that COMMIT changes against its first parent, as one

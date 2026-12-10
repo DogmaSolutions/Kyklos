@@ -155,7 +155,8 @@ Any later edit to those files by the story itself invalidates the token, so run 
 The token is judged at the story's own result, never at the commit the checkout happens to sit on: on the story's
 branch before the merge, and at the story's merges into the trunk after it. Another story merged later, or a checkout
 placed on another branch, does not make it stale, so a merged story needs no new token before its close; a later
-revert, or a commit with no `Refs:` trailer, that changes a recorded file does. Uncommitted edits are read only on the
+revert does, and so does a commit with no `Refs:` trailer that removes or rewrites a line the story added (one that
+only adds lines does not). Uncommitted edits are read only on the
 story's own branch, checked out: commit them before the close. The close
 gate checks this token by default (the check is in `hooks/kyklos-story-proof-guard.sh`, the token in
 `hooks/lib/proof-tool-gate.sh`).
