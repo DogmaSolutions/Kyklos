@@ -193,21 +193,40 @@ bridge_mcp_call() {
 # and bridge_mcp_call's codes when it cannot be asked. A caller that needs the parameter refuses on rc 1 with
 # BRIDGE-TOO-OLD rather than letting an older bridge ignore it.
 bridge_mcp_tool_takes() {
-    local tool="$1" param="$2" max="${3:-30}" body reply rc=0
-    command -v curl >/dev/null 2>&1 || return 5
+    local tool="$1" param="$2" max="${3:-30}" reply rc=0
     command -v jq >/dev/null 2>&1 || return 5
-    body="$(mktemp "${TMPDIR:-/tmp}/bridge-mcp.XXXXXX")" || return 3
-    printf '%s' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' > "$body"
-    reply="$(_bridge_mcp_send "$body" "$max")" || rc=$?
+    reply="$(_bridge_mcp_tools_list "$max")" || rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
     printf '%s' "$reply" | json_test '.result.tools | type == "array"' || return 3
     printf '%s' "$reply" | json_test 'any(.result.tools[]; .name == $t and ((.inputSchema.properties // {}) | has($p)))' --arg t "$tool" --arg p "$param"
 }
 
-# _bridge_mcp_send <body-file> <max_seconds> -> POSTs the JSON-RPC request in <body-file> (removed afterwards) to the
-# bridge; prints the reply, with bridge_mcp_call's return codes.
+# _bridge_mcp_tools_list <max_seconds> [header] -> the bridge's answer to one read-only tools/list request (or, given
+# [header], that answer header's value), with bridge_mcp_call's return codes: the one place that request is built.
+_bridge_mcp_tools_list() {
+    local max="$1" header="${2:-}" body
+    command -v curl >/dev/null 2>&1 || return 5
+    body="$(mktemp "${TMPDIR:-/tmp}/bridge-mcp.XXXXXX")" || return 3
+    printf '%s' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' > "$body"
+    _bridge_mcp_send "$body" "$max" "$header"
+}
+
+# bridge_mcp_served_root [max_seconds] -> the solution root the bridge works in, as the bridge itself names it on every
+# answer (its X-Bridge-Solution-Root header: a host path), from one read-only tools/list request; a relative `tree` is
+# resolved under exactly this folder. rc 1 when the bridge answered without naming it (an older bridge), and
+# bridge_mcp_call's codes when it cannot be asked.
+bridge_mcp_served_root() {
+    local max="${1:-30}" root rc=0
+    root="$(_bridge_mcp_tools_list "$max" X-Bridge-Solution-Root)" || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+    [ -n "$root" ] || return 1
+    printf '%s' "$root"
+}
+
+# _bridge_mcp_send <body-file> <max_seconds> [header] -> POSTs the JSON-RPC request in <body-file> (removed afterwards) to
+# the bridge; prints the reply (or, given [header], the value of that answer header), with bridge_mcp_call's return codes.
 _bridge_mcp_send() {
-    local body="$1" max="$2"
+    local body="$1" max="$2" want_header="${3:-}"
     local endpoint resp hdr
     local _bm_erc=0
     endpoint="$(bridge_mcp_endpoint)" || _bm_erc=$?
@@ -228,6 +247,7 @@ _bridge_mcp_send() {
     [ "$_bm_rc" -eq 0 ] || { rm -f "$hdr"; return 3; }
     [ -n "$resp" ] || { rm -f "$hdr"; return 3; }
     bridge_mcp_check_identity "$hdr" "$endpoint" || { rm -f "$hdr"; return 6; }
+    if [ -n "$want_header" ]; then bridge_mcp_header "$hdr" "$want_header"; rm -f "$hdr"; return 0; fi
     rm -f "$hdr"
     printf '%s' "$resp"
 }

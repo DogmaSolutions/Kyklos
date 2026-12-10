@@ -81,7 +81,9 @@ check fails; "cited" means the agent supplies the evidence and the gate checks t
   statement.
 - **Bash:** measured with bashcov (its Cobertura report) inside the agent's container or in CI; the Bridge adds its
   facts to the same content ledger as C#. Every changed line that holds a command is judged. A shell test suite cites what it checks through
-  the labels of its check calls (`ok`, `bad`, `pass`, `fail`, `assert_*`).
+  the labels of its check calls: the shared helpers (`ok`, `bad`, `pass`, `fail`, `assert_*`) and any function the suite
+  defines itself that records a failure (it raises a failure counter, exits or returns non-zero, or calls another check).
+  The label is the call's first argument, in double quotes or as a bare word.
 - **Not measured:** every other language, PowerShell included (Pester is not integrated). A change in such a file adds
   no story lines, so the row rests on the evidence the agent cites.
 

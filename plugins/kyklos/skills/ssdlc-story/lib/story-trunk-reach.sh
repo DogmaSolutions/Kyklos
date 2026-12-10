@@ -213,16 +213,31 @@ _tr_probe() {
     _tr_merges_to_trunk "$@"
 }
 
+# _tr_holders REPO SHA -> "<tip> <name>" for every branch holding SHA and "<tip> detached HEAD at <folder>" for every
+# worktree whose detached HEAD holds it. lstrip=2, not :short: no ambiguity check against every ref, and origin/HEAD
+# keeps its name (:short writes it as "origin"), so the */HEAD skip of the caller sees it.
+_tr_holders() {
+    local repo="$1" sha="$2" tip name
+    git -C "$repo" for-each-ref --contains "$sha" --format='%(objectname) %(refname:lstrip=2)' refs/heads refs/remotes 2>/dev/null
+    _tr_worktree_heads "$repo" | while read -r tip name; do
+        git -C "$repo" merge-base --is-ancestor "$sha" "$tip" 2>/dev/null && printf '%s detached HEAD at %s\n' "$tip" "$name"
+    done
+    return 0
+}
+
 # _tr_change_on_trunk <repo> <sha> <trunk-ref> -> 0 when the commit's change is on the trunk already: the same patch
 # landed (git cherry marks it "-": a rebase or cherry-pick), or a branch tip or detached worktree HEAD that carries it
 # merges into the trunk without changing anything (a squash merge; judged once per tip, cached in _TR_TIP_VERDICT,
 # since every git call is costly on a slow file system), or merging the commit alone changes nothing. Sets
 # _TR_BRANCHES to what carries the commit, for the refusal message. rc 2 when the probe limit stopped the judging.
 _tr_change_on_trunk() {
-    local repo="$1" sha="$2" trunk="$3" mark tip name verdict rc
+    local repo="$1" sha="$2" trunk="$3" mark tip name verdict rc entry
+    local -a entries=()
     _TR_BRANCHES=""
     mark="$(git -C "$repo" cherry "$trunk" "$sha" "$sha^" 2>/dev/null | awk '{print $1; exit}')"
-    while read -r tip name; do
+    mapfile -t entries < <(_tr_holders "$repo" "$sha")
+    for entry in "${entries[@]}"; do
+        read -r tip name <<< "$entry"
         [ -n "$tip" ] || continue
         case "$name" in */HEAD) continue ;; esac
         _TR_BRANCHES="$_TR_BRANCHES${_TR_BRANCHES:+, }$name"
@@ -235,10 +250,7 @@ _tr_change_on_trunk() {
             _TR_TIP_VERDICT[$tip]="$verdict"
         fi
         [ "$verdict" = reached ] && return 0
-    done < <(git -C "$repo" for-each-ref --contains "$sha" --format='%(objectname) %(refname:short)' refs/heads refs/remotes 2>/dev/null
-             _tr_worktree_heads "$repo" | while read -r tip name; do
-                 git -C "$repo" merge-base --is-ancestor "$sha" "$tip" 2>/dev/null && printf '%s detached HEAD at %s\n' "$tip" "$name"
-             done)
+    done
     [ "$mark" = "-" ] && return 0
     _tr_probe "$repo" "$sha" "$trunk"
 }

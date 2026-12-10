@@ -2176,11 +2176,21 @@ _proof_tool_trunk_candidates() {
 
 # proof_tool_change_base_ref <repo> [<commit>] -> as above, for <commit> (default HEAD) instead of the checkout.
 proof_tool_change_base_ref() {
-    local proj="$1" rev="${2:-HEAD}" ref mb n best="" bestn="" bestref="" cands=()
+    local proj="$1" rev="${2:-HEAD}" cands=()
     command -v git >/dev/null 2>&1 || return 1
     git -C "$proj" rev-parse --verify -q "$rev^{commit}" >/dev/null 2>&1 || return 1
     mapfile -t cands < <(_proof_tool_trunk_candidates "$proj")
-    for ref in "${cands[@]}"; do
+    _proof_tool_change_base_among "$proj" "$rev" "${cands[@]}"
+}
+
+# _proof_tool_change_base_among <repo> <commit> <trunk candidate>... -> proof_tool_change_base_ref's answer for trunk
+# candidates the caller already resolved: a caller judging many commits of one repository (proof_tool_story_result over
+# every branch of a story) resolves them once, instead of once per commit (each resolution asks the bridge for the
+# trunk names, and a cache cannot help inside a command substitution).
+_proof_tool_change_base_among() {
+    local proj="$1" rev="$2" ref mb n best="" bestn="" bestref=""
+    shift 2
+    for ref in "$@"; do
         git -C "$proj" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
         mb="$(git -C "$proj" merge-base "$ref" "$rev" 2>/dev/null)" || continue
         [ -n "$mb" ] || continue
@@ -2550,11 +2560,16 @@ _proof_tool_own_mark() {
 # (`Merge feature/story-<M>-... into develop`, `Merge request 42: feature/story-<M>-...`). A word that only contains
 # `story-<M>` (docs/story-8, story-71) names no story.
 _proof_tool_named_for_other() {
-    local w n="" words
-    read -r -a words <<< "$(printf '%s' "$2" | tr "'\"\`:,()\n" '         ')"
+    local w n="" words text="$2"
+    # in-process: the separators become spaces and the leading zeros go without a tr or sed per word
+    text="${text//[\'\"\`:,()$'\n']/ }"
+    read -r -a words <<< "$text"
     for w in "${words[@]}"; do
-        n="$(story_num_from_branch "$w" | sed -E 's/^0*([0-9])/\1/')"
-        [ -n "$n" ] && break
+        n="$(story_num_from_branch "$w")"
+        if [ -n "$n" ]; then
+            while [ "${#n}" -gt 1 ] && [ "${n:0:1}" = 0 ]; do n="${n:1}"; done
+            break
+        fi
     done
     [ -n "$n" ] && [ "$n" != "$1" ]
 }
@@ -2680,13 +2695,51 @@ _proof_tool_ff_window() {
 
 # _proof_tool_fp_trunk REPO TIP REF... -> print the first trunk REF whose own (first-parent) line holds TIP: a branch
 # fast-forwarded into that trunk. rc 1 when none does.
+# One answer asks this for many commits against the same trunk head, often inside a command substitution (a subshell,
+# where an in-memory cache is lost). So the first-parent line of a head is listed once and kept in a file named by the
+# head's commit id (_proof_tool_fp_line): a commit id fixes its whole history, so a kept line can never be stale.
 _proof_tool_fp_trunk() {
-    local repo="$1" tip="$2" ref; shift 2
+    local repo="$1" tip="$2" ref head line found; shift 2
+    tip="$(git -C "$repo" rev-parse --verify -q "${tip}^{commit}" 2>/dev/null)" || return 1
     for ref in "$@"; do
-        git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
-        git -C "$repo" merge-base --is-ancestor "$tip" "$ref" 2>/dev/null || continue
-        git -C "$repo" rev-list --first-parent "$ref" 2>/dev/null | grep -cxF "$tip" >/dev/null && { printf '%s\n' "$ref"; return 0; }
+        head="$(git -C "$repo" rev-parse --verify -q "${ref}^{commit}" 2>/dev/null)" || continue
+        [ "$head" = "$tip" ] && { printf '%s\n' "$ref"; return 0; }
+        found=2
+        if line="$(_proof_tool_fp_line "$repo" "$head")"; then
+            grep -cxF -- "$tip" "$line" >/dev/null 2>&1; found=$?
+        fi
+        if [ "$found" -eq 0 ]; then
+            printf '%s\n' "$ref"; return 0
+        elif [ "$found" -ge 2 ]; then
+            # No kept line, or it could not be read (removed by another run's clean-up meanwhile): ask git directly.
+            git -C "$repo" merge-base --is-ancestor "$tip" "$head" 2>/dev/null || continue
+            git -C "$repo" rev-list --first-parent "$head" 2>/dev/null | grep -cxF -- "$tip" >/dev/null && { printf '%s\n' "$ref"; return 0; }
+        fi
     done
+    return 1
+}
+
+# _proof_tool_fp_line REPO HEAD -> print the path of a file listing HEAD's first-parent line, one full commit id per
+# line, newest first; rc 1 when it cannot be kept (the caller then asks git itself).
+# The folder is the user's own (created 0700, refused unless owned by the user), the file is written whole to a
+# temporary name and renamed, and only a complete listing (git exit 0, its first line HEAD itself) is kept: a half-written or
+# failed listing is never read as a trunk's line. [CySec] CWE-367/CWE-379: no shared or partially written cache file is
+# trusted, and a shallow clone keeps none. Files untouched for a day are removed when a new head is listed, so the folder does not grow without end.
+_proof_tool_fp_line() {
+    local repo="$1" head="$2" dir file tmp
+    dir="${TMPDIR:-/tmp}/kyklos-fp-$(id -u 2>/dev/null || echo u)"
+    file="$dir/$head"
+    [ -s "$file" ] && [ -O "$dir" ] && { printf '%s\n' "$file"; return 0; }
+    # a shallow clone's line stops at its depth: never kept under a commit id a full clone would read too
+    [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" = false ] || return 1
+    mkdir -p -m 700 "$dir" 2>/dev/null && [ -O "$dir" ] && [ -w "$dir" ] || return 1
+    tmp="$(mktemp "$dir/.list.XXXXXX" 2>/dev/null)" || return 1
+    if git -C "$repo" rev-list --first-parent "$head" > "$tmp" 2>/dev/null && [ -s "$tmp" ] \
+        && [ "$(head -1 "$tmp")" = "$head" ] && mv -f "$tmp" "$file" 2>/dev/null; then
+        find "$dir" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null
+        printf '%s\n' "$file"; return 0
+    fi
+    rm -f "$tmp"
     return 1
 }
 
@@ -2769,7 +2822,12 @@ _proof_tool_merged_places() {
 # [CySec] CWE-345: a later placement (a fast-forwarded docs follow-up) never hides an earlier one that changed C#.
 # [RiskMitigation RA-01] the token window and the close window are the union of the same places.
 proof_tool_story_result() {
-    local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held
+    local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held refs_grep
+    local -a hotfix_tips=() refs_hits=() contains_args=() ref_lines=() hotfix_refs=(refs/heads/hotfix refs/remotes/origin/hotfix)
+    local hotfix_with_refs="" short listing line
+    # The change base of each commit, computed once: a local branch and its origin copy usually share a tip, and the
+    # base depends only on the repository and the commit ("!" when it cannot be known).
+    local -A base_of=()
     key="$(_proof_tool_story_key "$2")"; [ -n "$key" ] || return 1
     command -v git >/dev/null 2>&1 || return 1
     git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
@@ -2783,15 +2841,62 @@ proof_tool_story_result() {
         [ -n "$res" ] && { places="$res"; break; }
     done
     pat="^(feature|hotfix)/story-0*${key}(-|\$)"
-    while read -r name sha; do
+    # The hotfix branches that can carry the story's Refs trailer, found once instead of per branch: a hotfix whose own
+    # commits (base..tip) carry it necessarily reaches such a commit from its tip, so one log over every hotfix tip and one
+    # --contains query give a superset of the branches the full check below accepts; only those pay for their change
+    # base. Same answer, a constant number of git calls instead of several per hotfix branch (a repository with hundreds
+    # of merged hotfix branches made one answer take minutes, past every caller's wait).
+    # [CySec] Prevents CWE-636 "Not Failing Securely": when a query of the pre-filter fails, every hotfix branch gets the
+    # full check as before (hotfix_with_refs "all"), never a smaller window.
+    refs_grep="$(_proof_tool_refs_grep "$key" "$repo")"
+    # (each command on one line and each loop's input read before the loop: the shell coverage tracer credits neither
+    # the first line of a continued command nor a `done < <(...)` line, so they would stay unproven however tested)
+    if listing="$(git -C "$repo" for-each-ref --format='%(objectname)' "${hotfix_refs[@]}" 2>/dev/null)"; then
+        mapfile -t hotfix_tips < <(printf '%s\n' "$listing" | sed '/^$/d' | sort -u)
+        if [ "${#hotfix_tips[@]}" -gt 0 ]; then
+            # the tips go through standard input: hundreds of commit ids on the command line pass the Windows limit of
+            # about 32,000 characters, and a failed call would cost the full check again.
+            if listing="$(printf '%s\n' "${hotfix_tips[@]}" | git -C "$repo" log -E --grep="$refs_grep" --format=%H --stdin 2>/dev/null)"; then
+                mapfile -t refs_hits < <(printf '%s\n' "$listing" | sed '/^$/d')
+                for c in "${refs_hits[@]}"; do contains_args+=(--contains "$c"); done
+                if [ "${#contains_args[@]}" -gt 0 ]; then
+                    if listing="$(git -C "$repo" for-each-ref "${contains_args[@]}" --format='%(refname:lstrip=2)' "${hotfix_refs[@]}" 2>/dev/null)"; then
+                        hotfix_with_refs=$'\n'"$listing"$'\n'
+                    else
+                        hotfix_with_refs=all
+                    fi
+                fi
+            else
+                hotfix_with_refs=all
+            fi
+        fi
+    else
+        hotfix_with_refs=all
+    fi
+    # %(refname:lstrip=2), not :short: the same names (feature/x, origin/feature/x), without :short's ambiguity check
+    # against every other ref, which costs seconds in a repository with a thousand refs.
+    mapfile -t ref_lines < <(git -C "$repo" for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null | grep -iE "^(origin/)?((feature|hotfix)/story-0*${key}(-|[[:space:]])|hotfix/)")
+    for line in "${ref_lines[@]}"; do
+        read -r name sha <<< "$line"
         pair=""
-        if ! printf '%s' "${name#origin/}" | grep -ciE "$pat" >/dev/null; then
+        short="${name#origin/}"
+        # the name test in-process, case ignored as before (the pattern is lower case): no process per ref. The input
+        # holds only refs that can pass it or the hotfix test below (one grep in front of the loop, a superset of both),
+        # so the hundreds of other branches of a long-lived repository are never iterated.
+        if ! [[ "${short,,}" =~ $pat ]]; then
             # a hotfix named by a slug belongs to the story when its own commits carry the story's Refs trailer
             case "${name#origin/}" in hotfix/*) ;; *) continue ;; esac
-            pair="$(proof_tool_change_base_ref "$repo" "$sha" 2>/dev/null)" || continue
-            [ -n "$(git -C "$repo" log -1 -E --grep="$(_proof_tool_refs_grep "$key" "$repo")" --format=%H "${pair#* }..$sha" 2>/dev/null)" ] || continue
+            case "$hotfix_with_refs" in all|*$'\n'"$name"$'\n'*) ;; *) continue ;; esac
+            [ -n "${base_of[$sha]+set}" ] || base_of[$sha]="$(_proof_tool_change_base_among "$repo" "$sha" "${cands[@]}" 2>/dev/null)" || base_of[$sha]="!"
+            [ "${base_of[$sha]}" != "!" ] || continue
+            pair="${base_of[$sha]}"
+            [ -n "$(git -C "$repo" log -1 -E --grep="$refs_grep" --format=%H "${pair#* }..$sha" 2>/dev/null)" ] || continue
         fi
-        [ -n "$pair" ] || pair="$(proof_tool_change_base_ref "$repo" "$sha" 2>/dev/null)" || continue
+        if [ -z "$pair" ]; then
+            [ -n "${base_of[$sha]+set}" ] || base_of[$sha]="$(_proof_tool_change_base_among "$repo" "$sha" "${cands[@]}" 2>/dev/null)" || base_of[$sha]="!"
+            [ "${base_of[$sha]}" != "!" ] || continue
+            pair="${base_of[$sha]}"
+        fi
         tref="${pair%% *}"
         if ! git -C "$repo" merge-base --is-ancestor "$sha" "$tref" 2>/dev/null; then
             [ -n "$open" ] || open="$sha ${pair#* } $tref"
@@ -2807,7 +2912,7 @@ proof_tool_story_result() {
             # does not name the story and some of the branch's commits carry no `Refs:` trailer
             places="$places"$'\n'"$(_proof_tool_via_merge "$repo" "$key" "$sha" "$tref" "${cands[@]}")"
         fi
-    done < <(git -C "$repo" for-each-ref --sort=-committerdate --format='%(refname:short) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null)
+    done
     places="$(printf '%s\n' "$places" | awk 'NF && !seen[$1 " " $2]++')"
     # next to those places, every own commit none of them holds is a place of its own (a story no merge or branch
     # places stays unplaced: the close then reads its change from the deliverables it cites)

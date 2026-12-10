@@ -7,7 +7,8 @@
 #       -> the bridge `build` / `build_state` arguments that address that solution's folder, relative to the project dir the
 #          bridge serves (rc 2, nothing printed, when the solution lies outside it: the bridge could not reach it, and the
 #          default solution would be the WRONG one). Shared with the recorder.
-#   bridge_build_is_current <repo-top> <solution-rel> <solution-count> <sha>
+#   bridge_build_is_current <repo-top> <solution-rel> <solution-count> <sha>   (the count is kept for the callers and not read:
+#       every solution is addressed by its own folder)
 #       -> rc 0 only when ALL hold: <sha> is the repo's HEAD and its tracked files carry no change, and the bridge's
 #          read-only `build_state` verb answers, for that solution's folder, that its last successful full build is exactly
 #          the tree as it stands (current true) at HEAD <sha>. Anything else is rc 1: no bridge reachable, an older bridge
@@ -21,10 +22,60 @@
 # shellcheck source=bridge-mcp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh"
 
+# bridge_root_in <host-root> <dir> -> the ancestor of <dir> (or <dir> itself) that is the bridge's host root <host-root>
+# seen from here: the one whose trailing folder names match the host path's the longest (case ignored; the host is
+# Windows), the shallower on a tie. rc 1 when none matches. PURE: the container never sees the host's drive or prefix,
+# so the folder is found by its names, never by rewriting a host path.
+bridge_root_in() {
+    local h="${1//\\//}" a="$2" best="" bestscore=0 n score b i
+    local -a comps=()
+    IFS=/ read -r -a comps <<< "$h"
+    local -a names=()
+    for b in "${comps[@]}"; do case "$b" in ''|?:) ;; *) names+=("$b") ;; esac; done
+    n=${#names[@]}
+    [ "$n" -gt 0 ] || return 1
+    while [ -n "$a" ] && [ "$a" != / ]; do
+        b="$a"; i=$((n-1)); score=0
+        while [ "$i" -ge 0 ] && [ -n "$b" ] && [ "$b" != / ]; do
+            local x="${b##*/}" y="${names[$i]}"
+            [ "${x,,}" = "${y,,}" ] || break
+            score=$((score+1)); i=$((i-1)); b="${b%/*}"
+        done
+        if [ "$score" -gt 0 ] && [ "$score" -ge "$bestscore" ]; then best="$a"; bestscore="$score"; fi
+        a="${a%/*}"
+    done
+    [ -n "$best" ] || return 1
+    printf '%s' "$best"
+}
+
+# _bridge_root_ambiguous <project-dir> <match> -> rc 0 when a folder from <project-dir> down to the parent of <match>
+# holds a solution file at its top (that folder could be the bridge's root as well); rc 1 when <match> is the project
+# folder itself or no such folder exists. A match outside the project folder is ambiguous too.
+_bridge_root_ambiguous() {
+    local p="$1" m="$2" d f
+    [ "$m" = "$p" ] && return 1
+    case "$m/" in "$p/"*) ;; *) return 0 ;; esac
+    d="${m%/*}"
+    while :; do
+        for f in "$d"/*.sln "$d"/*.slnx; do [ -f "$f" ] && return 0; done
+        [ "$d" = "$p" ] && return 1
+        d="${d%/*}"
+    done
+}
+
 bridge_tree_args() {
-    local proj soldir tree
+    local proj soldir tree host root
     proj="$(cd "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null && pwd -P)" || return 2
     soldir="${1%/*}"
+    # The folder the bridge resolves a relative tree under is the root it names on its answers; it is found among the
+    # solution's own ancestors. Only when the bridge names none (unreachable, or older) is the project folder assumed,
+    # as before: a wrong guess is then refused by the bridge, never answered with another solution's build.
+    # A folder found only by its names is trusted when nothing nearer the project folder could be the root instead: a
+    # folder between the project folder and the match that holds a solution of its own makes the match ambiguous (a
+    # subfolder can share the root's name), and the project folder is kept. A wrong guess is refused by the bridge;
+    # a wrong match would be answered with another solution's build. [CySec] CWE-636 "Not Failing Securely".
+    if host="$(bridge_mcp_served_root 30 2>/dev/null)" && root="$(bridge_root_in "$host" "$soldir")" \
+        && ! _bridge_root_ambiguous "$proj" "$root"; then proj="$root"; fi
     case "$soldir/" in
         "$proj/"*) tree="${soldir#"$proj"}"; tree="${tree#/}"; [ -n "$tree" ] || tree="." ;;
         *) return 2 ;;
@@ -35,7 +86,7 @@ bridge_tree_args() {
 }
 
 bridge_build_is_current() {
-    local top="$1" sol="$2" count="$3" sha="$4" head args="{}" reply
+    local top="$1" sol="$2" sha="$4" head args reply
     [ -n "$sha" ] || return 1
     command -v git >/dev/null 2>&1 || return 1
     head="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 1
@@ -43,9 +94,9 @@ bridge_build_is_current() {
     # Tracked changes in this folder would be a build of other content than the commit; the bridge sees them too, this
     # is the second look from the side that pushes.
     git -C "$top" diff --quiet HEAD -- 2>/dev/null || return 1
-    if [ "$count" -gt 1 ]; then
-        args="$(bridge_tree_args "$top/$sol")" || return 1
-    fi
+    # Always the solution's own folder, even when the repository holds one solution: an empty argument set asks for
+    # the bridge's configured solution, which is another repository's when this one is a clone inside the served folder.
+    args="$(bridge_tree_args "$top/$sol")" || return 1
     reply="$(bridge_mcp_call build_state "$args" 60)" || return 1
     bridge_mcp_is_error "$reply" && return 1
     printf '%s' "$reply" | json_test '.result.current == true and .result.head == $sha' --arg sha "$sha"

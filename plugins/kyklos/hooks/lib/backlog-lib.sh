@@ -74,7 +74,9 @@ story_branch_bound() {
     n=$((10#$n))
     for d in "$@"; do
         [ -n "$d" ] || continue
-        git -C "$d" for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null \
+        # lstrip=2, not :short: the same names, without :short's ambiguity check against every ref (seconds per call
+        # in a repository with a thousand refs)
+        git -C "$d" for-each-ref --format='%(refname:lstrip=2)' refs/heads refs/remotes 2>/dev/null \
             | sed -E 's#^[^/]+/((feature|hotfix)/)#\1#' \
             | grep -cE "^(feature|hotfix)/story-0*${n}(-|$)" >/dev/null && return 0
     done

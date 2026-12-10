@@ -262,15 +262,16 @@ fi
 SOLUTION="$TOP/$SOL_REL"
 
 if [ "$MODE" = "bridge" ]; then
-    # bridge mode: the host builds the solution; do NOT run local dotnet here. A one-solution repo keeps the bridge's
-    # own solution resolution; in a multi-solution repo the solution's folder is named so the bridge builds THAT one.
-    KYKLOS_BRIDGE_ARGS='{}'
-    if [ "${#SLNX[@]}" -gt 1 ]; then
-        KYKLOS_BRIDGE_ARGS="$(bridge_tree_args "$SOLUTION")" || {
-            echo "record-slnx-green: BUILD_EXECUTION=bridge but '$SOLUTION' is outside the project folder the bridge serves (${CLAUDE_PROJECT_DIR:-$(pwd)}) — it cannot be built there; nothing recorded." >&2
-            exit 2
-        }
-    fi
+    # bridge mode: the host builds the solution; do NOT run local dotnet here. The build is always addressed to the
+    # solution's own folder, even in a one-solution repo: an empty argument set builds the bridge's configured
+    # solution, which is another repository's when this one is a clone inside the served folder, and its success
+    # would record this head green for a build that never compiled it.
+    # [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": a green record names the build of the
+    # very solution it records.
+    KYKLOS_BRIDGE_ARGS="$(bridge_tree_args "$SOLUTION")" || {
+        echo "record-slnx-green: BUILD_EXECUTION=bridge but '$SOLUTION' is outside the project folder the bridge serves (${CLAUDE_PROJECT_DIR:-$(pwd)}) — it cannot be built there; nothing recorded." >&2
+        exit 2
+    }
     bridge_build "$KYKLOS_BRIDGE_ARGS"; _brc=$?
     if [ "$_brc" -eq 10 ]; then
         # The build's result could not be collected (its poll failed): a green record already written for this very

@@ -180,6 +180,14 @@ git_target_repo_dir() {
 # story-first check, the commit Refs-footer guard and the CI commit-message check, so all agree on the number.
 # Only the GitFlow story form counts: feature/story-<N>-<slug> or hotfix/story-<N>-<slug> (or the bare
 # feature/story-<N>), any case, anchored. `story/42`, `x/story-42` and `feature/history-42-a` are no story branches.
+# In-process (no sed per call: it runs once per branch name in loops over every ref): the first line of the argument
+# that matches, case ignored, as the sed reader it replaces printed it.
 story_num_from_branch() {
-    printf '%s' "$1" | sed -nE 's#^(feature|hotfix)/story-([0-9]+)(-.*)?$#\2#Ip' | head -1
+    local line re='^(feature|hotfix)/story-([0-9]+)(-.*)?$'
+    local -a lines=()
+    mapfile -t lines <<< "$1"
+    for line in "${lines[@]}"; do
+        if [[ "${line,,}" =~ $re ]]; then printf '%s\n' "${BASH_REMATCH[2]}"; return 0; fi
+    done
+    return 0
 }
