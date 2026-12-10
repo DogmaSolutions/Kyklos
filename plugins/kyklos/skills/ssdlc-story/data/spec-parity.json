@@ -1,0 +1,461 @@
+{
+ "about": "Cases for the story tool's bash close gate (story_spec_unfilled in lib/story-lib.sh, kept only for projects whose bridge serves no story stack): it judges every body and must print exactly the lines listed in expect. The bridge judges the fuller rule (every section of the story skeleton) in its own suite.",
+ "cases": [
+  {
+   "name": "a fully authored spec body is accepted",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a spec body without the marker is still judged on its headings",
+   "body": "## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "headings in lower case are headings",
+   "body": "<!-- spec:2a-2f -->\n## use cases to test\nx\n## failure modes handled\nx\n## fail-open vs fail-hard\nx\n## poka-yoke\nx\n## enforcement\nx\n## anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "headings in upper case are headings",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## ENFORCEMENT\nx\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a heading with words after the dimension name is that dimension",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement (2e) - who blocks it\nx\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a heading with two spaces after the hashes",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n##  Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "MISSING dimension: Enforcement"
+   ]
+  },
+  {
+   "name": "a heading with a tab after the hashes",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n##\tEnforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "MISSING dimension: Enforcement"
+   ]
+  },
+  {
+   "name": "a third-level heading of a dimension",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n### Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a heading indented by one space",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n ## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a heading with no space after the hashes",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n##Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "MISSING dimension: Enforcement"
+   ]
+  },
+  {
+   "name": "a misspelt dimension heading",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Pokayoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "MISSING dimension: Poka-yoke"
+   ]
+  },
+  {
+   "name": "a repeated heading: empty first section, filled second",
+   "body": "## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n\n## Enforcement (2e)\nreal\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a repeated heading: filled first section, empty second",
+   "body": "## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nreal\n## Enforcement\n\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a repeated heading: both sections empty",
+   "body": "## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n\n## Enforcement\n\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a legacy body quoting a dimension heading mid-line",
+   "body": "Original request:\n> ## Enforcement\nfix it",
+   "expect": [
+    "MISSING dimension: Use cases to test",
+    "MISSING dimension: Failure modes handled",
+    "MISSING dimension: Fail-open vs fail-hard",
+    "MISSING dimension: Poka-yoke",
+    "EMPTY dimension: Enforcement (header present, no content)",
+    "MISSING dimension: Anti-circumvention"
+   ]
+  },
+  {
+   "name": "a legacy body naming a dimension heading in prose",
+   "body": "Please add a ## Poka-yoke section later.\n",
+   "expect": [
+    "MISSING dimension: Use cases to test",
+    "MISSING dimension: Failure modes handled",
+    "MISSING dimension: Fail-open vs fail-hard",
+    "EMPTY dimension: Poka-yoke (header present, no content)",
+    "MISSING dimension: Enforcement",
+    "MISSING dimension: Anti-circumvention"
+   ]
+  },
+  {
+   "name": "a legacy body without any spec heading is not judged",
+   "body": "Original request:\nfix the login page\n## Notes\nnone\n",
+   "expect": []
+  },
+  {
+   "name": "the marker alone gates every dimension",
+   "body": "<!-- spec:2a-2f -->\n## Requirements\nx\n",
+   "expect": [
+    "MISSING dimension: Use cases to test",
+    "MISSING dimension: Failure modes handled",
+    "MISSING dimension: Fail-open vs fail-hard",
+    "MISSING dimension: Poka-yoke",
+    "MISSING dimension: Enforcement",
+    "MISSING dimension: Anti-circumvention"
+   ]
+  },
+  {
+   "name": "the marker in another case is not the marker",
+   "body": "<!-- SPEC:2a-2f -->\n## Requirements\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a dimension heading inside a code fence counts as a heading",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n```\n## Enforcement\nx\n```\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a legacy body with a dimension heading only inside a code fence",
+   "body": "Example:\n```\n## Enforcement\n```\n",
+   "expect": [
+    "MISSING dimension: Use cases to test",
+    "MISSING dimension: Failure modes handled",
+    "MISSING dimension: Fail-open vs fail-hard",
+    "MISSING dimension: Poka-yoke",
+    "MISSING dimension: Anti-circumvention"
+   ]
+  },
+  {
+   "name": "a placeholder in the text is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\n- <FILL: guard>\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "PLACEHOLDER: unfilled <FILL: …> token(s) remain"
+   ]
+  },
+  {
+   "name": "a placeholder in inline code is allowed",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\n- the `<FILL:` sentinel is refused\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a placeholder inside a code fence is allowed",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n```\n<FILL: example>\n```\n",
+   "expect": []
+  },
+  {
+   "name": "a placeholder inside an indented code fence is allowed",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n  ```text\n<FILL: example>\n  ```\n",
+   "expect": []
+  },
+  {
+   "name": "a placeholder inside a tilde fence is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n~~~\n<FILL: example>\n~~~\n",
+   "expect": [
+    "PLACEHOLDER: unfilled <FILL: …> token(s) remain"
+   ]
+  },
+  {
+   "name": "a placeholder inside a code fence indented by a form feed is allowed",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n\f```\n<FILL: example>\n\f```\n",
+   "expect": []
+  },
+  {
+   "name": "an unclosed code fence hides the placeholders after it",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n```\n<FILL: example>\n",
+   "expect": []
+  },
+  {
+   "name": "a lower-case placeholder sentinel is not a placeholder",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n<fill: example>\n",
+   "expect": []
+  },
+  {
+   "name": "a placeholder in a legacy body is not judged",
+   "body": "Legacy story\n- <FILL: something>\n",
+   "expect": []
+  },
+  {
+   "name": "an empty section is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a section holding only blanks and tabs is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n   \n\t\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a section holding only a heading of the same level is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n## Other\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a sub-heading in a section is content",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n### Detail\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a no-space heading in a section is content",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n##Other\n## Anti-circumvention\nx\n",
+   "expect": []
+  },
+  {
+   "name": "the last section without a trailing newline",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx",
+   "expect": []
+  },
+  {
+   "name": "the last section empty at the end of the body",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention",
+   "expect": [
+    "EMPTY dimension: Anti-circumvention (header present, no content)"
+   ]
+  },
+  {
+   "name": "a fully authored body with CRLF line endings",
+   "body": "<!-- spec:2a-2f -->\r\n## Use cases to test\r\nx\r\n## Failure modes handled\r\nx\r\n## Fail-open vs fail-hard\r\nx\r\n## Poka-yoke\r\nx\r\n## Enforcement\r\nx\r\n## Anti-circumvention\r\nx\r\n",
+   "expect": []
+  },
+  {
+   "name": "an empty section with CRLF line endings",
+   "body": "<!-- spec:2a-2f -->\r\n## Use cases to test\r\nx\r\n## Failure modes handled\r\nx\r\n## Fail-open vs fail-hard\r\nx\r\n## Poka-yoke\r\nx\r\n## Enforcement\r\n\r\n## Anti-circumvention\r\nx\r\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a section holding only CR characters is refused",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Fail-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\n\r\n\r\n## Anti-circumvention\nx\n",
+   "expect": [
+    "EMPTY dimension: Enforcement (header present, no content)"
+   ]
+  },
+  {
+   "name": "a body with CR-only line endings is one line",
+   "body": "<!-- spec:2a-2f -->\r## Use cases to test\rx\r## Failure modes handled\rx\r## Fail-open vs fail-hard\rx\r## Poka-yoke\rx\r## Enforcement\rx\r## Anti-circumvention\rx\r",
+   "expect": [
+    "EMPTY dimension: Use cases to test (header present, no content)",
+    "EMPTY dimension: Failure modes handled (header present, no content)",
+    "EMPTY dimension: Fail-open vs fail-hard (header present, no content)",
+    "EMPTY dimension: Poka-yoke (header present, no content)",
+    "EMPTY dimension: Enforcement (header present, no content)",
+    "EMPTY dimension: Anti-circumvention (header present, no content)"
+   ]
+  },
+  {
+   "name": "a placeholder fence with CRLF line endings",
+   "body": "<!-- spec:2a-2f -->\r\n## Use cases to test\r\nx\r\n## Failure modes handled\r\nx\r\n## Fail-open vs fail-hard\r\nx\r\n## Poka-yoke\r\nx\r\n## Enforcement\r\nx\r\n## Anti-circumvention\r\nx\r\n```\r\n<FILL: example>\r\n```\r\n",
+   "expect": []
+  },
+  {
+   "name": "an empty body is not judged",
+   "body": "",
+   "expect": []
+  },
+  {
+   "name": "a legacy body whose only dimension heading uses a dotless i is not gated (ASCII-only case folding)",
+   "body": "## Faıl-open vs fail-hard\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a legacy body whose only dimension heading uses a long s is not gated (ASCII-only case folding)",
+   "body": "## Use caſes to test\nx\n",
+   "expect": []
+  },
+  {
+   "name": "a spec body whose Fail-open heading uses a dotless i is missing that dimension (ASCII-only case folding)",
+   "body": "<!-- spec:2a-2f -->\n## Use cases to test\nx\n## Failure modes handled\nx\n## Faıl-open vs fail-hard\nx\n## Poka-yoke\nx\n## Enforcement\nx\n## Anti-circumvention\nx\n",
+   "expect": [
+    "MISSING dimension: Fail-open vs fail-hard"
+   ]
+  },
+  {
+   "name": "R5: a filled analysis spec is accepted on the analysis sections",
+   "body": "<!-- spec:analysis -->\n## Question (verbatim)\n> why?\n## Stated premises\n- none stated\n## Sources of truth\n- the export - role: counts\n## Scope\n- **In:** weekly\n## Deliverable\n- a note\n## Criteria\n- the cause is named\n## Open questions for the requester\n- none\n",
+   "expect": []
+  },
+  {
+   "name": "R5: an analysis spec is judged on its sections even without the marker",
+   "body": "## Question (verbatim)\n> why?\n## Stated premises\n- none stated\n## Sources of truth\n- the export - role: counts\n## Scope\n- **In:** weekly\n## Deliverable\n- a note\n## Criteria\n- the cause is named\n## Open questions for the requester\n- none\n",
+   "expect": []
+  },
+  {
+   "name": "R5: an analysis spec without its deliverable names that section",
+   "body": "<!-- spec:analysis -->\n## Question (verbatim)\n> why?\n## Stated premises\n- none stated\n## Sources of truth\n- the export - role: counts\n## Scope\n- **In:** weekly\n## Criteria\n- the cause is named\n## Open questions for the requester\n- none\n",
+   "expect": [
+    "MISSING dimension: Deliverable"
+   ]
+  },
+  {
+   "name": "R5: an empty analysis section is named",
+   "body": "<!-- spec:analysis -->\n## Question (verbatim)\n> why?\n## Stated premises\n- none stated\n## Sources of truth\n- the export - role: counts\n## Scope\n## Deliverable\n- a note\n## Criteria\n- the cause is named\n## Open questions for the requester\n- none\n",
+   "expect": [
+    "EMPTY dimension: Scope (header present, no content)"
+   ]
+  },
+  {
+   "name": "R5: an unfilled analysis skeleton names its placeholders",
+   "body": "<!-- spec:analysis -->\n## Question (verbatim)\n> why?\n## Stated premises\n- <FILL: premises>\n## Sources of truth\n- the export - role: counts\n## Scope\n- **In:** weekly\n## Deliverable\n- a note\n## Criteria\n- the cause is named\n## Open questions for the requester\n- none\n",
+   "expect": [
+    "PLACEHOLDER: unfilled <FILL: …> token(s) remain"
+   ]
+  }
+ ],
+ "aboutAnalysis": "analysisSkeletonHeadings, requesterWordsHeadings, analysisSignatureHeading and requestKeepingSections are the bridge's StoryBodyTemplate.AnalysisSkeleton headings, StoryBodyLayout's requester-words sections and signature, and StoryRequestScope's keeping sections, written literally: the bridge's RequesterWordsTests keeps them equal to the code, and test-story-spec-parity.sh keeps the shell copy (story_emit_analysis_skeleton, story_analysis_spec_dims, story_body_is_analysis, STORY_REQUEST_KEEP_*) equal to them. developmentHeadings is the bridge's StorySpecCompleteness.RequiredSections without the risk assessment (a bridge test compares it), and the shell's story_body_is_analysis reads its list of development headings from it at run time. shapeCases are judged by both the bridge's StorySpecCompleteness.IsAnalysisShaped and the shell's story_body_is_analysis.",
+ "analysisSkeletonHeadings": [
+  "## Question (verbatim)",
+  "## Stated premises",
+  "## Sources of truth",
+  "## Scope",
+  "## Deliverable",
+  "## Criteria",
+  "## Open questions for the requester"
+ ],
+ "requesterWordsHeadings": [
+  "## Question (verbatim)",
+  "## Stated premises"
+ ],
+ "analysisSignatureHeading": "## Stated premises",
+ "developmentHeadings": [
+  "User story",
+  "Requirements",
+  "Use cases to test",
+  "Failure modes handled",
+  "Fail-open vs fail-hard",
+  "Poka-yoke",
+  "Enforcement",
+  "Anti-circumvention",
+  "Acceptance criteria"
+ ],
+ "requestKeepingSections": {
+  "development": [
+   "User story",
+   "Requirements",
+   "Out of scope"
+  ],
+  "analysis": [
+   "Sources of truth",
+   "Scope"
+  ]
+ },
+ "shapeCases": [
+  {
+   "name": "on an analysis story, a body with analysis sections only is an analysis spec",
+   "kind": "analysis",
+   "body": "## Sources of truth\n- data/\n## Scope\n- **In:** the count\n",
+   "analysis": true
+  },
+  {
+   "name": "the same body on a development story is not (the kind alone decides)",
+   "kind": "development",
+   "body": "## Sources of truth\n- data/\n## Scope\n- **In:** the count\n",
+   "analysis": false
+  },
+  {
+   "name": "the same body on a story of unknown kind is not",
+   "kind": "",
+   "body": "## Sources of truth\n- data/\n## Scope\n- **In:** the count\n",
+   "analysis": false
+  },
+  {
+   "name": "on an analysis story, a development section keeps the development skeleton",
+   "kind": "analysis",
+   "body": "## Sources of truth\n- data/\n## Requirements\n- R1 x\n",
+   "analysis": false
+  },
+  {
+   "name": "on an analysis story, the development marker keeps the development skeleton",
+   "kind": "analysis",
+   "body": "<!-- spec:2a-2f -->\n## Sources of truth\n- data/\n",
+   "analysis": false
+  },
+  {
+   "name": "on an analysis story, the risk assessment both skeletons carry does not count as development",
+   "kind": "analysis",
+   "body": "## Scope\n- x\n## Risk assessment\n- RA-01 none\n",
+   "analysis": true
+  },
+  {
+   "name": "on an analysis story, an out-of-scope section does not count as development",
+   "kind": "analysis",
+   "body": "## Scope\n- x\n## Out of scope / non-goals\n- y\n",
+   "analysis": true
+  },
+  {
+   "name": "the signature heading marks any kind",
+   "kind": "development",
+   "body": "## Stated premises\n- the count was right\n",
+   "analysis": true
+  },
+  {
+   "name": "the analysis marker marks any kind",
+   "kind": "",
+   "body": "<!-- spec:analysis -->\n## Requirements\n- R1 x\n",
+   "analysis": true
+  },
+  {
+   "name": "on an analysis story, a development heading inside a fence is not a heading",
+   "kind": "analysis",
+   "body": "## Scope\n- x\n```\n## Requirements\n```\n",
+   "analysis": true
+  },
+  {
+   "name": "a signature heading inside an HTML comment marks nothing",
+   "kind": "development",
+   "body": "<!--\n## Stated premises\n-->\n## Requirements\n- R1 x\n",
+   "analysis": false
+  },
+  {
+   "name": "a short heading is not the section it shortens: Use cases is not Use cases to test",
+   "kind": "analysis",
+   "body": "## Use cases\n- x\n## Scope\n- y\n",
+   "analysis": true
+  },
+  {
+   "name": "a short heading is not the section it shortens: Failure modes is not Failure modes handled",
+   "kind": "analysis",
+   "body": "## Failure modes\n- x\n",
+   "analysis": true
+  },
+  {
+   "name": "a short heading is not the section it shortens: Fail-open is not Fail-open vs fail-hard",
+   "kind": "analysis",
+   "body": "## Fail-open\n- x\n",
+   "analysis": true
+  },
+  {
+   "name": "punctuation does not count: Poka yoke is the Poka-yoke section",
+   "kind": "analysis",
+   "body": "## Poka yoke\n- x\n",
+   "analysis": false
+  }
+ ]
+}

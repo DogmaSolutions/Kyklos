@@ -1,0 +1,35 @@
+# request-path-boundary.txt -- the characters of the boundary rule of the request check of `story structure`: does the
+# spec name a requested path whole? Read at run time by the bridge (StoryRequestBoundary, which embeds this very file
+# in its assembly) and by the story tool (sl-request-paths.awk; sl-chars.awk reads the white-space line for every awk
+# reader of request and spec text, so a request word ends on the same characters as the bridge's \S+). Neither reader keeps a character list of its own: a
+# character changed here changes both at once, and the character sweeps of both suites (StoryRequestScopeTests,
+# test-story-structure-cli.sh) try every printable ASCII character and a fixed non-ASCII sample on each side of a path.
+#
+# The rule, applied to the compared text of both the requested path and the spec:
+# 1. Compared text: ASCII letters without case (fold-case), a backslash read as a slash (reads-as), non-ASCII
+#    characters as written. A requested folder is compared without its trailing slash, and a requested path without a
+#    leading ./ (leading-dot-slash).
+# 2. Before the path, a character in before-blocks does not keep it. Exception: a character in before-slash keeps it
+#    when the requested path starts with a character in rooted, or when that slash ends a leading ./ whose dot itself
+#    stands where rule 2 keeps. Every other character (start of text, white space, punctuation, markdown) keeps it.
+# 3. After the path, a character in after-blocks does not keep it; nor does one in after-blocks-when-name-follows when
+#    a name character follows it (an extension, not a sentence end); nor one in after-file-blocks after a requested file
+#    (after a requested folder it keeps: a file inside the folder names the folder). Every other character keeps it.
+#
+# Format: <set> TAB <items>, items separated by single spaces. An item is a code point U+XXXX, a range U+XXXX..U+YYYY,
+# or the word `name` (the set holds every name character). A name character is an ASCII character of the `name` set,
+# or a non-ASCII character when `non-ascii` is `name`, except one listed in white-space or non-ascii-keeps (so a letter
+# of any script, a digit of any script or an emoji is a name character, and a typographic quote is not).
+fold-case	ascii
+reads-as	U+005C U+002F
+name	U+0030..U+0039 U+0041..U+005A U+0061..U+007A U+005F U+002D
+non-ascii	name
+white-space	U+0009..U+000D U+0020 U+0085 U+00A0 U+1680 U+2000..U+200A U+2028 U+2029 U+202F U+205F U+3000
+non-ascii-keeps	U+00AB U+00BB U+2010..U+2015 U+2018..U+201F U+2022 U+2026 U+2039 U+203A
+leading-dot-slash	U+002E U+002F
+rooted	U+002F U+007E
+before-blocks	name U+002E U+002F
+before-slash	U+002F
+after-blocks	name
+after-blocks-when-name-follows	U+002E
+after-file-blocks	U+002F

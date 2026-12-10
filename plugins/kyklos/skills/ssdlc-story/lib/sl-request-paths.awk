@@ -26,7 +26,7 @@ function known_ext_of(t,    n, parts) {
     return n > 1 && (tolower(parts[n]) in known_ext)
 }
 # --- the boundary rule: does the spec name a requested path whole? Its characters live once, as data, in
-# tests/fixtures/request-path-boundary.txt (-v boundary=<file>), which the bridge's StoryRequestBoundary embeds and reads
+# skills/ssdlc-story/data/request-path-boundary.txt (-v boundary=<file>), which the bridge's StoryRequestBoundary embeds and reads
 # too; this reader keeps no character list of its own. The file's header states rules 1 to 3, read directly below.
 # Characters are compared as UTF-8 byte strings (the reader runs under LC_ALL=C): a non-ASCII character is the whole
 # sequence of its bytes, so a no-break space and an accented letter that share a last byte are told apart.

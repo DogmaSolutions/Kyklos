@@ -883,7 +883,7 @@ story_analysis_spec_dims() {
 # The development section headings that body may not carry, read from the shared fixture spec-parity.json
 # (developmentHeadings: the bridge's StorySpecCompleteness.RequiredSections without the risk assessment, which a bridge
 # test and test-story-spec-parity.sh both compare), never a list of its own. Read once per shell.
-STORY_SPEC_PARITY="$_SL_DIR/../tests/fixtures/spec-parity.json"
+STORY_SPEC_PARITY="$_SL_DIR/../data/spec-parity.json"
 _STORY_DEVELOPMENT_HEADINGS=""
 # _story_development_headings -> sets _STORY_DEVELOPMENT_HEADINGS to the headings joined by | (call it directly, not
 # in $(...), so the value is kept for the next call); rc 2 (and a message) when the fixture cannot be read.
@@ -921,12 +921,12 @@ story_body_is_analysis() {
 STORY_REQUEST_NO_REQUEST_NOTE='request check: no original request section, nothing to compare'
 STORY_REQUEST_NO_PATH_NOTE='request check: the original request names no path'
 # The sections that keep a requested path (the bridge's StoryRequestScope.DevelopmentKeepingSections and
-# AnalysisKeepingSections); test-story-spec-parity.sh keeps both equal to tests/fixtures/spec-parity.json.
+# AnalysisKeepingSections); test-story-spec-parity.sh keeps both equal to data/spec-parity.json.
 STORY_REQUEST_KEEP_DEVELOPMENT='User story|Requirements|Out of scope'
 STORY_REQUEST_KEEP_ANALYSIS='Sources of truth|Scope'
 # The boundary rule's characters (does the spec name a requested path whole?), shared with the bridge's
 # StoryRequestBoundary, which embeds the same file; sl-request-paths.awk reads it and stops (exit 2) without it.
-STORY_REQUEST_BOUNDARY="$_SL_DIR/../../../tests/fixtures/request-path-boundary.txt"
+STORY_REQUEST_BOUNDARY="$_SL_DIR/../data/request-path-boundary.txt"
 
 # _story_text_awk [awk options] -f <reader>.awk ... -> an awk reader of request or spec text over stdin, loaded after the
 # shared characters (sl-chars.awk: the white-space set of the boundary file) and the fence rule (sl-fence.awk), under
@@ -1003,7 +1003,7 @@ story_has_unfilled_placeholder() {
   printf '%s' "$stripped" | grep -cF '<FILL:' >/dev/null
 }
 
-# Off-mode remainder (see story_spec_dims): tests/fixtures/spec-parity.json locks its verdicts.
+# Off-mode remainder (see story_spec_dims): data/spec-parity.json locks its verdicts.
 story_spec_unfilled() {
   local body="$1" d gated=0 dims
   dims="$(story_spec_dims)"

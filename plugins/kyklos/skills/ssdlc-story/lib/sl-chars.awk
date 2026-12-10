@@ -1,6 +1,6 @@
 # sl-chars.awk -- the characters the story tool's awk readers of request and spec text share, loaded before every other
 # reader file (awk -v boundary=<request-path-boundary.txt> -f sl-chars.awk -f sl-fence.awk ...). It reads the white-space
-# set of the shared boundary file tests/fixtures/request-path-boundary.txt, the same set the bridge's readers use through
+# set of the shared boundary file skills/ssdlc-story/data/request-path-boundary.txt, the same set the bridge's readers use through
 # \s, \S, Trim and char.IsWhiteSpace (StoryRequestBoundaryTests compares the file with the runtime), so a word of a
 # request ends, a code span holds a space, a line starts and a line's trailing white space is trimmed on the same
 # characters on both sides. Characters are compared as UTF-8 byte strings (the readers run under LC_ALL=C). A missing or

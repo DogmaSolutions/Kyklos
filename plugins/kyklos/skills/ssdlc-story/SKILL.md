@@ -82,7 +82,7 @@ The path must appear whole, as rendered (not inside an HTML comment or fenced bl
 or Out of scope section (analysis: Sources of truth or Scope); case and `\` versus `/` are ignored, and a longer path
 that merely ends with it (`src/lib/` for `lib/`) does not count. A dropped path is named as a source, or as a scope limit
 when a limiting word (only, except, without, not, never, outside) precedes it. No request, or no path in it, passes.
-The boundary characters live in `tests/fixtures/request-path-boundary.txt`; without that file the check stops. The
+The boundary characters live in `data/request-path-boundary.txt` (shipped with the skill); without that file the check stops. The
 close does not run this check.
 
 ## The `story` tool — mechanized operations (use this; never hand-edit the index)
