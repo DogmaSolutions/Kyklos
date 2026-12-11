@@ -2873,7 +2873,7 @@ _proof_tool_merged_places() {
 # [CySec] CWE-345: a later placement (a fast-forwarded docs follow-up) never hides an earlier one that changed C#.
 # [RiskMitigation RA-01] the token window and the close window are the union of the same places.
 proof_tool_story_result() {
-    local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held refs_grep
+    local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held refs_grep slug_hotfix
     local -a hotfix_tips=() refs_hits=() contains_args=() ref_lines=() hotfix_refs=(refs/heads/hotfix refs/remotes/origin/hotfix)
     local hotfix_with_refs="" short listing line
     # The change base of each commit, computed once: a local branch and its origin copy usually share a tip, and the
@@ -2929,7 +2929,7 @@ proof_tool_story_result() {
     mapfile -t ref_lines < <(git -C "$repo" for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null | grep -iE "^(origin/)?((feature|hotfix)/story-0*${key}(-|[[:space:]])|hotfix/)")
     for line in "${ref_lines[@]}"; do
         read -r name sha <<< "$line"
-        pair=""
+        slug_hotfix=""
         short="${name#origin/}"
         # the name test in-process, case ignored as before (the pattern is lower case): no process per ref. The input
         # holds only refs that can pass it or the hotfix test below (one grep in front of the loop, a superset of both),
@@ -2938,15 +2938,15 @@ proof_tool_story_result() {
             # a hotfix named by a slug belongs to the story when its own commits carry the story's Refs trailer
             case "${name#origin/}" in hotfix/*) ;; *) continue ;; esac
             case "$hotfix_with_refs" in all|*$'\n'"$name"$'\n'*) ;; *) continue ;; esac
-            [ -n "${base_of[$sha]+set}" ] || base_of[$sha]="$(_proof_tool_change_base_among "$repo" "$sha" "${cands[@]}" 2>/dev/null)" || base_of[$sha]="!"
-            [ "${base_of[$sha]}" != "!" ] || continue
-            pair="${base_of[$sha]}"
-            [ -n "$(git -C "$repo" log -1 -E --grep="$refs_grep" --format=%H "${pair#* }..$sha" 2>/dev/null)" ] || continue
+            slug_hotfix=1
         fi
-        if [ -z "$pair" ]; then
-            [ -n "${base_of[$sha]+set}" ] || base_of[$sha]="$(_proof_tool_change_base_among "$repo" "$sha" "${cands[@]}" 2>/dev/null)" || base_of[$sha]="!"
-            [ "${base_of[$sha]}" != "!" ] || continue
-            pair="${base_of[$sha]}"
+        # the change base of a tip, asked once per commit (several refs can share a tip) and kept in base_of; "!" when
+        # the tip has none, which skips the ref
+        [ -n "${base_of[$sha]+set}" ] || base_of[$sha]="$(_proof_tool_change_base_among "$repo" "$sha" "${cands[@]}" 2>/dev/null)" || base_of[$sha]="!"
+        [ "${base_of[$sha]}" != "!" ] || continue
+        pair="${base_of[$sha]}"
+        if [ -n "$slug_hotfix" ]; then
+            [ -n "$(git -C "$repo" log -1 -E --grep="$refs_grep" --format=%H "${pair#* }..$sha" 2>/dev/null)" ] || continue
         fi
         tref="${pair%% *}"
         if ! git -C "$repo" merge-base --is-ancestor "$sha" "$tref" 2>/dev/null; then

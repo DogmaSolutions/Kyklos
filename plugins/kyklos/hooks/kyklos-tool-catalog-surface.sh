@@ -68,7 +68,7 @@ EPICS (GitLab milestones) -> \`story epic ...\` / the bridge epic verbs ONLY (NE
   close / reopen / delete (empty only) -> story epic close|reopen|delete <E0N>   (epic_close / epic_reopen / epic_delete)
   move a story to another epic -> story set <id> epic=<E0N>   (story_field_set field epic)
 
-OVERRIDES -> every use of the owner's override label across the projects, with its named cause and that cause's state:
+OVERRIDES -> every use of an owner's override label (proof-override or a narrower dimension or metric label) across the projects, with its named cause and that cause's state:
   bridge override_audit [{\"causeMap\": <the operator map text>}]   (override_audit; the map names the causes of past uses)
 
 Kyklos SKILLS (invoke the skill; its SKILL.md says exactly when):

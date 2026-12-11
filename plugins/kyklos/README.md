@@ -13,9 +13,13 @@ and proof before work counts as done (mechanisms only; project specifics live in
 
 ## Ships
 
-- **Commands on PATH** (`bin/`) — Claude Code puts the plugin's `bin/` on PATH, so the CLIs the skills and hooks name
-  work as bare commands: `story`, `agent-msg`, `advreview` and `bridge`. They are one shim (`bin/story`; the other
-  three are symlinks to it) that runs the real CLI next to its skill and fails with exit 127 when that CLI is missing.
+- **Commands on PATH** (`bin/`) — the CLIs the skills name work as bare commands: `story`, `agent-msg`, `advreview`
+  and `bridge`. They are one shim (`bin/story`; the other three are symlinks to it) that runs the real CLI next to its
+  skill and fails with exit 127 when that CLI is missing. Claude Code puts the plugin's `bin/` on the PATH of the
+  agent's own shell only. Every other process (a project hook, a cron job, a script started by another tool) finds
+  them in a container built from the launcher's image, which installs the four names in `/usr/local/bin`: one script
+  that runs the same-named command of the install recorded in Claude Code's `plugins/installed_plugins.json`. Anywhere
+  else, a script calls `<installPath>/bin/<name>` from that record. The plugin's own hooks always call by full path.
   `bridge` lists the KyklosBridge's read-only verbs and forwards a call to one of them (`bridge <verb> '<json>'`)
   through the bridge's `front_door` verb, which refuses every verb that writes or acts on the host.
 - **Hooks** (`hooks/*.sh`). Which hook runs on which event is `hooks/hooks.json`. Each hook states its own behaviour,

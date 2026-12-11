@@ -288,9 +288,12 @@ The **Metrics gate** is on by default (opt out with `PROOF_METRICS_GATE=off`; `p
 - A story with **any `UNPROVEN` row cannot be auto-closed** (marked Done / merged). The
   `kyklos-story-proof-guard` Stop hook blocks it.
 - **Only the user may override**; the agent never self-authorizes. On the local backend, a
-  `Proof-Override: <who/why>` line under `## Proof`. **On the GitLab backend, the `proof-override` label applied by the
-  user** (a note line is ignored there; authorship is verified, fails closed). It waives the UNPROVEN and tool-gate
-  checks, never the proof note's existence.
+  `Proof-Override: <who/why>` line under `## Proof`. **On the GitLab backend, an override label applied by the user**
+  (a note line is ignored there; authorship is verified, fails closed): `proof-override` waives the UNPROVEN and
+  tool-gate checks of the whole table, never the proof note's existence; a narrower `<dimension>-proof-override` (for
+  example `test-discipline-proof-override`) or `<metric>-proof-override` (`crap-score-proof-override`,
+  `changed-line-coverage-proof-override`, `mutation-level-proof-override`) waives only the findings of that dimension or
+  metric.
   - **Named Cause.** The label waives nothing without a line starting `Override cause:` (in a note or the Test
     Discipline row), which **the agent writes itself**:
     - `Override cause: <reference>` — an OPEN story or triage item, not this story, that removes the gap (a story
@@ -299,8 +302,10 @@ The **Metrics gate** is on by default (opt out with `PROOF_METRICS_GATE=off`; `p
       what the remaining lines are and why they stay uncovered.
 
     The same holds for the one-shot `automerge-coverage-ok` override. The bridge decides (`proof_validate`; no answer,
-    no override). Run `proof_validate`, then **ask the owner only to apply the `proof-override` label**, citing the
-    cause note and the gap.
+    no override). Run `proof_validate`, then **ask the owner to apply the narrowest label that covers the gap**: the
+    metric label when only one Test Discipline metric falls short, the dimension label when one dimension does,
+    `proof-override` only when the gap spans several dimensions or a gate that names no dimension. Cite the cause note
+    and the gap.
 - The clean path is not to override but to turn each `UNPROVEN` into `PROVEN` (write the missing named test)
   or a justified `NOT_PERTINENT`.
 - **SHOW the proof — do not merely save it.** At a close (or when asked to prove, close or gate), show the proof

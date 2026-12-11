@@ -135,7 +135,8 @@ flowchart TD
   A fix pushed after the review needs a new review before the close. A code commit that reached the trunk without a merge
   request has no such time, and the close refuses it. One exception covers work reviewed before it was pushed: when the
   review report names the commit it reviewed (`Reviewed head: ` followed by the full 40-character commit id in
-  backticks, written once; the token signs the report), that commit is a commit
+  backticks, on a line of its own and written once; a report that writes it inside a sentence is refused at signing;
+  the token signs the report), that commit is a commit
   of a merge request of the story's own branch, and the remote answers that it contains a commit pushed after the review,
   that commit counts as reviewed. The squash commit of such a merge request counts as reviewed when the head contains the
   request's own head; a merge commit does not (it also brings the target side and any conflict resolutions, which the

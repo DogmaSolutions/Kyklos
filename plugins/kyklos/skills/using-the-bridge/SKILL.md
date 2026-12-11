@@ -43,7 +43,8 @@ skill says only which tool to reach for:
 
 **From the shell: the `bridge` command.** The read-only verbs (status, logs, failures, jobs, diagnostics, coverage
 scoring, and, when the bridge has them, the story and CI reads) are also reachable from a shell or a script, with no
-GitLab token: `bridge` lists the ones this bridge offers, `bridge <verb> '<json-arguments>'` calls one and prints its
+GitLab token (a script or hook outside the agent's shell finds `bridge` in a container built from the launcher's
+image; elsewhere it calls the plugin's `bin/bridge` by full path, see the plugin README "Commands on PATH"): `bridge` lists the ones this bridge offers, `bridge <verb> '<json-arguments>'` calls one and prints its
 answer (`bridge --json ...` prints the whole result instead; exit 0; 1 = refused or the verb reported an error;
 2 = bad arguments or no bridge; 3 = no answer). It goes
 through the bridge's `front_door` verb, and the BRIDGE decides what is read-only: `kill_process`, `cleanup`,
