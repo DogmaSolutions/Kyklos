@@ -1281,6 +1281,18 @@ _cg_stale_nudge
 _count="$(printf '%s\n' $_open | grep -c .)"
 _sig="$(printf '%s\n' $_open | sort | tr '\n' ' ' | sed 's/ *$//')"
 
+# DEFERRAL STOP: with open work, a closing message whose closing part leaves the work to the owner's go ("On your go I'll
+# start story 14.", "Ready when you are.", "Let me know and I'll take the next one.") is refused before any wait or hold
+# can let it through: it asks nothing, so nothing is awaited from the owner, and the decision it hands back is the
+# agent's. The one detector is lib/ask-detect.sh (catalog key deferral-statement). An owner-blocker stop is judged by its
+# own check below; a stop without the deferral wording is judged as before, so the way out is to work or to ask a real
+# owner-blocker question.
+if [ -z "$_CG_OB_TEXT" ] && command -v ask_deferral_statement >/dev/null 2>&1 \
+   && ask_deferral_statement "$(_cg_last_assistant_text "$_trans")"; then
+    log "DEFERRAL STOP refused: the closing message leaves open work [${_sig}] to the owner's go."
+    emit_block "BLOCKED (continue-guard, deferral stop): your closing message leaves open work to the owner's go (\"on your go\", \"ready when you are\", \"let me know and I'll ...\"), with ${_count} open in-scope work item(s) [${_sig}]. That is not a question and nothing is awaited from the owner: deciding what to do next is yours. Decide and keep working (the bridge's next_work tool names the next item). Ask the owner only when an item is truly blocked on them, with a real question in the owner-blocker form: a line starting '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only the owner can do, and why>' that ends with a question mark, on an item blocked on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\")."
+fi
+
 # QUIET WAIT (default-on; off only with CONTINUE_GUARD=off). The wake sources the agent started (lib/wake-sources.sh,
 # recorded by the PostToolUse hook kyklos-wake-sources.sh) are judged NOW, never trusted from the record (F1, F2):
 #   _QW_ALIVE  - "kind:id" of every source verifiably alive (it lets the stop through below, within the budget F4);

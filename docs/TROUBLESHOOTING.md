@@ -209,6 +209,14 @@ and launch the project again. The removal is then only reported, never refused. 
 
 The line is recognised in English (`Blocked on you:`), Italian (`Bloccato su di te:`, `Bloccato da te:`) and Spanish (`Bloqueado por ti:`, `Bloqueado por usted:`), for each language that `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) turns on. A line in a language that is off, or without its colon, is not read as the owner-blocker question at all: the stop is then judged like any other.
 
+## Stop blocked: your closing message leaves open work to the owner's go
+
+**Message:** `BLOCKED (continue-guard, deferral stop): your closing message leaves open work to the owner's go ...`
+
+**Why:** work is open and the end of the closing message hands it back to the owner with a statement, not a question: "On your go I'll start the design", "Ready when you are", "Say the word and I'll begin", "Let me know and I'll take the next one", "Waiting for your go-ahead". Such a line asks nothing, so nothing is awaited from the owner, and the decision it hands back (what to do next) is the agent's. It is refused before any wait or the live-worker exception can let the stop through. The wording is read in English, Italian ("al tuo via", "appena mi dai l'ok", "attendo il tuo ok", "fammi sapere e parto") and Spanish ("cuando me des luz verde", "en cuanto me digas", "avísame y empiezo", "quedo a la espera de tu confirmación"), for each language that `KYKLOS_CONVERSATION_LANGUAGES` turns on. Wording inside a quote (`>`) or a code span is not read, and a stop with no open work is not refused for it.
+
+**What to do:** decide and keep working: the Bridge's `next_work` names the next item. Ask the owner only when an item is truly blocked on them, with a real question in the owner-blocker form (a line starting `Blocked on you:` that ends with a question mark, on an item blocked on its asking note, see above); a verified owner-blocker question passes even when a deferral line follows it. The guard's only off switch is `CONTINUE_GUARD=off`.
+
 ## Stop blocked: your closing message says something waits on the owner
 
 **Message:** `BLOCKED (continue-guard): your closing message says something waits on the owner, and that claim does not hold now: <cause> ...`, or `BLOCKED (ask-user-guard): your question says something waits on the owner, and that claim does not hold now: <cause> ...` for a question asked through Claude Code's question tool.
@@ -224,7 +232,7 @@ Every refusal ends with the owner's items blocked on them now, each with its ask
 
 The claim is read in English, Italian and Spanish, for each language that `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) turns on ("La storia 12 aspetta la tua decisione.", "La historia 12 espera tu decisión."). An Italian or Spanish claim is refused for the same causes as an English one.
 
-**What to do:** ask on the story first with `story ask <n> --file <file> --searched "<what you looked at>"`, which posts the note and blocks the story on it in one step; then name the story and link the note in full. If nothing really waits on the owner, remove the claim from the message, or say so plainly in the same clause ("nothing is waiting on you", "items waiting on you: none"). A status report that claims nothing ("still waiting on the pipeline") is never checked. The guard's only off switch is `CONTINUE_GUARD=off`.
+**What to do:** ask on the story first with `story ask <n> --file <file> --searched "<what you looked at>"`, which posts the note and blocks the story on it in one step; then name the story and link the note in full. If nothing really waits on the owner, remove the claim from the message, or say so plainly in the same clause ("nothing is waiting on you", "items waiting on you: none"). A status report that claims nothing ("still waiting on the pipeline") is never checked, and neither is a sentence that denies a wait, contracted or not, also when its verb follows an inserted phrase ("Story 12 wasn't waiting on you.", "The release is not, at this point, waiting on you.", "La release non è, a questo punto, in attesa di te."). A negation reaches only its own part of the sentence: in "Not yet, story 12 is waiting on you." story 12 is still claimed. The guard's only off switch is `CONTINUE_GUARD=off`.
 
 ## story ask failed: the story could not be blocked on the ask
 

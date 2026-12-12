@@ -11,7 +11,11 @@
 #
 # Prints the bridge's answer text. Exit 0 = answered; 1 = the bridge refused or the verb reported an error (the reason
 # on stderr); 2 = no answer could be had (bad arguments, no bridge configured, an older bridge without the front door);
-# 3 = the bridge did not answer.
+# 3 = the bridge did not answer, or its job was still running when the wait ended (the job keeps running on the host).
+#
+# A verb the bridge runs as a job (its work grows with the story) answers pending with a job id when it outlasts the
+# bridge's own wait; the command then collects the answer with get_job_result until it is no longer pending, for at most
+# BRIDGE_JOB_COLLECT_SECONDS (default 1800). A wait that ends first is said as "still running", never as the verb failing.
 set +e -uo pipefail
 
 usage() { echo "usage: bridge [--json] [list] | bridge [--json] <verb> [json-object]" >&2; exit 2; }
@@ -36,12 +40,32 @@ case "${1:-list}" in
     ;;
 esac
 
-reply="$(bridge_mcp_call front_door "$args" 300)"; rc=$?
+call_seconds=300
+reply="$(bridge_mcp_call front_door "$args" "$call_seconds")"; rc=$?
 case "$rc" in
   0) : ;;
   2) echo "bridge: no KyklosBridge is configured for this workspace (.mcp.json) — start the session through its launcher" >&2; kyklos_help_line bridge-unreachable >&2; echo >&2; exit 2 ;;
-  *) echo "bridge: the KyklosBridge did not answer (rc $rc)" >&2; kyklos_help_line bridge-unreachable >&2; echo >&2; exit 3 ;;
+  *) echo "bridge: the KyklosBridge did not answer (rc $rc) within $call_seconds s; a slow verb may still be running on the host, so this is not its answer: look before calling it again" >&2; kyklos_help_line bridge-unreachable >&2; echo >&2; exit 3 ;;
 esac
+
+# A job's answer is collected until it is no longer pending; each collection waits at most what is left of the budget.
+# A budget that is not a whole number falls back to the default, never to an endless or a broken wait.
+collect_budget="${BRIDGE_JOB_COLLECT_SECONDS:-1800}"
+case "$collect_budget" in ''|*[!0-9]*) collect_budget=1800 ;; esac
+collect_started=$SECONDS
+while printf '%s' "$reply" | json_test '.result.pending == true and (.result.jobId | type == "string")'; do
+  job="$(printf '%s' "$reply" | jq -r '.result.jobId')"
+  left=$((collect_budget - (SECONDS - collect_started)))
+  if [ "$left" -le 0 ]; then
+    echo "bridge: job $job is still running on the host after $collect_budget s of waiting; nothing is lost: collect its answer with get_job_result {\"jobId\":\"$job\"}" >&2
+    exit 3
+  fi
+  reply="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < call_seconds ? left : call_seconds))")"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "bridge: collecting job $job got no answer (rc $rc); the job keeps running on the host: collect it with get_job_result {\"jobId\":\"$job\"}" >&2
+    exit 3
+  fi
+done
 text="$(bridge_mcp_text "$reply")"
 if ! printf '%s' "$reply" | json_test '.error | not'; then
   echo "bridge: $(printf '%s' "$reply" | jq -r '.error.message // "the bridge refused the call"')" >&2

@@ -216,6 +216,9 @@ my @CLAIM_TELLS = (
 # Words before a tell, in its own clause, that make it no claim: a negation, a past or settled state, an indirect or
 # reported question, or a description of the mechanism. A negation alone governs the imperative and "until" tells.
 my $CLAIM_NEGATION = phrase('claim-negation');
+# A negated auxiliary that ends a clause and leaves its verb to a later one ("The release is not, at this point, waiting on
+# you."): its negation carries over the comma to the next clause whose tell has no subject of its own.
+my $CLAIM_NEGATION_OPEN = phrase('claim-negation-open');
 my $CLAIM_REPORTED = phrase('claim-reported');
 # The reporting words that still govern the fail-closed reading below (a conditional "if" or "when" does not: an
 # addressed sentence naming an item stays a claim, the safe side).
@@ -258,15 +261,20 @@ sub _clauses {
 
 # _clause_claims <clause> <sentence names an item> -> 1 when the clause holds an owner claim.
 sub _clause_claims {
-    my ($c, $named, $settled, $first) = @_;
+    my ($c, $named, $settled, $first, $carried) = @_;
     for my $i (0 .. $#CLAIM_TELLS) {
         next if $i == $#CLAIM_TELLS && !$first;   # a bare imperative counts only at the start of its sentence
         my $re = $CLAIM_TELLS[$i];
         while ($c =~ /$re/g) {
             my $before = substr($c, 0, $-[0]);
+            # A negation governs the tell only from its own comma segment ("Not done yet, story 12 is waiting on you." keeps
+            # the list comma, yet its "not" does not reach the wait); a negation carried from the clause before governs a
+            # tell that opens its clause (at most one word before it, never a contrast word: "is not, but waiting on you").
+            (my $near = $before) =~ s/^.*[,;:]\s+//s;
             my $until = $i == $#CLAIM_TELLS - 2;   # "cannot go on until you answer" is a wait, whatever negation comes before
             my $plain = $i >= $#CLAIM_TELLS - 2 || "$re" eq "$OWNERSHIP_TELL";   # the "until", imperative and "please" tells: no reporting word governs them
-            next if !$until && $before =~ $CLAIM_NEGATION;
+            next if !$until && $carried && $near =~ /^\W*(?:\w+\W*)?$/ && $near !~ /\b(?:$CLAUSE_CONTRAST)\b/;
+            next if !$until && $near =~ $CLAIM_NEGATION;
             next if !$plain && $before =~ $CLAIM_REPORTED;
             next if $c =~ $CLAIM_SETTLED;
             return 1;
@@ -296,7 +304,20 @@ sub _claim_scope {
     my $quiet = $t !~ $CLAIM_REQUEST_WORDS && $next !~ $CLAIM_REQUEST_WORDS;
     my $informing = $quiet ? $CLAIM_INFORMING : qr/(?!x)x/;
     my $settled = ($t =~ $CLAIM_SETTLED || ($quiet && grep { $_ =~ $CLAIM_NOTHING_PENDING } @clauses[1 .. $#clauses])) ? 1 : 0;
-    my @claiming = map { $clauses[$_] } grep { _clause_claims($clauses[$_], $named, (($settled || $clauses[$_] =~ $informing) ? 1 : 0), $_ == 0 || $clauses[$_ - 1] =~ $CLAIM_PLEASE_LEAD_IN) } 0 .. $#clauses;
+    # The negation an open negated auxiliary carries ("is not, at this point, waiting"): it crosses only commas, never a
+    # contrast word, and it ends at the first clause that holds a tell.
+    my (@carried, $carry, $pos);
+    $carry = 0; $pos = 0;
+    for my $i (0 .. $#clauses) {
+        $carried[$i] = $carry;
+        $carry = 0 if grep { $clauses[$i] =~ $_ } @CLAIM_TELLS[0 .. $#CLAIM_TELLS - 1];
+        my $at = index($t, $clauses[$i], $pos);
+        $pos = $at < 0 ? $pos : $at + length($clauses[$i]);
+        my $comma = substr($t, $pos) =~ /^\s*[,;:]/;
+        $carry = 1 if $comma && $clauses[$i] =~ /(?:$CLAIM_NEGATION_OPEN)\W*$/;
+        $carry = 0 unless $comma;
+    }
+    my @claiming = map { $clauses[$_] } grep { _clause_claims($clauses[$_], $named, (($settled || $clauses[$_] =~ $informing) ? 1 : 0), (($_ == 0 || $clauses[$_ - 1] =~ $CLAIM_PLEASE_LEAD_IN) ? 1 : 0), $carried[$_]) } 0 .. $#clauses;
     return '' unless @claiming;
     my $scope = join(' ', @claiming);
     # A claiming clause that names no item takes the items of the sentence's other clauses that are not negated

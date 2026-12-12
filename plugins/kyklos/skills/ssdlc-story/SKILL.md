@@ -255,7 +255,7 @@ open.
 
 ### The mirror (GitLab backend)
 
-- Every mirror file is stamped `GENERATED MIRROR … DO NOT EDIT`; a hand edit is overwritten. `story refresh` (run at
+- Every mirror file starts with a `GENERATED MIRROR` banner: it is regenerated from GitLab, so a hand edit is overwritten. `story refresh` (run at
   SessionStart and by `story check`) re-syncs it; when GitLab is unreachable it keeps the last mirror, prints STALE and
   drops `.mirror-stale`. Reading a `Stories/` file while that marker exists returns a STALE warning. Under the
   `local` backend the files are the record.

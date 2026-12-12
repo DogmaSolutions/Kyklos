@@ -46,7 +46,8 @@ scoring, and, when the bridge has them, the story and CI reads) are also reachab
 GitLab token (a script or hook outside the agent's shell finds `bridge` in a container built from the launcher's
 image; elsewhere it calls the plugin's `bin/bridge` by full path, see the plugin README "Commands on PATH"): `bridge` lists the ones this bridge offers, `bridge <verb> '<json-arguments>'` calls one and prints its
 answer (`bridge --json ...` prints the whole result instead; exit 0; 1 = refused or the verb reported an error;
-2 = bad arguments or no bridge; 3 = no answer). It goes
+2 = bad arguments or no bridge; 3 = no answer, or a job still running when the wait ended; a verb the bridge runs as a
+job is collected with `get_job_result` until it answers, for at most 30 minutes, `BRIDGE_JOB_COLLECT_SECONDS`). It goes
 through the bridge's `front_door` verb, and the BRIDGE decides what is read-only: `kill_process`, `cleanup`,
 `restart`, `stop`, `copy_file`, the run verbs, the secret verbs and every story or CI write are refused, whatever the
 command line says.

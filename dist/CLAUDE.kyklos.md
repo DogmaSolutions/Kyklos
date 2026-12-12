@@ -232,8 +232,10 @@ resource.
 ## Choosing the next work
 
 <!-- kyklos:rule next-work.order -->
-Take the next item in this order: (1) started work first (doing, blocked, or past Requirements), the one with the
-newest activity by someone else first; (2) then by severity: critical, high, medium, low; (3) the oldest first on a tie.
+Take the next item in this order: (1) started work first (doing, blocked, or past Requirements), then work not
+started; inside each, (2) a fix before any other type, (3) then the later SSDLC phase first (closing beats starting),
+(4) then, for started work, the newest activity by someone else first, and for work not started, by severity:
+critical, high, medium, low; (5) the oldest first on a tie.
 
 <!-- kyklos:rule next-work.dependencies -->
 - **Dependencies are respected:** an item waiting on another open item is never taken before it.
@@ -266,8 +268,10 @@ The order of the work; each step points at its rule, skill or KyklosBridge verb 
 6. **Build on a story branch.** `feature/story-<n>-<slug>` in the repository holding the source; check each consumer of
    a shared thing you change; never skip the checks (no `--no-verify`).
 7. **Test through the bridge, after every edit.** `build` and `run_tests` (skill `running-tests`), never a bare `dotnet`
-   where the bridge is the build channel; paths are host paths; one run at a time. Test the scoped route: `test_facts`
-   names the test projects to run. A long suite always runs as short shard runs, one call per shard, and a time limit
+   where the bridge is the build channel; paths are host paths; one run of yours at a time. Beside other agents on one
+   repository, build and test in your own git worktree named with `tree`: runs of separate checkouts share the host, runs
+   of one checkout wait for each other, and `run_plan` says before a long run whether it would wait. Test the scoped
+   route: `test_facts` names the test projects to run. A long suite always runs as short shard runs, one call per shard, and a time limit
    is never raised to fit a long run. **A bridge call that times out in the client is not an answer:** never call it
    again at once; read the state it would change (`story_get`, `story_read`, `proof_get`), wait and read again, and only
    if nothing changed run it once through its shell form in the background (`timeout 1200 ...`). A writing verb is never

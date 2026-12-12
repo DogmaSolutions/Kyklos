@@ -95,3 +95,22 @@ ask_names_owner_blocker() {
         }
         END { exit found ? 0 : 1 }'
 }
+
+# THE DEFERRAL STATEMENT: a closing statement that leaves started or open work to the owner's go, with no question
+# ("On your go I'll start the design.", "Ready when you are.", "Let me know and I'll take the next one."). It asks
+# nothing the owner must answer, so it is no ask; it hands the decision back while work is open. The continue-guard
+# refuses it when open work exists. The phrases come from the catalog key deferral-statement.
+# ask_deferral_statement "<text>" -> exit 0 iff the closing part of the text (its last DEFERRAL_TAIL_BYTES bytes) carries
+# a deferral statement outside a quote (`>`), a code span or a fenced code block, so a message that only mentions the
+# wording does not count. With no phrase table nothing counts: the stop is judged by the open-work checks as before.
+DEFERRAL_TAIL_BYTES=320
+ask_deferral_statement() {
+    command -v kyklos_phrase_match >/dev/null 2>&1 || return 1
+    local text
+    text="$(printf '%s\n' "${1:-}" | awk '
+        /^[[:space:]]*(```|~~~)/ { fenced = !fenced; next }
+        fenced || /^[[:space:]]*>/ { next }
+        { gsub(/`[^`]*`/, " "); print }' | tail -c "$DEFERRAL_TAIL_BYTES")"
+    [ -n "$text" ] || return 1
+    kyklos_phrase_match deferral-statement "$text"   # 0 a match; 1 none; 2 unreadable, never a deferral
+}

@@ -1901,7 +1901,9 @@ _proof_tool_result_group() {
     done < "$tokfile"
     res="$(proof_tool_story_branch_ahead "$repo" "$story")" || res="$(proof_tool_story_result "$repo" "$story")" || placed=0
     local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res"
-    local -A _place_files=() _place_order=()
+    # the lines the story's change added to the recorded files, per place (_proof_tool_added_lines), read by
+    # _proof_tool_undone_after: computed with the place's file list, so a change git cannot compute refuses here, once
+    local -A _place_files=() _place_order=() _PTG_ADDED_AT=()
     if [ "$placed" = 1 ] && ! _proof_tool_place_index "$repo" "$res"; then
         case "$_PTG_PLACE_FAULT" in
             mr-files) PROOF_TOOL_VERIFY_REASON="stale: the list of the merge-request files of story $story ($_PTG_MR_FILES) cannot be read, so its token cannot be judged against the change the close reads" ;;
@@ -1916,6 +1918,7 @@ _proof_tool_result_group() {
         _PTG_VERIFY_ONLY=""; _PTG_VERIFY_LATER=""
         if [ "$b" != "-" ]; then
             files="$(_proof_tool_window_files "$repo" "$b" "$r")" \
+                && _PTG_ADDED_AT["$r"]="$(_proof_tool_added_lines "$repo" "$b" "$r" "${rels[@]}")" \
                 || { PROOF_TOOL_VERIFY_REASON="stale: git cannot compute the change of story $story at ${r:0:8} against ${b:0:8} (a missing or corrupt object) in $repo; repair or re-fetch the repository"; return 1; }
             # a place that changes none of the recorded files says nothing about this token
             local shares=0
@@ -1976,9 +1979,10 @@ _proof_tool_commit_where() {
 # _proof_tool_undone_after REPO HELD REL... -> print what undid the story's change after a place that held (HELD: "<result>
 # <trunk-ref> <base>" lines), rc 0; rc 1 when nothing did. Undone means: a recorded file REL no longer exists at the head of
 # the place's trunk, or a later commit on the trunk's own line that changes a recorded file is a revert, or carries no
-# Refs trailer and removes or rewrites a line the story's own change added (_proof_tool_removes_story_lines; for a merge:
-# such a commit among those it brought in). An unattributed commit that only adds lines, or changes lines the story did
-# not add, leaves the story's change standing as measured. Another story's commit carrying its Refs trailer is that
+# Refs trailer and removes or rewrites a line the story's own change added (for a merge: such a commit among those it
+# brought in; _proof_tool_spares_story judges it against the lines _proof_tool_result_group recorded for the place in
+# _PTG_ADDED_AT). An unattributed commit that only adds lines, or changes lines the story did not add, leaves the
+# story's change standing as measured. Another story's commit carrying its Refs trailer is that
 # story's work and never undoes this one. A history git cannot read counts as undone (doubt refuses).
 # [CySec] CWE-345 / CWE-367: a held place does not vouch for a trunk where the story's change was reverted or edited by a
 # commit attributed to no story.
@@ -1988,13 +1992,10 @@ _proof_tool_undone_after() {
     [ "$#" -gt 0 ] || return 1
     while read -r r t b; do
         [ -n "$r" ] || continue
-        # the lines the story's change added at this place, per recorded file; with no base they cannot be known, and
-        # every unattributed commit then counts (doubt refuses)
-        added=""
-        if [ -n "${b:-}" ] && [ "$b" != "-" ]; then
-            added="$(_proof_tool_added_lines "$repo" "$b" "$r" "$@")" \
-                || { printf 'git cannot compute the change of the story at %s' "${r:0:8}"; return 0; }
-        fi
+        # the lines the story's change added at this place, per recorded file, as the place check computed them; a place
+        # with no base, or none computed, has no known lines, and every unattributed commit then counts (doubt refuses)
+        added="${_PTG_ADDED_AT[$r]-}"
+        [ -n "${_PTG_ADDED_AT[$r]+set}" ] || b=-
         for rel in "$@"; do
             git -C "$repo" cat-file -e "$t:$rel" 2>/dev/null || { printf '%s no longer exists at the head of %s' "$rel" "$t"; return 0; }
         done

@@ -11,6 +11,10 @@ prioritization-question	es	prefier|preferenc|prioriz|prioric|(¿[[:space:]]*(qu(
 owner-blocker-marker	en	blocked on you:
 owner-blocker-marker	it	bloccat(o|a|i|e) (su di|da) (te|lei):
 owner-blocker-marker	es	bloquead(o|a|os|as) por (ti|usted):
+@engines	deferral-statement	grep
+deferral-statement	en	on your (go|go-ahead|signal|word|ok|okay|green light)\b|(once|when|as soon as) you (give|send|say)( me)? (the |your )?(go|go-ahead|word|ok|okay|green light|signal)\b|(waiting|wait) for your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|awaiting your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|ready when you are|say the word|just say (go|the word)|let me know (and|when) i('ll| will| can)|give me the (go|go-ahead|ok|okay|green light|word)\b|standing by|i'm idle|i am idle
+deferral-statement	it	al tuo (via|ok|segnale)|appena mi (dai|dici|confermi)|(attendo|aspetto) (il tuo|la tua|un tuo|una tua) (ok|via|segnale|conferma|via libera)|resto in attesa (del tuo|della tua|di un tuo|di una tua)|fammi sapere e (parto|comincio|procedo|inizio|vado|continuo)|dammi (l'ok|il via|il segnale|conferma) e|quando (vuoi|sei pront(o|a))|sono fermo in attesa|in attesa del tuo (ok|via)
+deferral-statement	es	cuando me (des|digas) (luz verde|el ok|el visto bueno|la se(ñ|n)al|el s(í|i))|en cuanto me (digas|des|confirmes)|av(í|i)same y (empiezo|sigo|arranco|contin(ú|u)o|comienzo|procedo)|quedo a la espera de (tu|su)|(espero|aguardo) (tu|su) (ok|visto bueno|luz verde|confirmaci(ó|o)n|se(ñ|n)al)|d(í|i)me y (empiezo|sigo|arranco|contin(ú|u)o|comienzo|procedo)|con tu (visto bueno|luz verde|ok) (empiezo|sigo|arranco)|cuando quieras
 @engines	trailing-question	grep
 trailing-question	en	\?[[:space:]"'`*)]*$
 trailing-question	it	？[[:space:]"'`*)]*$
@@ -147,6 +151,10 @@ claim-tell-imperative	es	^\W*(?:aprueba|apruebe|confirma|confirme|decida|elige|e
 claim-negation	en	(?:\b(?:no\s+longer|not|never|nothing|none|neither|nor|nobody|no\s+one|without)\b|n't\b)
 claim-negation	it	(?:\bnon(?=\s)(?!\s+(?:blocking|breaking|trivial|zero|empty|null|interactive|functional|critical|default|standard|negotiable)\b)|\b(?:mai|niente|nulla|nessun[oa]?|n(?:e|é)|senza)\b)
 claim-negation	es	(?:\bno(?=\s+(?:est(?:a|á|an|án|oy|amos|aba|aban|uvo|ado|ar|é)\b|es\b|hay\b|esper|necesit|depend(?:e|en|o|emos|er|i(?:o|ó))\b|te\b|le\b|tien|qued|falt|requier))|\bno\s+$|\bsin\s+$|\bsin\s+(?:esperar|necesitar|requerir|depender)\b|\b(?:nunca|nada|ninguno|ninguna|ning(?:u|ú)n|nadie|jam(?:a|á)s|ya no)\b|\bsin\s+que\b|\bni\s+(?:\S+\s+){1,6}ni\b)
+@engines	claim-negation-open	perl
+claim-negation-open	en	(?:\b(?:is|are|was|were|has|have|had|does|do|did|will|would)\s+(?:still\s+)?(?:not|never|no\s+longer)|\b(?:is|are|was|were|has|have|had|does|do|did|wo|would)n't)(?:\s+(?:yet|currently|really|actually))?
+claim-negation-open	it	\bnon\s+(?:è|e|era|erano|sono|sta|stava|stanno|stavano|ha|hanno|aveva|avevano)(?:\s+(?:ancora|più|piu|davvero))?
+claim-negation-open	es	\bno\s+(?:est(?:á|a|aba|án|an|aban)|es|era|son|eran|ha|han|había|habia|habían|habian)(?:\s+(?:todav(?:í|i)a|a(?:ú|u)n|realmente))?
 @engines	claim-reported	perl
 claim-reported	en	\b(?:was|were|which|whether|if|when|whenever|names?|named|says?|said|claims?|claimed|wrote|writes|mentions?|marks?|marked|marking|labels?|labell?ed|what|how)\b
 claim-reported	it	\b(?:era(?=\s*$|\s+(?:in\s+attesa|stat[oa]\b|gi(?:a|à)\b|ancora\b|bloccat[oa]\b|necessari[oa]\b|pendente\b|sospes[oa]\b|da\b))|erano|fu|furono|stat[oaie]|quale|se|quando|nomina|nominat[oa]|diceva|ha detto|detto|scritto|scrive|menziona|segnat[oa]|etichettat[oa]|cosa)\b

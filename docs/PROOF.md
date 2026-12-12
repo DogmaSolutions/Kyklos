@@ -249,8 +249,10 @@ story's notes: it opens with a short text saying what it is, with a link to this
 - **Items the owner set aside:** each line that declares an item may open with a task box (`- [x] R7 ...`); new stories
   and `story_spec_set` write a ticked box on every new item line, the `FAIL-HARD` and `FAIL-OPEN` lines included. A box
   means required: a new item written unticked (`- [ ] R7 ...`) is stored ticked, and `story_spec_set` names it in its answer
-  ("a new item is required until the owner unticks it"); the box of an item the story already has is never changed, so an
-  owner's untick is never undone. Ticked, or no box at all, the item is required. When an
+  ("a new item is required until the owner unticks it"); an item that still held the template's `<FILL: ...>` text counts
+  as new, so the spec that replaces the skeleton stores its first items ticked too. An item line written without a box gets
+  a ticked one, so the owner always has a box to untick. An unticked box of an item the story already has is never
+  changed, so an owner's untick is never undone. Ticked, or no box at all, the item is required. When an
   owner account unticks the box in the tracker, the item stays in the spec, the close requires no evidence for it, and every
   rendering of the proof shows it on its row as `ignored by the owner`, with who unticked it and when, never as proven. The
   untick counts only when the tracker's own note of it (`marked the checklist item ... as incomplete`) names an owner
