@@ -17,7 +17,8 @@
 #
 # What is analysed: every simple command of the text, including the bodies of ( ... ) subshells, $( ... ) and
 # `...` substitutions, `bash|sh|zsh|dash|ksh -c '<script>'` payloads and `eval` arguments, through wrappers such as
-# sudo, env, command, nohup, time and xargs, and the commands find runs through -exec, -execdir, -ok and -okdir. A
+# sudo, env, command, nohup, time and xargs (the NAME=value assignments sudo, env and the shell keywords skip before the
+# command skipped too), and the commands find runs through -exec, -execdir, -ok and -okdir. A
 # target that expands a shell variable without the :? guard is refused too (_rmc_unguarded_variable). Heredoc bodies
 # and quoted arguments of other commands are data and are never read as commands (so a script fed to a shell on stdin,
 # `bash <<EOF ... EOF`, is not judged). Nesting is bounded (RMC_MAX_DEPTH).
@@ -125,7 +126,7 @@ _rmc_simple() {
     _rmc_shell_words a "$@"
     local k=0 n=${#a[@]} cmd
     # leading assignments
-    while (( k < n )) && [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
+    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
     # wrappers
     while (( k < n )); do
         cmd="${a[k]##*/}"
@@ -137,7 +138,12 @@ _rmc_simple() {
                     [[ "$cmd:${a[k]}" =~ $RMC_WRAPPER_VALUE_OPTION_RE ]] && k=$((k + 1))
                     k=$((k + 1))
                 done
-                [ "$cmd" = timeout ] && (( k < n )) && [[ "${a[k]}" =~ ^[0-9.]+[smhd]?$ ]] && k=$((k + 1)) ;;
+                [ "$cmd" = timeout ] && (( k < n )) && [[ "${a[k]}" =~ ^[0-9.]+[smhd]?$ ]] && k=$((k + 1))
+                # [CySec] CWE-73: the assignments sudo and the shell skip before the command are skipped here too, so
+                # `sudo A=/git rm $x` is judged as the rm it runs, never as a tool named by an assignment's value.
+                if [[ "$cmd" =~ $SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE ]]; then
+                    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
+                fi ;;
             chroot)
                 # chroot [--userspec u:g] [--groups g] <root> <command...>: the root is an operand, never the command.
                 k=$((k + 1))
@@ -194,7 +200,7 @@ _rmc_simple() {
                 return 0 ;;
             env)
                 k=$((k + 1))
-                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; }; do
+                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }; do
                     if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]] || [[ "${a[k]}" =~ ^(-S.+|--split-string=.*)$ ]]; then
                         # env -S '<command line>': the string is split into the command and its arguments.
                         local split
@@ -213,7 +219,7 @@ _rmc_simple() {
     case "$cmd" in
         export|local|declare|typeset|readonly)
             local j
-            for (( j = k + 1; j < n; j++ )); do [[ "${a[j]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && _rmc_note_assignment "${a[j]}"; done ;;
+            for (( j = k + 1; j < n; j++ )); do [[ "${a[j]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]] && _rmc_note_assignment "${a[j]}"; done ;;
         rm|rmdir)
             _rmc_rm_args "$cmd" "${a[@]:k+1}" ;;
         bash|sh|zsh|dash|ksh|su|runuser|script)

@@ -23,14 +23,19 @@
 # xargs, setsid, flock, busybox, parallel, coproc, strace, watch, fakeroot, pkexec, unbuffer, systemd-run or exec -a;
 # chroot, taskset, runuser, sg and ip netns exec read their own plain-word operand (a root, a hex mask, a user, a
 # group, a namespace) first; a wrapper's long option takes its value as the short one does (sudo --user git rm);
-# a whole-word brace list is expanded ({rm,-f,x}) and a word is split at an IFS expansion (rm${IFS}x); ripgrep's
+# NAME=value assignments are skipped where the shell or sudo skips them, at a command's start, after env and sudo, and
+# after a shell keyword (sudo A=/git rm, then A=1 rm, ! A=1 rm, time A=1 rm), so an assignment's value is never taken
+# for the command; a whole-word brace list is expanded ({rm,-f,x}) and a word is split at an IFS expansion (rm${IFS}x); ripgrep's
 # --pre command runs on every searched file; git's `!` aliases and command-valued -c settings run through a shell;
 # ssh runs its remote words (after an optional --) as a command. Any other command is read
 # as a wrapper, and judged from its rm word on (chrt -i 0 rm, nsenter -t 1 rm), only when every word before the rm
 # word is an option, an option's value, a number (decimal or 0x hex) or a path. A plain word before it (terraform state rm) or rm as the first
 # argument (docker-compose rm, pm2 rm) names the command's own subcommand and is left alone, as are commands whose
-# arguments are data or that are known to have an rm subcommand (echo, grep, git, docker, kubectl, ...). An rm inside quoted data (an echo or printf argument, a single-quoted string, a heredoc body) is never
-# read as a command, and a $ the shell does not expand ('a$b', \$b) is not a variable.
+# arguments are data or that are known to have an rm subcommand (echo, grep, git, docker, kubectl, ...), also behind an
+# assignment prefix or the tool's own global options (A=x/sudo git rm, git -C dir rm, docker -H h rm); git never runs
+# its argument (git /bin/rm). An rm inside quoted data (an echo or printf argument, a single-quoted string, a loop's
+# quoted list, a heredoc body) is never read as a command, and a $ the shell does not expand ('a$b', \$b) is not a
+# variable. Forms that run no rm are not judged: env X=1 RUN=rm $x runs $x, and {rm -f $x;} is a syntax error.
 #
 # A hook input that is not a JSON object (truncated, malformed, or no jq) is refused naming that cause: its raw text is
 # not the command and is never judged in its place.

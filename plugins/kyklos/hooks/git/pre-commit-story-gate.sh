@@ -6,6 +6,12 @@
 # in-progress story. This is a HARD block (exit non-zero aborts the commit) — user-authorised, so it is not an
 # unsanctioned new gate.
 #
+# STAGES. The container's hooks folder runs this gate at the commit-msg stage (git passes the message file as $1): only a
+# commit whose subject needs a story (lib/commit-story-types.sh, the one rule the start guard applies too: feat, fix,
+# refactor, perf) is judged; a docs, style, test, build, ci, chore or revert commit, or a merge, needs none and passes.
+# Called with no message (the pre-commit stage, as an older installer wires it), the gate cannot see the type and
+# judges every commit, as before. An unreadable message or rule library is judged as a feature commit.
+#
 # READINESS = the SAME oracle every other layer uses (R4 SSoT, no drift): `story structure` (no id -> the single
 # in-progress story) exits 0 iff there is exactly one, fully-authored, conforming in-progress story. This hook NEVER
 # re-derives readiness from anything else.
@@ -36,9 +42,18 @@ kyklos_control_off "${KYKLOS_COMMIT_GATE:-}" && exit 0   # re-check after standa
 STORY="${KYKLOS_STORY_BIN:-$HERE/../../skills/ssdlc-story/story}"   # KYKLOS_STORY_BIN = test seam (mock the oracle)
 [ -f "$STORY" ] || exit 0
 
+# --- the commit-msg stage: a commit whose type needs no story passes without one --------------------------------------
+if [ "$#" -ge 1 ]; then
+  # shellcheck source=../lib/commit-story-types.sh
+  if . "$HERE/../lib/commit-story-types.sh" 2>/dev/null && _subject="$(commit_message_subject "$1")"; then
+    commit_subject_needs_story "$_subject" || exit 0
+  fi
+fi
+
 # --- readiness oracle (identical to the story-before-coding guard, R4) ---------------------------------------------
 # exit 0 = a conforming READY in-progress story -> allow the commit.
 # exit 1 = an in-progress story that is INCOMPLETE (missing section / unfilled <FILL:>) -> BLOCK.
+# exit 5 = a broken install (a rule file of the story tool cannot be read) -> allow, with a notice.
 # any other exit = no single in-progress story / ambiguous -> confirm against the BACKLOG count, else fail-open.
 if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure 2>&1)"; then
   exit 0
@@ -53,6 +68,13 @@ block() {
   printf 'Deliberate exception (documented): KYKLOS_COMMIT_GATE=off for a bootstrap/infra repo, a repository-owner decision.\n' >&2
   exit 1
 }
+
+# exit 5 = the story tool cannot read one of its own rule files: a broken install, the story was NOT checked. No story
+# edit fixes that, so the commit is never blocked for it, and the gate says why. [CySec] CWE-703: named as the install's.
+if [ "$rc" -eq 5 ]; then
+  printf '\n[kyklos] commit gate: the story was NOT checked, a broken install: %s\n' "$(printf '%s' "$out" | tr '\n' ' ' | head -c 400)" >&2
+  exit 0
+fi
 
 if [ "$rc" -eq 1 ]; then
   block "the in-progress story is NOT ready yet — $(printf '%s' "$out" | tr '\n' ' ' | head -c 240)"

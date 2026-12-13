@@ -23,12 +23,21 @@
 #   shell_scan_match_close <text> <index-of-opening-char> <open> <close>
 #       SHELL_SCAN_POS = the index of the matching close character (quotes and nesting respected), or the text length
 #       when the text is unbalanced.
+#   SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
+#       A shell assignment word (NAME=value), and the words after which such assignments come before the command as
+#       they do at a command's start: sudo (sudo NAME=value command) and the shell keywords a command may follow
+#       (then A=1 cmd, ! A=1 cmd, time A=1 cmd). A judge skips them before it names the command, so an assignment's
+#       value (A=/x/timeout) is never taken for the command.
 #
 # Heredoc bodies are not removed here: the caller strips them first (cmd-strip.sh, _cmd_strip_heredocs), because they
 # are data. The caller sets LC_ALL=C so that offsets are byte offsets.
 # [CySec] CWE-436 (Interpretation Conflict): a guard reads the command words the way the shell does, quotes and
 # substitutions included. [RiskMitigation RA-01] The text is only read as a string (CWE-78); nesting is bounded (CWE-674).
 
+# shellcheck disable=SC2034  # read by the judges that source this file
+SHELL_SCAN_ASSIGNMENT_RE='^[A-Za-z_][A-Za-z0-9_]*='
+# shellcheck disable=SC2034  # read by the judges that source this file
+SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE='^(sudo|then|do|else|elif|if|while|until|!|time)$'
 _SHELL_SCAN_PLAIN_RUN_RE=$'^[^\'"\\\\$`[:space:];|&<>(){}#]+'
 _SHELL_SCAN_DQ_RUN_RE=$'^[^"\\\\$`]+'
 

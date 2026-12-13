@@ -2516,11 +2516,9 @@ proof_tool_gate_finding() {
     key="$(_proof_tool_story_key "${story:-${KYKLOS_PROOF_STORY:-}}")"; [ -n "$key" ] || key="$(_proof_tool_detect_story "$(_proof_tool_root)")"
     local troot; troot="$(proof_tool_token_root "$dim" "$key" "$(_proof_tool_root)")"
     # A dimension judged at the story's result (proof_tool_judged_at_result) is judged there, never at the checkout, so
-    # the result check is its whole answer; any other token dimension is judged by its content.
+    # the result check is its whole answer.
     if [ -n "$key" ] && [ -n "$troot" ] && proof_tool_judged_at_result "$dim"; then
         proof_tool_verify_judged "$dim" "$troot" "$key" && return 1
-    elif [ -n "$key" ] && [ -n "$troot" ] && proof_tool_verify "$dim" "$troot" "$key"; then
-        return 1
     fi
     if [ -n "$key" ] && [ ! -f "$(_proof_tool_token_file "$dim" "$key")" ] && [ -f "$(_proof_tool_legacy_token_file "$dim")" ]; then
         printf 'Tool-gated dimension "%s": the only %s token present is not bound to a story (minted by an older tool/bridge), so it cannot prove story %s. Re-run the tool with the current Kyklos (or pass --story %s to its emit), then re-set the proof.\n' "$dim" "$dim" "$key" "$key"
@@ -3416,14 +3414,26 @@ proof_tool_story_change_base() {
 
 # _proof_tool_measured_at_other TOP REL HASH RESULT -> when the content record HASH of REL equals the file at another
 # of the story's places (_PTG_VERIFY_PLACES, set by the close), the plain-words reason: the record was measured on a
-# tree from that earlier merge, not at RESULT. Empty otherwise. Explains, never decides. [RiskMitigation RA-01]
+# tree from that earlier place, not at RESULT, and the commit that changed REL between the two (git's answer, the
+# newest first, with its subject and how many more did). Only when git names no such commit does it say the two ways
+# the record can be that old. Empty otherwise. Explains, never decides. [RiskMitigation RA-01]
 _proof_tool_measured_at_other() {
-    local top="$1" rel="$2" h="$3" res="$4" r b t
+    local top="$1" rel="$2" h="$3" res="$4" r b t changes first more
     [ -n "${_PTG_VERIFY_PLACES:-}" ] || return 0
     while read -r r b t; do
         [ -n "$r" ] && [ "$r" != "$res" ] || continue
         if _proof_tool_blob_matches "$top" "$r" "$rel" "$h"; then
-            printf '; the record is the file as at %s, an earlier place of the story: it was measured on a tree from before the latest merge %s, or kept from an earlier run that the latest run did not replace (a run must cover this file on a tree that contains %s)' "${r:0:8}" "${res:0:8}" "${res:0:8}"
+            printf '; the record is the file as at %s, an earlier place of the story' "${r:0:8}"
+            changes="$("${_PTG_GIT[@]}" -C "$top" log --format='%h (%s)' --abbrev=8 "$r..$res" -- "$rel" 2>/dev/null)"
+            if [ -n "$changes" ]; then
+                first="$(printf '%s\n' "$changes" | head -1)"
+                more="$(printf '%s\n' "$changes" | sed '1d' | grep -c .)"
+                printf ', and the file changed since in %s' "$first"
+                [ "$more" -eq 0 ] || printf ' and %s earlier commit(s)' "$more"
+                printf ': measure it again on a tree that contains %s' "${res:0:8}"
+            else
+                printf ': it was measured on a tree from before the latest merge %s, or kept from an earlier run that the latest run did not replace (a run must cover this file on a tree that contains %s)' "${res:0:8}" "${res:0:8}"
+            fi
             return 0
         fi
     done <<< "$_PTG_VERIFY_PLACES"

@@ -26,7 +26,10 @@
 # MODE-AWARE (BUILD_EXECUTION knob, no default; lib/build-execution.sh reads the session's environment first, then
 # the workspace root's .claude/standards.env; for a solution in a companion's nested source, <workspace>/Repo, that
 # root is the companion root, build_execution_root):
-#   local  = today's behaviour: run a local `dotnet build <*.slnx>` and, on green, write the marker.
+#   local  = run a local `dotnet build <*.slnx>` and, on green, write the marker; but a checkout the session's bridge
+#            serves (under its solution root or one of its extra tree roots, bridge_served_tree_args) is built by the bridge as in
+#            bridge mode, so the container and a host run never restore one obj/ folder at the same time. A bridge that
+#            cannot be asked leaves the local build, with one warning that a host run on the checkout may collide.
 #   bridge = do NOT run local dotnet (forbidden — the build runs on the real host). Instead call the bridge's
 #            `build` verb through lib/bridge-mcp.sh (bridge_mcp_call; it owns the endpoint resolution), and
 #            on a SUCCESS result (exitCode==0) write the green marker for HEAD. A failed/unreachable bridge =>
@@ -231,11 +234,6 @@ CLAUDE_PROJECT_DIR="$(build_execution_root "$TOP")"; export CLAUDE_PROJECT_DIR
 MODE="$(read_build_execution)"
 [ -n "$MODE" ] || { echo "record-slnx-green: BUILD_EXECUTION is not set (bridge|local) — set it first (run the running-tests interview); nothing recorded." >&2; exit 7; }
 
-# local mode needs a local SDK; bridge mode must NOT touch local dotnet (the build runs on the host).
-if [ "$MODE" = "local" ]; then
-    command -v dotnet >/dev/null 2>&1 || { echo "record-slnx-green: 'dotnet' not found on PATH — cannot run the full-solution build; nothing recorded." >&2; exit 4; }
-fi
-
 # The repo's solutions (VCS/build output folders excluded). Zero => nothing to record. A repo folder holding
 # several => the caller must name the one it built (never guess); a named solution must be one of the repo's.
 mapfile -t SLNX < <(slnx_list "$TOP")
@@ -261,6 +259,34 @@ else
 fi
 SOLUTION="$TOP/$SOL_REL"
 
+_owner_args=""   # the bridge `tree` argument, when local mode hands a served checkout to the bridge
+# One build owner per checkout. In local mode the container's dotnet and a host run of the bridge on the same checkout
+# would both restore into its one obj/ folder: whichever finishes last writes project.assets.json with its own package
+# paths, and the other side's next build stops with a restore error (NETSDK1064). So a checkout the bridge serves is
+# built by the bridge, as in bridge mode; the container builds only a checkout no bridge serves. When the bridge cannot
+# be asked, the local build goes on with one warning: a collision then shows as a loud restore failure, never as a
+# wrong record, and refusing would stop every push whenever the bridge is slow.
+if [ "$MODE" = "local" ]; then
+    _owner_rc=0
+    _owner_args="$(bridge_served_tree_args "$SOLUTION" 2>/dev/null)" || _owner_rc=$?
+    case "$_owner_rc" in
+        0)
+            echo "record-slnx-green: a bridge serves this checkout ($(printf '%s' "$_owner_args" | jq -r '.tree')): building there, not with the container's dotnet, so the two never restore one obj/ folder at the same time." >&2
+            MODE=bridge
+            ;;
+        1|2|7) _owner_args="" ;;   # served by no bridge, no bridge configured, or a sealed test shell: nothing else builds it
+        *)
+            _owner_args=""
+            echo "record-slnx-green: warning: the bridge could not be asked whether it serves this checkout (code $_owner_rc); building with the container's dotnet, and a host run on this checkout may collide with it." >&2
+            ;;
+    esac
+fi
+
+# local mode needs a local SDK; bridge mode must NOT touch local dotnet (the build runs on the host).
+if [ "$MODE" = "local" ]; then
+    command -v dotnet >/dev/null 2>&1 || { echo "record-slnx-green: 'dotnet' not found on PATH — cannot run the full-solution build; nothing recorded." >&2; exit 4; }
+fi
+
 if [ "$MODE" = "bridge" ]; then
     # bridge mode: the host builds the solution; do NOT run local dotnet here. The build is always addressed to the
     # solution's own folder, even in a one-solution repo: an empty argument set builds the bridge's configured
@@ -268,7 +294,12 @@ if [ "$MODE" = "bridge" ]; then
     # would record this head green for a build that never compiled it.
     # [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": a green record names the build of the
     # very solution it records.
-    KYKLOS_BRIDGE_ARGS="$(bridge_tree_args "$SOLUTION")" || {
+    # The bridge names the roots it serves (bridge_served_tree_args): a checkout under one of its extra tree roots is
+    # addressed by its host folder. Only when it names none that hold the solution is the folder named relative to the
+    # project folder, as before (a wrong guess is the bridge's to refuse).
+    KYKLOS_BRIDGE_ARGS="$_owner_args"
+    [ -n "$KYKLOS_BRIDGE_ARGS" ] || KYKLOS_BRIDGE_ARGS="$(bridge_served_tree_args "$SOLUTION" 2>/dev/null)" \
+        || KYKLOS_BRIDGE_ARGS="$(bridge_tree_args "$SOLUTION")" || {
         echo "record-slnx-green: BUILD_EXECUTION=bridge but '$SOLUTION' is outside the project folder the bridge serves (${CLAUDE_PROJECT_DIR:-$(pwd)}) — it cannot be built there; nothing recorded." >&2
         exit 2
     }

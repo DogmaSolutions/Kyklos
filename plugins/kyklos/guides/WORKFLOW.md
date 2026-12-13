@@ -561,7 +561,7 @@ The checks and their switches:
 | `KYKLOS_STORY_START_GUARD` | `block` (default), `nudge` (warn only) or `off`: work with no story in progress | `block` |
 | `KYKLOS_STORY_BEFORE_CODING` | the refusal of a Bridge build or test with no ready story | on |
 | `KYKLOS_STRUCTURE_GATE` | the refusal of work on a story missing its required sections | on |
-| `KYKLOS_COMMIT_GATE` | the git `pre-commit` check that a ready story is in progress (it fires on every commit, whoever runs it) | on |
+| `KYKLOS_COMMIT_GATE` | the git commit check that a ready story is in progress for a feature-type commit (feat, fix, refactor, perf; it fires on every commit, whoever runs it, and a docs, style, test, build, ci, chore or revert commit needs no story) | on |
 | `KYKLOS_STORY_CLOSE_GUARD` | the refusal of a raw API close of an unproven story | on |
 | `KYKLOS_TRUNK_REACH` | [Trunk Reach](#rule-2-no-commit-of-the-story-is-left-behind) (rule 2); committed on the trunk only | on |
 | `KYKLOS_ADOPTION_COHERENCE_CHECK` | the refusal of a story in progress with no phase | on |

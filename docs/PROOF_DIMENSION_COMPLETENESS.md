@@ -107,7 +107,10 @@ flowchart TD
 5. **Hand writes.** The agent writes the open rows with `story proof <id> --set 'Dimension=VERDICT|evidence|metrics'` (the
    Bridge verb `proof_set`). The Bridge refuses, with nothing written: a change to a row the draft proved; a row citing an item
    the signed record lists as uncovered; a PROVEN or NOT_PERTINENT row whose evidence cell is empty, a dash, a placeholder or a
-   bare `n/a`, `TBD`, `todo` or `none`.
+   bare `n/a`, `TBD`, `todo` or `none`. A PROVEN row whose text names items of its own dimension that no PROVEN row cites
+   as a metric key is written, with a warning: the close counts only metric keys, so the warning names each key to add and
+   the evidence the draft holds for it (for example `R1 (review): <link to the review round that checked it>`), or says the
+   draft holds none.
 6. **The close.** [`story close <id>`](WORKFLOW.md#how-the-close-checks-the-rules) (the Bridge verb `story_close`) and the plugin's [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) (which reaches the Bridge's
    `proof_validate` through the [`hook_event`](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) verb) run the same gates: every required row present exactly once and none
    UNPROVEN; real evidence text in every row; every `AC` item cited inside a formal `<kbd>AC1 (tool):</kbd>` label of the

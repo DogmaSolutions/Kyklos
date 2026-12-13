@@ -7,6 +7,12 @@
 #       -> the bridge `build` / `build_state` arguments that address that solution's folder, relative to the project dir the
 #          bridge serves (rc 2, nothing printed, when the solution lies outside it: the bridge could not reach it, and the
 #          default solution would be the WRONG one). Shared with the recorder.
+#   bridge_served_tree_args <solution-abs>
+#       -> the `build` arguments that address that solution's folder when the session's bridge serves it: relative to its
+#          solution root (as bridge_tree_args names it), or the absolute host folder under one of its extra tree roots
+#          (the roots its read-only `diag` verb lists). rc 1 when it serves neither; rc 4 when a root matches but the
+#          folder cannot be addressed; rc 3 for an unreadable answer; else bridge_mcp_call's codes (2: no bridge
+#          configured, 7: a sealed test shell). Shared by the recorder's one-build-owner rule.
 #   bridge_build_is_current <repo-top> <solution-rel> <solution-count> <sha>   (the count is kept for the callers and not read:
 #       every solution is addressed by its own folder)
 #       -> rc 0 only when ALL hold: <sha> is the repo's HEAD and its tracked files carry no change, and the bridge's
@@ -83,6 +89,31 @@ bridge_tree_args() {
     # [CySec] Mitigates CWE-78/CWE-88: the folder is a JSON argument built by jq, never interpolated into a shell or
     # a JSON string by hand. [RiskMitigation RA-05]
     jq -cn --arg tree "$tree" '{tree: $tree}'
+}
+
+bridge_served_tree_args() {
+    local soldir="${1%/*}" reply rc=0 text host root rel tree line
+    reply="$(bridge_mcp_call diag '{}' 30)" || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+    bridge_mcp_is_error "$reply" && return 3
+    text="$(bridge_mcp_text "$reply" | tr -d '\r')"
+    host="$(printf '%s\n' "$text" | sed -n 's/^solutionRoot=//p' | head -n 1)"
+    [ -n "$host" ] || return 3
+    if bridge_root_in "$host" "$soldir" >/dev/null; then
+        bridge_tree_args "$1" || return 4
+        return 0
+    fi
+    while IFS= read -r line; do
+        host="${line#*=}"
+        root="$(bridge_root_in "$host" "$soldir")" || continue
+        rel="${soldir#"$root"}"; rel="${rel#/}"
+        tree="${host%[\\/]}"
+        [ -z "$rel" ] || tree="$tree\\${rel//\//\\}"
+        # [CySec] Mitigates CWE-78/CWE-88: the folder is a JSON argument built by jq, never interpolated by hand.
+        jq -cn --arg tree "$tree" '{tree: $tree}'
+        return 0
+    done < <(printf '%s\n' "$text" | grep -E '^treeRoot\[[0-9]+\]=')
+    return 1
 }
 
 bridge_build_is_current() {

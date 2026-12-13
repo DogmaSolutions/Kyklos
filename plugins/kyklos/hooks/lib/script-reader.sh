@@ -14,8 +14,9 @@
 #          function that splits a command into statements, one per line, in order; <mode> is "shell" (shell scripts:
 #          bash|sh|dash|zsh|ksh <file>, source|. <file>, <file> run by its path, a shell reading `< file`) or "any"
 #          (also python|python3|node <file>). Wrappers before the program are skipped (timeout N, env [-u N] [VAR=v],
-#          sudo [-u U], nice [-n N], flock [-o|-w N] <lock>, xargs [opts], nohup, exec, command, time, stdbuf, setsid,
-#          ionice, doas); a shell's option that
+#          sudo [-u U] [VAR=v], nice [-n N], flock [-o|-w N] <lock>, xargs [opts], nohup, exec, command, time [-p]
+#          [VAR=v], stdbuf, setsid, ionice, doas, and the shell keywords a command follows, then|do|else|elif|if|while|
+#          until|! [VAR=v]); a shell's option that
 #          takes an argument (-o, -O, +o, +O, --rcfile, --init-file) never names the file; `cd <dir>` moves where later
 #          relative names are read; a bare shell right after `cat <file>...` (cat x.sh | bash) reads those files. rc 0; rc 2 (nothing printed) when the command runs more than SCRIPT_READER_MAX_FILES
 #          scripts to read: the caller refuses, since it would not judge them all.
@@ -26,6 +27,8 @@
 # [CySec] CWE-184 (Incomplete List of Disallowed Inputs): a call moved into a script the command runs is still judged.
 SCRIPT_READER_MAX_BYTES=65536
 SCRIPT_READER_MAX_FILES=8
+# shellcheck source=shell-scan.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shell-scan.sh"   # SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
 
 # _script_reader_wanted <file> -> rc 0 when the file is a readable regular text file the agent may have written. Only a
 # file its repository tracks and that is the same as at the fork point of HEAD with the remote trunk (origin/develop,
@@ -63,23 +66,29 @@ script_reader_files() {
         while [ "$i" -lt "${#words[@]}" ]; do
             # one simple command: words[i] up to the next ';'
             file=""
-            while [ "$i" -lt "${#words[@]}" ] && { [ "${words[$i]}" = ";" ] || [[ ${words[$i]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; }; do i=$((i + 1)); done
+            while [ "$i" -lt "${#words[@]}" ] && { [ "${words[$i]}" = ";" ] || [[ ${words[$i]} =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }; do i=$((i + 1)); done
             [ "$i" -lt "${#words[@]}" ] || break
             # wrappers that run the rest of their line
             while [ "$i" -lt "${#words[@]}" ]; do
                 name="${words[$i]##*/}"
                 case "$name" in
                     timeout) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do case "${words[$i]}" in -s|-k|--signal|--kill-after) i=$((i + 1)) ;; esac; i=$((i + 1)); done; i=$((i + 1)) ;;
-                    env) i=$((i + 1)); while [[ ${words[$i]:-} == -* || ${words[$i]:-} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do case "${words[$i]}" in -u|-C|--unset|--chdir) i=$((i + 1)) ;; esac; i=$((i + 1)); done ;;
+                    env) i=$((i + 1)); while [[ ${words[$i]:-} == -* || ${words[$i]:-} =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do case "${words[$i]}" in -u|-C|--unset|--chdir) i=$((i + 1)) ;; esac; i=$((i + 1)); done ;;
                     sudo|doas) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do case "${words[$i]}" in -u|-g|-C|-D|-h|-p|-U|-r|-t) i=$((i + 1)) ;; esac; i=$((i + 1)); done ;;
                     nice|ionice) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do case "${words[$i]}" in -n|-c) i=$((i + 1)) ;; esac; i=$((i + 1)); done ;;
                     stdbuf|setsid) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do i=$((i + 1)); done ;;
                     flock) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do case "${words[$i]}" in -w|-E|--timeout|--conflict-exit-code) i=$((i + 1)) ;; -c|--command) break ;; esac; i=$((i + 1)); done
                            [[ ${words[$i]:-} == -c || ${words[$i]:-} == --command ]] || i=$((i + 1)) ;;   # the lock file or folder
                     xargs) i=$((i + 1)); while [[ ${words[$i]:-} == -* ]]; do case "${words[$i]}" in -I|-L|-n|-P|-s|-d|-E|-a|--max-args|--max-procs|--delimiter|--arg-file) i=$((i + 1)) ;; esac; i=$((i + 1)); done ;;
-                    nohup|exec|command|time) i=$((i + 1)) ;;
+                    nohup|exec|command) i=$((i + 1)) ;;
+                    then|do|else|elif|if|while|until|'!'|time) i=$((i + 1)); [ "$name" = time ] && [ "${words[$i]:-}" = -p ] && i=$((i + 1)) ;;
                     *) break ;;
                 esac
+                # [CySec] CWE-184: the assignments sudo and the shell skip before the command (sudo A=1 bash x.sh,
+                # then A=1 bash x.sh) are skipped here too, so the script after them is read.
+                if [[ "$name" =~ $SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE ]]; then
+                    while [[ ${words[$i]:-} =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do i=$((i + 1)); done
+                fi
             done
             [ "$i" -lt "${#words[@]}" ] || break
             w="${words[$i]}"; name="${w##*/}"

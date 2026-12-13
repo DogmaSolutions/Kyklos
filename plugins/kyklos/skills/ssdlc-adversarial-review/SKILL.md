@@ -161,7 +161,12 @@ the story branch, or the reviewer branch is deleted; a throwaway probe carries n
      ```
      `### Fixes` lists every finding of round `<r>` (or `- none`); `### Input classes` has a line per changed check,
      including each check round `<r>` named under `### Mechanisms considered` that a later commit changed (or
-     `- none`). The newest such note counts; the refusal names what is missing.
+     `- none`). The newest such note counts; the refusal names what is missing. Shape rules: each input class line
+     names one test; `failed by:` holds only a commit id, a host run id or a mutation report link, nothing after it; no
+     prose under the sections (a remark goes on an indented line under its line); only `F<n>` lines (or `- none`) under
+     `### Fixes`. `story_note` checks a note whose first line starts with `Class matrix after review round` when it is
+     posted and refuses one that breaks the template, naming every line to fix at once; the mint's refusal lists every
+     bad line too.
    - **A repeat in the same mechanism is redesigned, not patched.** A finding in the same file and spec item as an
      earlier round's gets a `Repeat in mechanism: F<n> repeats round <k> F<m> (`<path>`)` line on the note. The next
      mint is refused until the author posts a note whose first line is `Design note for the repeat in review round

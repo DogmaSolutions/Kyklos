@@ -56,7 +56,12 @@ subj="$(printf '%s' "$cmd" | awk 'match($0,/-m[ \t=]+"/){r=substr($0,RSTART+RLEN
 [ -n "$subj" ] || exit 0
 
 # Only FEATURE-SCALE work needs a story. docs/style/test/build/ci/chore/revert are exempt (a story would be noise).
-printf '%s' "$subj" | grep -cE '^(feat|fix|refactor|perf)(\([a-zA-Z0-9_.-]+\))?!?: ' >/dev/null || exit 0
+# The rule is the one the git commit gate applies (lib/commit-story-types.sh); a library that cannot load exempts
+# nothing, so every commit is then judged as feature-scale.
+# shellcheck source=lib/commit-story-types.sh
+if . "$(dirname "${BASH_SOURCE[0]}")/lib/commit-story-types.sh" 2>/dev/null; then
+  commit_subject_needs_story "$subj" || exit 0
+fi
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 # A project directory inside a companion's nested source (CLAUDE_PROJECT_DIR or the session working directory) is

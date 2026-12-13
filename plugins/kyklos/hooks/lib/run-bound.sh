@@ -244,7 +244,7 @@ readonly TRB_RUNNER_TOOLS=" dotnet dotnet.exe npm npm.cmd npx pnpm yarn bunx bun
 
 # _trb_value_word <word> -> rc 0 for a word a wrapper takes as an option or option value rather than its command: an
 # option, `--`, a number, a CPU list or mask, an assignment.
-_trb_value_word() { [[ "$1" == -* || "$1" =~ ^[0-9][0-9a-fA-Fx,.:-]*$ || "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; }
+_trb_value_word() { [[ "$1" == -* || "$1" =~ ^[0-9][0-9a-fA-Fx,.:-]*$ || "$1" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }
 
 # _trb_simple <depth> <word>... - the shell_scan judge: records each runner the simple command starts without a bound.
 # Context (dynamic): _TRB_BOUNDED (1 when an enclosing command bounds this text), _TRB_ANCHOR (the offset where an
@@ -262,7 +262,7 @@ _trb_simple() {
     done
     n=${#a[@]}
     local k=0
-    while (( k < n )) && [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do k=$((k + 1)); done
+    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do k=$((k + 1)); done
     _trb_judge "$k" "${_TRB_BOUNDED:-0}"
 }
 
@@ -301,7 +301,12 @@ _trb_judge() {
                 while (( k < n )) && [[ "${a[k]}" == -* ]]; do
                     [[ "$cmd:${a[k]}" =~ ^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(nice:-n|ionice:-[cnp]|stdbuf:-[ioe])$ ]] && k=$((k + 1))
                     k=$((k + 1))
-                done ;;
+                done
+                # The assignments sudo and the shell skip before the command (sudo A=1 cmd, then A=1 cmd) are skipped
+                # here too, so an assignment's value (A=/x/timeout) is never taken for the command or its bound.
+                if [[ "$cmd" =~ $SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE ]]; then
+                    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do k=$((k + 1)); done
+                fi ;;
             command)
                 # command -v / -V only looks a name up
                 (( k + 1 < n )) && [[ "${a[k+1]}" =~ ^-[pvV]*[vV] ]] && return 0
@@ -309,7 +314,7 @@ _trb_judge() {
                 while (( k < n )) && [[ "${a[k]}" == -* ]]; do k=$((k + 1)); done ;;
             env)
                 k=$((k + 1))
-                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; }; do
+                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }; do
                     [[ "${a[k]}" =~ ^(-u|--unset|-C|--chdir)$ ]] && k=$((k + 1))
                     k=$((k + 1))
                 done ;;

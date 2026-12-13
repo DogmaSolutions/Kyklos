@@ -837,7 +837,10 @@ ledger_answers_story() {
     # The one Test Discipline answer: the bridge's verdict (the content ledger, composed from every source of evidence),
     # asked through the library's one bridge call, which shares the hook run's wait budget (a companion and its nested
     # source are two calls; their waits together stay under the hook's own time limit).
-    text="$(_PTG_CALL_WHOLE=1 proof_receipt_call verify_proof_token "$(jq -cn --arg s "$story" --arg p "$project" '{dimension:"Test Discipline", story:$s, purpose:"arm"} + (if $p == "" then {} else {project:$p} end)')")" \
+    # The commit being armed is named to the bridge (head), so the verdict judges exactly it against its own merge base,
+    # whatever other open branches the story has; a bridge that predates the argument refuses it, and the answer's head is
+    # still compared with it below.
+    text="$(_PTG_CALL_WHOLE=1 proof_receipt_call verify_proof_token "$(jq -cn --arg s "$story" --arg p "$project" --arg h "$judged" '{dimension:"Test Discipline", story:$s, purpose:"arm"} + (if $p == "" then {} else {project:$p} end) + (if ($h | test("^[0-9a-f]{40}$")) then {head:$h} else {} end)')")" \
         || { LEDGER_REASON="${text:-the bridge could not be asked}${project:+ (project $project)}"; return 1; }
     verdict="$(printf '%s\n' "$text" | head -1 | tr -d '\r')"
     if [ "$verdict" != "authentic" ]; then LEDGER_REASON="$(printf '%s' "$text" | head -4 | tr '\n' ' ' | cut -c1-400)"; return 1; fi
