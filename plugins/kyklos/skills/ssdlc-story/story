@@ -230,6 +230,7 @@ PROG="story"
 EXIT_USAGE=2
 EXIT_DRIFT=3
 EXIT_NETWORK=4   # GitLab could not be reached: nothing was looked up or changed, retry later
+EXIT_INSTALL=5   # the story tool cannot read one of its own rule files: the install is broken, the story was not checked
 
 die()  { printf '%s: %s\n' "$PROG" "$1" >&2; exit "${2:-$EXIT_USAGE}"; }
 warn() { printf '%s: %s\n' "$PROG" "$1" >&2; }
@@ -856,8 +857,10 @@ cmd_adopt() {
   # items. WARN loudly on stderr (not fatal — the agent adopts THEN restructures) so a non-conforming issue
   # is surfaced the moment it enters the lifecycle, never silently worked. `story structure` re-checks after the fix.
   if command -v story_min_structure_problem >/dev/null 2>&1; then
-    local _amiss; _amiss="$(_story_missing_items "$dir" "$handle")"
-    if [ -n "$_amiss" ]; then
+    local _amiss _amiss_rc=0; _amiss="$(_story_missing_items "$dir" "$handle")" || _amiss_rc=$?
+    if [ "$_amiss_rc" -eq "$EXIT_INSTALL" ]; then
+      printf '⚠ STRUCTURE: adopted #%s could NOT be checked: the story tool cannot read one of its own rule files (a broken install). Reinstall or repin the kyklos plugin, then run `story structure %s`.\n' "$handle" "$handle" >&2
+    elif [ -n "$_amiss" ]; then
       printf '⚠ STRUCTURE: adopted #%s is MISSING required item(s): %s. RESTRUCTURE it (add the section(s), see the story _TEMPLATE) BEFORE working — re-check with `story structure %s`.\n' \
         "$handle" "$(printf '%s' "$_amiss" | tr '\n' ',' | sed 's/,$//')" "$handle" >&2
     fi
@@ -989,7 +992,7 @@ _enforce_done_gates() {
   if [ "$no_quality" -eq 0 ] && command -v story_spec_unfilled >/dev/null 2>&1; then
     local _body _unf
     _body="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
-    _unf="$(story_spec_unfilled "$_body")"
+    _unf="$(story_spec_unfilled "$_body")" || _story_close_install_defect "$dir" "$handle"
     if [ -n "$_unf" ]; then
       die "close: refusing — story-quality gate: the 2a-2f spec is not fully authored:
 $_unf
@@ -1004,7 +1007,10 @@ Author each dimension in the story body. $(_done_gate_exception)"
     local _spp _spb
     _spp="$(backend_proof_read "$dir" "$handle" 2>/dev/null || true)"
     _spb="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
-    if story_proof_has_proven "$_spp" && ! story_body_has_spec "$_spb"; then
+    local _sph=0
+    story_proof_has_proven "$_spp" && { story_body_has_spec "$_spb" || _sph=$?; }
+    [ "$_sph" -ge 2 ] && _story_close_install_defect "$dir" "$handle"
+    if [ "$_sph" -eq 1 ]; then
       die "close: refusing — this story's Proof marks dimension(s) PROVEN but its body carries NO 2a-2f spec (no Requirements / Use cases / Acceptance criteria / …). A Proof table that correlates to no acceptance criteria has no value. Properly ADOPT + structure the story first (story adopt <id> --type <t>, then author the spec). $(_done_gate_exception)"
     fi
   fi
@@ -1056,7 +1062,7 @@ Author each dimension in the story body. $(_done_gate_exception)"
     local _fcp _fct _fcb
     _fct="$(backend_get_type "$dir" "$handle" 2>/dev/null || true)"
     _fcb="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
-    _fcp="$(story_fix_class_problem "$_fcb" "$_fct")"
+    _fcp="$(story_fix_class_problem "$_fcb" "$_fct")" || _story_close_install_defect "$dir" "$handle"
     [ -n "$_fcp" ] && die "close: refusing — $_fcp"
   fi
   # [Remote Truth] The deliverable a close cites (the Branch field: commits, branches, merge requests) must be on the
@@ -2250,10 +2256,15 @@ cmd_requirements() {
   _require_adopted_story "$handle" "requirements"   # a spec is written only into an adopted story
   # Preserve the tool-owned metadata HEADER only (the leading `- **Key:** value` bullet block), NOT arbitrary prose.
   local cur header original; cur="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
-  header="$(_story_metadata_header "$cur")"
+  # A reader that could not run (its awk file missing) stops the write with EXIT_INSTALL: an empty answer from it would
+  # drop the header, the original request or the spec. [CySec] CWE-703: a broken install never rewrites a story.
+  local _reader="requirements: refusing: a reader of the story tool could not run (a broken install), so nothing was written; reinstall or repin the kyklos plugin"
+  header="$(_story_metadata_header "$cur")" || die "$_reader" "$EXIT_INSTALL"
   # strip a leading title H1 from the REUSED header so it never rides back into the body (the strip
   # runs only on the GitLab write, and a later mirror re-sync re-introduced it — the leak).
-  command -v _story_strip_title_h1 >/dev/null 2>&1 && header="$(_story_strip_title_h1 "$header")"
+  if command -v _story_strip_title_h1 >/dev/null 2>&1; then
+    header="$(_story_strip_title_h1 "$header")" || die "$_reader" "$EXIT_INSTALL"
+  fi
   # PRESERVE the `## Original request (verbatim)` provenance section across the spec-replace — adopt
   # wrote it to keep a user-created issue's original words, and a spec-replace must keep it.
   original=""
@@ -2261,21 +2272,21 @@ cmd_requirements() {
   # the original request, nor the spec, on a reader that did not run.
   local _unread="requirements: refusing: the original request could not be read (boundary file: ${STORY_REQUEST_BOUNDARY:-unset})"
   if command -v _story_extract_original_request >/dev/null 2>&1; then
-    original="$(_story_extract_original_request "$cur")" || { printf '%s\n' "$_unread" >&2; exit 2; }
+    original="$(_story_extract_original_request "$cur")" || { printf '%s\n' "$_unread" >&2; exit "$EXIT_INSTALL"; }
   fi
   # IDEMPOTENCE on the provenance section: when a canonical copy exists in the CURRENT body, an
   # incoming copy in the spec FILE is DROPPED (the adoption-written text wins — a transcribed copy can differ); a differing incoming copy is surfaced on stderr so a deliberate rewrite is never silent. When NO
   # canonical exists, the incoming copy is kept (it becomes the canonical).
   if command -v _story_strip_original_request >/dev/null 2>&1; then
-    local _spec_orig; _spec_orig="$(_story_extract_original_request "$spec")" || { printf '%s\n' "$_unread" >&2; exit 2; }
+    local _spec_orig; _spec_orig="$(_story_extract_original_request "$spec")" || { printf '%s\n' "$_unread" >&2; exit "$EXIT_INSTALL"; }
     if [ -n "$(printf '%s' "$_spec_orig" | tr -d '[:space:]')" ]; then
       if [ -n "$(printf '%s' "$original" | tr -d '[:space:]')" ]; then
         [ "$(printf '%s' "$_spec_orig" | tr -d '[:space:]')" != "$(printf '%s' "$original" | tr -d '[:space:]')" ] \
           && printf 'requirements: NOTE — the file carried its own "Original request (verbatim)" section DIFFERING from the canonical; the canonical (adoption-written) text is kept.\n' >&2
-        spec="$(_story_strip_original_request "$spec")"
+        spec="$(_story_strip_original_request "$spec")" || die "$_reader" "$EXIT_INSTALL"
       else
         original="$_spec_orig"
-        spec="$(_story_strip_original_request "$spec")"
+        spec="$(_story_strip_original_request "$spec")" || die "$_reader" "$EXIT_INSTALL"
       fi
     fi
   fi
@@ -2333,7 +2344,8 @@ _story_missing_items() {
   command -v backend_ra_read   >/dev/null 2>&1 && text="${text}"$'\n'"$(backend_ra_read "$dir" "$handle" 2>/dev/null || true)"
   # The kind chooses which skeleton judges the body (an analysis story with the development skeleton keeps it).
   kind="$(_story_kind_of "$dir" "$handle")"
-  story_min_structure_problem "$text" "$kind"
+  local min_rc=0 shape_rc=0 scope_rc=0
+  story_min_structure_problem "$text" "$kind" || min_rc=$?
   # A `story new` SKELETON has every required SECTION but every value is a `<FILL: …>` sentinel — the story is
   # structurally present yet NOT AUTHORED, so it is not ready to be worked. Flag it HERE (the shared work-time check
   # `story structure` + the adopt-pickup warning both use), so the RESTRUCTURE-BEFORE-WORK gate blocks implementation
@@ -2342,8 +2354,32 @@ _story_missing_items() {
   command -v story_has_unfilled_placeholder >/dev/null 2>&1 && story_has_unfilled_placeholder "$text" \
     && printf '%s\n' "unfilled <FILL: ...> template placeholder(s) - author the story content before working"
   # The request check: every path the original request names must still be named by the spec (the bridge's StoryRequestScope).
-  story_body_is_analysis "$body" "$kind" && analysis=1
-  story_request_scope_problems "$body" "$analysis"
+  # A reader that cannot read its own rule file answers rc 2: the install is broken and the check did not run, which
+  # this function returns as EXIT_INSTALL, never as a finding (its problem lines are then not a verdict on the story).
+  story_body_is_analysis "$body" "$kind" 2>/dev/null || shape_rc=$?
+  [ "$shape_rc" -eq 0 ] && analysis=1
+  story_request_scope_problems "$body" "$analysis" || scope_rc=$?
+  if [ "$min_rc" -ge 2 ] || [ "$shape_rc" -ge 2 ] || [ "$scope_rc" -ge 2 ]; then return "$EXIT_INSTALL"; fi
+  return 0
+}
+
+# _story_install_defect <command> <ref> -> dies with EXIT_INSTALL, naming the story tool's rule files it cannot read.
+# A check that could not run is neither a finding (exit 1) nor a pass (exit 0): the guards that read the exit code let the
+# session go on, and the story is never reported as checked. [CySec] CWE-636 "Not Failing Securely": an unreadable rule
+# file never passes a story; CWE-703: the failure is named as the install's, not the story's.
+_story_install_defect() {
+  local unread="" f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -r "$f" ] && [ -s "$f" ] || unread="${unread:+$unread, }$f"
+  done < <(story_rule_files 2>/dev/null || printf '%s\n' "$STORY_REQUEST_BOUNDARY" "$STORY_SPEC_PARITY")
+  [ -n "$unread" ] || unread="a rule file, or jq, which reads them"
+  die "$1: story $2 was NOT checked: a broken install, the story tool cannot read $unread. This is not a finding about the story: reinstall or repin the kyklos plugin, then run 'story $1 $2' again." "$EXIT_INSTALL"
+}
+
+# _story_close_install_defect <dir> <handle> -> _story_install_defect for a Done transition, naming the story by its id.
+_story_close_install_defect() {
+  _story_install_defect close "$(backend_id_from_handle "$1" "$2" 2>/dev/null || basename "$2")"
 }
 
 # _story_awaiting_ci_ids <stories-dir> -> the STORY-NNN ids of In-progress stories that are only AWAITING CI
@@ -2558,7 +2594,8 @@ cmd_structure() {
   fi
   command -v story_min_structure_problem >/dev/null 2>&1 || die "structure: story-lib.sh not loaded (reinstall kyklos)" 1
   local handle; handle="$(resolve_story structure "$dir" "$ref")" || exit $?
-  local missing; missing="$(_story_missing_items "$dir" "$handle")"
+  local missing missing_rc=0; missing="$(_story_missing_items "$dir" "$handle")" || missing_rc=$?
+  [ "$missing_rc" -eq "$EXIT_INSTALL" ] && _story_install_defect structure "$ref"
   if [ -n "$missing" ]; then
     printf 'STORY %s is NOT ready to work — %d unmet SSDLC-story requirement(s):\n' "$ref" "$(printf '%s\n' "$missing" | grep -c .)"
     printf '%s\n' "$missing" | while IFS= read -r _m; do [ -n "$_m" ] && printf '  - %s\n' "$_m"; done
@@ -2812,7 +2849,7 @@ kind: a story's kind (development | analysis | documentation | ops; chosen at 'n
   selects the proof dimensions it owes; the sets are defined in skills/ssdlc-story-proof/proof-dimensions.sh.
   analysis/documentation also get a soft (advisory, never blocking) "don't write code" nudge.
 Exit codes: 0 ok · 1 refused, or findings (audit, structure) · $EXIT_USAGE usage error · $EXIT_DRIFT check drift
-  · $EXIT_NETWORK GitLab unreachable (nothing changed; retry).
+  · $EXIT_NETWORK GitLab unreachable (nothing changed; retry) · $EXIT_INSTALL broken install: a rule file of the tool cannot be read (the story was not checked).
 EOF
 }
 

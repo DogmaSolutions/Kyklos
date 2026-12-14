@@ -237,14 +237,18 @@ _story_has_section() { printf '%s\n' "$1" | LC_ALL=C grep -ciE "$2" >/dev/null; 
 
 # story_min_structure_problem TEXT [KIND] -> print each MISSING required-item name, one per line; empty output = conforms.
 # An analysis-shaped TEXT (story_body_is_analysis) is judged on the analysis sections and the risk assessment instead, and
-# one on a story of another known KIND gets a line of its own.
+# one on a story of another known KIND gets a line of its own. rc 2, with the line STORY_RULES_UNREAD, when a rule file
+# or reader of the check cannot be read: the story was not checked, and no other line is printed.
 story_min_structure_problem() {
-  local text="$1" kind="${2:-}" items
-  if story_body_is_analysis "$text" "$kind"; then
+  local text="$1" kind="${2:-}" items shape=0 unfilled
+  story_body_is_analysis "$text" "$kind" || shape=$?
+  if [ "$shape" -ge 2 ]; then printf '%s\n' "$STORY_RULES_UNREAD"; return 2; fi
+  if [ "$shape" -eq 0 ]; then
+    unfilled="$(story_spec_unfilled "$text" "$kind")" || { printf '%s\n' "$STORY_RULES_UNREAD"; return 2; }
     if [ -n "$kind" ] && [ "$kind" != analysis ]; then
       printf "the analysis skeleton belongs to an analysis story; this story's kind is %s\n" "$kind"
     fi
-    story_spec_unfilled "$text" "$kind" \
+    printf '%s\n' "$unfilled" \
       | sed -n -e 's/^MISSING dimension: //p' -e 's/^EMPTY dimension: \([^(]*[^ (]\) (.*/\1 (section has no content)/p'
     _story_has_section "$text" '^#{1,3}[[:space:]].*[Rr]isk[[:space:]]+[Aa]ssessment' || printf '%s\n' "Risk assessment"
     return 0
@@ -263,7 +267,8 @@ story_min_structure_problem() {
   # over story_spec_dims), so this work-time check can never pass a body the close later refuses. Only a line the
   # 7-item check above already printed is dropped (never a section it accepted under its looser heading match); a
   # legacy body without any spec header is grandfathered, exactly as at close.
-  story_spec_unfilled "$text" \
+  unfilled="$(story_spec_unfilled "$text")" || { printf '%s\n' "$STORY_RULES_UNREAD"; return 2; }
+  printf '%s\n' "$unfilled" \
     | sed -n -e 's/^MISSING dimension: //p' -e 's/^EMPTY dimension: \([^(]*[^ (]\) (.*/\1 (section has no content)/p' \
     | awk -v printed="$items" 'BEGIN{n=split(printed,k,"\n"); for(i=1;i<=n;i++) seen[k[i]]=1} !seen[$0]++'
 }
@@ -275,12 +280,14 @@ story_min_structure_problem() {
 # live + the chokepoint chosen so the whole class is closed). DEFAULT-ON: unset/blank/
 # garbage PROOF_FIX_CLASS enforces; only an explicit off|0|false|no opts out. Non-fix story types are never gated.
 story_fix_class_problem() {
-  local text="$1" type="$2" verdict
+  local text="$1" type="$2" verdict rc=0
   kyklos_control_off "${PROOF_FIX_CLASS:-}" && return 0
   case "$(printf '%s' "$type" | tr '[:upper:]' '[:lower:]')" in fix|hotfix) : ;; *) return 0 ;; esac
   # One reading of the section (fences and comments hidden, real text, a label with nothing after it records nothing),
   # the same as the bridge's FixTheClassGate: tests/fixtures/fix-class-cases.txt is read by both suites.
-  verdict="$(printf '%s\n' "$text" | LC_ALL=C awk -f "$_SL_DIR/../../ssdlc-story-proof/real-text.awk" -f "$_SL_DIR/sl-fix-class.awk")"
+  verdict="$(printf '%s\n' "$text" | LC_ALL=C awk -f "$_SL_DIR/../../ssdlc-story-proof/real-text.awk" -f "$_SL_DIR/sl-fix-class.awk")" || rc=$?
+  # A reader that could not run (rc 2) printed no verdict: rc 2, never the "no Fix the class section" refusal.
+  if [ "$rc" -ne 0 ]; then printf '%s' "$STORY_RULES_UNREAD"; return 2; fi
   case "$verdict" in
     OK) return 0 ;;
     PLACEHOLDER) printf 'the "## Fix the class" section still holds unfilled <FILL: ...> placeholders: record the INVARIANT violated, the call-site SWEEP and the chokepoint' ;;
@@ -879,11 +886,25 @@ story_analysis_spec_dims() {
 # bridge's StorySpecCompleteness.IsAnalysisShaped: it carries the analysis marker or a "Stated premises" heading, or the
 # story's kind is analysis and the body carries neither the development marker nor any development section heading
 # (the risk assessment, which both skeletons have, does not count). An open analysis story whose body has the
-# development skeleton keeps it and is judged as a development spec, so no body is rewritten.
+# development skeleton keeps it and is judged as a development spec, so no body is rewritten. rc 1 when it is not
+# analysis-shaped; rc 2 when a rule file or reader it needs cannot be read (the shape is then unknown).
 # The development section headings that body may not carry, read from the shared fixture spec-parity.json
 # (developmentHeadings: the bridge's StorySpecCompleteness.RequiredSections without the risk assessment, which a bridge
 # test and test-story-spec-parity.sh both compare), never a list of its own. Read once per shell.
 STORY_SPEC_PARITY="$_SL_DIR/../data/spec-parity.json"
+# The one problem line a check prints when a rule file or reader of its own cannot be read (rc 2): the story was not
+# checked. [CySec] CWE-703: a check that could not run is named as the install's defect, never as a finding or a pass.
+STORY_RULES_UNREAD='the story was NOT checked: a broken install, the story tool cannot read one of its own rule files (reinstall or repin the kyklos plugin)'
+
+# story_rule_files -> every rule file the story checks read: the two data files and each awk reader story-lib.sh loads,
+# one path per line. The readers are taken from this file's own text, so a reader added later is listed without an edit.
+story_rule_files() {
+  local f
+  printf '%s\n' "$STORY_REQUEST_BOUNDARY" "$STORY_SPEC_PARITY"
+  grep -o '"\$_SL_DIR/[A-Za-z0-9._/-]*\.awk"' "$_SL_DIR/story-lib.sh" | tr -d '"' | sort -u | while IFS= read -r f; do
+    printf '%s\n' "$_SL_DIR/${f#\$_SL_DIR/}"
+  done
+}
 _STORY_DEVELOPMENT_HEADINGS=""
 # _story_development_headings -> sets _STORY_DEVELOPMENT_HEADINGS to the headings joined by | (call it directly, not
 # in $(...), so the value is kept for the next call); rc 2 (and a message) when the fixture cannot be read.
@@ -898,7 +919,7 @@ _story_development_headings() {
   fi
 }
 story_body_is_analysis() {
-  local body="$1" kind visible
+  local body="$1" kind visible rc=0
   kind="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')"
   printf '%s' "$body" | grep -cF "$STORY_ANALYSIS_MARKER" >/dev/null && return 0
   # Headings are looked for only where a reader sees them: not inside fenced code or an HTML comment (sl-rendered.awk).
@@ -909,7 +930,10 @@ story_body_is_analysis() {
   # A heading counts when its letters and digits start with a section's, as the bridge's StorySpecCompleteness.Section
   # matches it (sl-has-heading.awk): "## Use cases" is not "Use cases to test", "## Poka yoke" is "Poka-yoke".
   _story_development_headings || return 2
-  ! LC_ALL=C awk -v keys="$_STORY_DEVELOPMENT_HEADINGS" -f "$_SL_DIR/sl-has-heading.awk" <<<"$visible"
+  # The reader answers 0 (a development heading is there: not analysis), 1 (none is: analysis) or 2 (it could not run,
+  # its file missing), and each answer is kept apart, so a reader that did not run never reads as either shape.
+  LC_ALL=C awk -v keys="$_STORY_DEVELOPMENT_HEADINGS" -f "$_SL_DIR/sl-has-heading.awk" <<<"$visible" || rc=$?
+  case "$rc" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
 }
 
 # --- the request check of `story structure` (the bridge's StoryRequestScope; shared cases:
@@ -952,17 +976,21 @@ story_request_scope_note() {
 
 # story_request_scope_problems <body> <analysis: 1|0> -> one line per path the original request names and the spec drops.
 story_request_scope_problems() {
-  local body="$1" keys="$STORY_REQUEST_KEEP_DEVELOPMENT" req kept out
+  local body="$1" keys="$STORY_REQUEST_KEEP_DEVELOPMENT" req stripped kept out
   [ "${2:-0}" = 1 ] && keys="$STORY_REQUEST_KEEP_ANALYSIS"
-  # A reader that fails (no boundary file) is a problem line, so the story is not judged ready on a check that never ran.
+  # A reader that fails (no boundary file, or a reader file missing) is a problem line, so the story is not judged ready
+  # on a check that never ran. Each reader's status is read on its own (never the first stage of a pipe, whose status a
+  # pipe drops).
   if ! req="$(_story_extract_original_request "$body")"; then :
   elif [ -z "$(printf '%s' "$req" | tr -d '[:space:]')" ]; then return 0
-  elif ! kept="$(_story_strip_original_request "$body" | _story_text_awk -v keys="$keys" -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-section-text.awk")"; then :
+  elif ! stripped="$(_story_strip_original_request "$body")"; then :
+  elif ! kept="$(printf '%s\n' "$stripped" | _story_text_awk -v keys="$keys" -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-section-text.awk")"; then :
   elif out="$(STORY_REQUEST_KEPT="$kept" _story_request_paths -v check=1 <<<"$req")"; then
     [ -z "$out" ] || printf '%s\n' "$out"
     return 0
   fi
-  printf 'request check: the boundary file could not be read: %s\n' "$STORY_REQUEST_BOUNDARY"
+  if [ -r "$STORY_REQUEST_BOUNDARY" ]; then printf 'request check: %s\n' "$STORY_RULES_UNREAD"
+  else printf 'request check: the boundary file could not be read: %s\n' "$STORY_REQUEST_BOUNDARY"; fi
   return 2
 }
 
@@ -978,7 +1006,7 @@ story_spec_dims() {
 }
 
 # _story_dim_has_content <body> <dim> -> 0 iff the '## <dim>…' section has a non-blank, non-heading line before the
-# next '## ' (the dimension isn't header-only).
+# next '## ' (the dimension isn't header-only); 1 when it has none; 2 when the reader could not run.
 _story_dim_has_content() {
   printf '%s\n' "$1" | LC_ALL=C awk -v h="## $2" -f "$_SL_DIR/sl-section-has-content.awk"
 }
@@ -1004,11 +1032,14 @@ story_has_unfilled_placeholder() {
 }
 
 # Off-mode remainder (see story_spec_dims): data/spec-parity.json locks its verdicts.
+# rc 2, with the one line STORY_RULES_UNREAD, when a reader of the check could not run: nothing else is printed.
 story_spec_unfilled() {
-  local body="$1" d gated=0 dims
+  local body="$1" d gated=0 dims shape=0 has
   dims="$(story_spec_dims)"
   # An analysis-shaped body ([kind] as the second argument) is judged on the analysis sections instead.
-  if story_body_is_analysis "$body" "${2:-}"; then gated=1; dims="$(story_analysis_spec_dims)"; fi
+  story_body_is_analysis "$body" "${2:-}" || shape=$?
+  if [ "$shape" -ge 2 ]; then printf '%s\n' "$STORY_RULES_UNREAD"; return 2; fi
+  if [ "$shape" -eq 0 ]; then gated=1; dims="$(story_analysis_spec_dims)"; fi
   if printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null; then gated=1; fi
   while IFS= read -r d; do
     if printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null; then gated=1; fi
@@ -1016,13 +1047,16 @@ story_spec_unfilled() {
 $dims
 DIMS
   [ "$gated" -eq 1 ] || return 0   # legacy / not a spec'd story -> grandfathered
+  local out=""
   while IFS= read -r d; do
-    if ! printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null; then printf 'MISSING dimension: %s\n' "$d"
-    elif ! _story_dim_has_content "$body" "$d"; then printf 'EMPTY dimension: %s (header present, no content)\n' "$d"
-    fi
+    if ! printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null; then out+="MISSING dimension: $d"$'\n'; continue; fi
+    has=0; _story_dim_has_content "$body" "$d" || has=$?
+    if [ "$has" -ge 2 ]; then printf '%s\n' "$STORY_RULES_UNREAD"; return 2; fi
+    [ "$has" -eq 0 ] || out+="EMPTY dimension: $d (header present, no content)"$'\n'
   done <<DIMS
 $dims
 DIMS
+  printf '%s' "$out"
   if story_has_unfilled_placeholder "$body"; then printf 'PLACEHOLDER: unfilled <FILL: …> token(s) remain\n'; fi
   return 0
 }
@@ -1045,11 +1079,14 @@ story_proof_has_proven() {
 
 # story_body_has_spec <body> -> rc 0 iff the body carries a real 2a-2f spec: the marker, OR any 2a-2f
 # dimension header, OR a `## Requirements` / `## Acceptance criteria` section. A body with NONE of these is a
-# bare/unstructured story (metadata + free prose only) whose Proof table would correlate to nothing.
+# bare/unstructured story (metadata + free prose only) whose Proof table would correlate to nothing. rc 2 when the
+# shape reader could not run (never read as "no spec").
 story_body_has_spec() {
-  local body="$1" d
+  local body="$1" d shape=0
   printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null && return 0
-  story_body_is_analysis "$body" && return 0
+  story_body_is_analysis "$body" || shape=$?
+  [ "$shape" -eq 0 ] && return 0
+  [ "$shape" -eq 1 ] || return 2
   printf '%s' "$body" | grep -cE '^##[[:space:]]+(Requirements|Acceptance criteria)([[:space:]]|$)' >/dev/null && return 0
   while IFS= read -r d; do
     printf '%s' "$body" | LC_ALL=C grep -ciF "## $d" >/dev/null && return 0

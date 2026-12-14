@@ -386,6 +386,9 @@ behaviour unchanged.
 the closing account, and only when the story names the cause of its gap with an `Override cause:` line.
 
 **What the close says.** The close names every finding a narrower label waived, with the label that waived it (`waived by crap-score-proof-override: [metrics-format] Test Discipline: ...`).
+A tool-gated dimension (Test Discipline, Non-Duplication, Documentation) that `proof-override` or its own dimension label waives is not checked at all: the close does not ask the Bridge to
+judge its token, and the waived finding says so (`waives this dimension, so its token was not checked`). The outcome is the same as with the token checked; a metric label (`crap-score-proof-override`,
+...) waives no dimension whole, so the token is still checked.
 An override label that waives nothing is named too, with the reason: a name that is not in the list (for example a misspelled `crap-proof-override`), a label for a dimension the story's
 kind does not prove (an analysis story has no Test Discipline row), a label the closing account added itself, or a label without a named cause. Fail-hard: a finding no granted label
 clearly covers refuses the close as usual. The list of label names lives once, in `ProofOverrideLabels` in the Bridge; the close, the proof check and `override_audit` all read it. The story tool creates

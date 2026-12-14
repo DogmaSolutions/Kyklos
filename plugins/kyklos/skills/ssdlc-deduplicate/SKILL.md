@@ -72,8 +72,8 @@ mechanical tool gets wrong:
    before you set the row. The token is judged at the story's own result, never at the commit the checkout happens
    to sit on: on the story's branch before the merge, and at the story's merges into the trunk after it. Another
    story merged later, or a checkout placed on another branch, does not make it stale, so a merged story needs no new
-   token before its close; a later revert does, and so does a commit with no `Refs:` trailer that removes or rewrites a line the story added
-   (one that only adds lines does not).
+   token before its close; neither does any later commit on the trunk: the token is judged on the change the story
+   made, as it landed.
    Uncommitted edits are read only on the story's own branch, checked out: commit them before the close. The close gate checks this token by default (the check is in
    `hooks/kyklos-story-proof-guard.sh`, the token in `hooks/lib/proof-tool-gate.sh`).
 

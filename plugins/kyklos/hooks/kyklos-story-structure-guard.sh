@@ -77,6 +77,17 @@ fi
 # exit 0 = conforms; exit 1 = a DEFINITE non-conforming finding; any other exit (no active story, ambiguous set, lib
 # not loaded, not found) -> fail-open (never block on an uncertain state).
 if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure 2>&1)"; then exit 0; else rc=$?; fi
+# exit 5 = the story tool cannot read one of its own rule files: the install is broken and the story was NOT checked.
+# The agent cannot fix that by editing the story, so the gate lets the action through and says why on every call (to
+# the agent before a tool, to the person at a Stop); the story is still never reported as checked (the close gate re-checks it). [CySec] CWE-703: an install defect is
+# named as such, never shown as a finding about the story.
+if [ "$rc" -eq 5 ]; then
+  notice="[kyklos] structure-gate: the story was NOT checked, a broken install: $(printf '%s' "$out" | tr '\n' ' ')"
+  printf '%s\n' "$notice" >&2
+  if [ "$MODE" = stop ]; then printf '{"systemMessage":"%s"}\n' "$(kyklos_json_escape "$notice")"
+  else printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$(kyklos_json_escape "$notice")"; fi
+  exit 0
+fi
 [ "$rc" -eq 1 ] || exit 0
 
 reason="$out"

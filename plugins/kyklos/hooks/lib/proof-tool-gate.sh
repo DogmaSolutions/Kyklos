@@ -50,7 +50,24 @@ proof_tool_token_again_step() {
 
 # _proof_tool_footer_own REPO -> the project path the footers of REPO's commits are judged against (refs_footer_own_project:
 # the repository's settings or its origin), nothing when unknown or when the footer library did not load.
-_proof_tool_footer_own() { command -v refs_footer_own_project >/dev/null 2>&1 && refs_footer_own_project "${1:-.}"; return 0; }
+_proof_tool_footer_own() {
+    # within one answer of proof_tool_story_result for this repository, the project it read once (_PTG_FOOTER_OWN)
+    if [ -n "${_PTG_REF_SCOPE:-}" ] && [ "$_PTG_REF_SCOPE" = "${1:-.}" ] && [ -n "${_PTG_FOOTER_OWN+set}" ]; then
+        printf '%s' "$_PTG_FOOTER_OWN"; return 0
+    fi
+    command -v refs_footer_own_project >/dev/null 2>&1 && refs_footer_own_project "${1:-.}"; return 0
+}
+
+# _proof_tool_ref_commit REPO REF -> REF's commit id (rc 1 when it names none). Within one answer of
+# proof_tool_story_result for REPO (_PTG_REF_SCOPE) the trunk candidates were resolved once into _PTG_REF_COMMIT: their
+# heads do not move during one answer, and every place found asks for them again.
+_proof_tool_ref_commit() {
+    if [ -n "${_PTG_REF_SCOPE:-}" ] && [ "$_PTG_REF_SCOPE" = "$1" ] && [ -n "${_PTG_REF_COMMIT[$2]+set}" ]; then
+        [ -n "${_PTG_REF_COMMIT[$2]}" ] || return 1
+        printf '%s\n' "${_PTG_REF_COMMIT[$2]}"; return 0
+    fi
+    git -C "$1" rev-parse --verify -q "${2}^{commit}" 2>/dev/null
+}
 
 # The awk readers below put ${REFS_FOOTER_AWK:-} (the awk functions of the footer definition) in front of their program.
 # A gate that cannot read footers must not read "no footer" as "nothing to judge": when the library did not load, the
@@ -949,29 +966,31 @@ _proof_tool_batch_prime_repo() {
     done
 }
 
-# _proof_tool_batch_patch_ids TOP BASE INDEX... -> set _PTG_BATCH_CHANGE for the files at INDEX... of _PTG_BATCH_FILES
-# (each equals HEAD): the patch-id of the change BASE..HEAD makes to it, as _proof_tool_patch_id takes it, from one
-# diff over all of them split into one patch per file for one `git patch-id`. A file the diff does not touch gets ""
-# (no change fingerprint). When the diff cannot be split with certainty (a quoted or repeated name, a path that is none
-# of the files, a git error) the files stay undecided.
+# _proof_tool_patch_ids_between TOP BASE RES REL... -> for each REL, one line "<REL><TAB><answer>": the patch-id of the
+# change BASE..RES makes to REL, as _proof_tool_patch_id takes it, "-" when the change does not touch REL (no change
+# fingerprint), or "?" when it touches REL but no patch-id came back (undecided). One diff over all of them, split into
+# one patch per file for one `git patch-id`. rc 1 (nothing printed) when the diff cannot be split with certainty (a
+# quoted or repeated name, a path that is none of REL, a git error): every REL is then undecided. The ONE batched form,
+# for the emit (_proof_tool_batch_patch_ids) and the verify at a story's result (proof_tool_verify_at).
 # sed runs with -b (binary): on Windows, GNU sed otherwise reads the file in text mode and drops the carriage return of
 # every CRLF line, so the batch would hash a different diff than the one-file path (_proof_tool_patch_id) does. On POSIX
 # -b changes nothing.
 # The diff is kept in a temporary file and edited with sed only, never held in a shell variable or read by awk: a text
 # file can hold a NUL byte past the part git inspects to call it binary, and a shell variable drops that byte, which
 # would change the patch-id.
-_proof_tool_batch_patch_ids() {
-    local top="$1" base="$2" i rel rest n hdr line pid tag tmp script
-    shift 2
-    local -a idx=("$@") hdrs=() prels=() order=() hdr_lines=()
-    local -A pos=() hit=()
-    for i in "${idx[@]}"; do prels+=("${_PTG_BATCH_RELS[$i]}"); pos[${_PTG_BATCH_RELS[$i]}]="$i"; done
-    tmp="$(mktemp 2>/dev/null)" && [ -n "$tmp" ] || return 0
+_proof_tool_patch_ids_between() {
+    local top="$1" base="$2" res="$3" rel rest n hdr line pid tag tmp script
+    shift 3
+    local -a rels=("$@") hdrs=() order=()
+    local -A want=() hit=() got=()
+    [ "${#rels[@]}" -gt 0 ] || return 0
+    for rel in "${rels[@]}"; do want[$rel]=1; done
+    tmp="$(mktemp 2>/dev/null)" && [ -n "$tmp" ] || return 1
     script="$tmp.sed"
     if ! "${_PTG_GIT[@]}" -C "$top" diff --no-color --no-ext-diff --no-textconv \
             --no-renames --no-relative --binary -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic \
-            --src-prefix=a/ --dst-prefix=b/ "$base" HEAD -- "${prels[@]}" > "$tmp" 2>/dev/null; then
-        rm -f "${tmp:?}"; return 0
+            --src-prefix=a/ --dst-prefix=b/ "$base" "$res" -- "${rels[@]}" > "$tmp" 2>/dev/null; then
+        rm -f "${tmp:?}"; return 1
     fi
     if [ -s "$tmp" ]; then
         # -a: the diff may hold binary bytes; only the header lines are read into the shell (paths, never NUL)
@@ -979,13 +998,13 @@ _proof_tool_batch_patch_ids() {
         : > "$script"
         for hdr in "${hdrs[@]}"; do
             line="${hdr%%:*}"; rest="${hdr#*:diff --git }"
-            case "$rest" in '"'*) rm -f "${tmp:?}" "${script:?}"; return 0 ;; esac
+            case "$rest" in '"'*) rm -f "${tmp:?}" "${script:?}"; return 1 ;; esac
             n=$(( (${#rest} - 5) / 2 ))
             rel="${rest:2:$n}"
-            if [ "$n" -le 0 ] || [ "$rest" != "a/$rel b/$rel" ] || [ -z "${pos[$rel]+set}" ] || [ -n "${hit[$rel]+set}" ]; then
-                rm -f "${tmp:?}" "${script:?}"; return 0
+            if [ "$n" -le 0 ] || [ "$rest" != "a/$rel b/$rel" ] || [ -z "${want[$rel]+set}" ] || [ -n "${hit[$rel]+set}" ]; then
+                rm -f "${tmp:?}" "${script:?}"; return 1
             fi
-            hit[$rel]=1; order+=("$rel"); hdr_lines+=("$line")
+            hit[$rel]=1; order+=("$rel")
             # one patch per file: a "commit <id>" line before each file's diff, the id its position in the diff
             printf '%si\\\ncommit %0*d\n' "$line" "${#base}" "${#order[@]}" >> "$script"
         done
@@ -993,16 +1012,35 @@ _proof_tool_batch_patch_ids() {
             case "$tag" in ''|*[!0-9]*) continue ;; esac
             n=$((10#$tag))
             if [ -z "$pid" ] || [ "$n" -lt 1 ] || [ "$n" -gt "${#order[@]}" ]; then continue; fi
-            rel="${order[$((n - 1))]}"
-            _PTG_BATCH_CHANGE[${_PTG_BATCH_FILES[${pos[$rel]}]}]="$_PTG_CHANGE_PREFIX$pid"
+            got[${order[$((n - 1))]}]="$pid"
         done < <(sed -b -f "$script" "$tmp" | git patch-id --verbatim 2>/dev/null)
     fi
     rm -f "${tmp:?}" "${script:?}"
-    for i in "${idx[@]}"; do
-        [ -n "${_PTG_BATCH_CHANGE[${_PTG_BATCH_FILES[$i]}]+set}" ] && continue
-        # untouched by the diff: no change fingerprint; touched but no patch-id came back: undecided
-        [ -n "${hit[${_PTG_BATCH_RELS[$i]}]+set}" ] || _PTG_BATCH_CHANGE[${_PTG_BATCH_FILES[$i]}]=""
+    for rel in "${rels[@]}"; do
+        if [ -n "${got[$rel]+set}" ]; then printf '%s\t%s\n' "$rel" "${got[$rel]}"
+        elif [ -n "${hit[$rel]+set}" ]; then printf '%s\t?\n' "$rel"
+        else printf '%s\t-\n' "$rel"; fi
     done
+}
+
+# _proof_tool_batch_patch_ids TOP BASE INDEX... -> set _PTG_BATCH_CHANGE for the files at INDEX... of _PTG_BATCH_FILES
+# (each equals HEAD) from _proof_tool_patch_ids_between BASE..HEAD: the change fingerprint, or "" when the change does
+# not touch the file; a file the batch leaves undecided stays unset (the per-file path judges it).
+_proof_tool_batch_patch_ids() {
+    local top="$1" base="$2" i rel answer listing
+    shift 2
+    local -a prels=()
+    local -A pos=()
+    for i in "$@"; do prels+=("${_PTG_BATCH_RELS[$i]}"); pos[${_PTG_BATCH_RELS[$i]}]="$i"; done
+    listing="$(_proof_tool_patch_ids_between "$top" "$base" HEAD "${prels[@]}")" || return 0
+    while IFS=$'\t' read -r rel answer; do
+        [ -n "$rel" ] && [ -n "${pos[$rel]+set}" ] || continue
+        case "$answer" in
+            '?') ;;
+            -) _PTG_BATCH_CHANGE[${_PTG_BATCH_FILES[${pos[$rel]}]}]="" ;;
+            *) _PTG_BATCH_CHANGE[${_PTG_BATCH_FILES[${pos[$rel]}]}]="$_PTG_CHANGE_PREFIX$answer" ;;
+        esac
+    done <<< "$listing"
 }
 
 # _proof_tool_batch_sha_prime FILE... -> fill _PTG_BATCH_SHA for every existing FILE with a plain name (see
@@ -1770,7 +1808,7 @@ _proof_tool_signature_holds() {
 # line.
 # [CySec] CWE-345 / CWE-367: the token is judged against the story's own landed change, never against whatever commit
 # the shared checkout sits on; the signature is checked first and any doubt git raises refuses (fail-closed).
-# [RiskMitigation RA-03] a merge whose resolution or a later unattributed commit changed the measured lines refuses.
+# [RiskMitigation RA-03] a merge whose resolution changed the measured lines refuses.
 proof_tool_verify_at_result() {
     local dim="$1" root="${2:-}" story="${3:-}" tokfile stored body
     PROOF_TOOL_VERIFY_REASON=""
@@ -1823,7 +1861,8 @@ _proof_tool_record_repos() {
 # and token record F lies outside it: such a record is judged in its own repository, never read as a path of this one.
 _proof_tool_record_outside() {
     [ -n "${_PTG_RECORD_TOP:-}" ] || return 1
-    local abs; abs="$(_proof_tool_record_path "$1" "$2")"
+    local abs
+    case "$2" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) _proof_tool_canon_path_v abs "$2" ;; *) _proof_tool_canon_path_v abs "$1/$2" ;; esac
     # the repository proof_tool_result_holds found for the record (a nested repository inside another one is its own)
     if [ -n "${_PTG_RECORD_TOPS[$abs]+set}" ]; then [ "${_PTG_RECORD_TOPS[$abs]}" != "$_PTG_RECORD_TOP" ]; return; fi
     case "$abs" in "$_PTG_RECORD_TOP"/*) return 1 ;; esac
@@ -1844,44 +1883,153 @@ proof_tool_verify_judged() {
 # [CySec] CWE-345 / CWE-367: the token is judged against the story's own landed change in each repository that holds a
 # recorded file, never against the commit a shared checkout sits on, nor a file read as a path of another repository.
 proof_tool_result_holds() {
-    local dim="$1" root="$2" story="$3" tokfile groups top f h abs
+    local dim="$1" root="$2" story="$3" tokfile groups top f h abs cache=""
     local -A _PTG_RECORD_TOPS=()
     PROOF_TOOL_VERIFY_REASON=""
     tokfile="$(_proof_tool_token_file "$dim" "$story")"
     groups="$(_proof_tool_record_repos "$tokfile" "$root")"
     while IFS=$'\037' read -r top f h; do
         [ -n "$f" ] || continue
-        abs="$(_proof_tool_record_path "$root" "$f")"
+        case "$f" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) _proof_tool_canon_path_v abs "$f" ;; *) _proof_tool_canon_path_v abs "$root/$f" ;; esac
         _PTG_RECORD_TOPS[$abs]="$top"
         [ -z "$top" ] || continue
         [ -f "$abs" ] || { PROOF_TOOL_VERIFY_REASON="stale: $f no longer exists (it lies in no git repository)"; return 1; }
         _proof_tool_entry_holds "$abs" "$h" || { PROOF_TOOL_VERIFY_REASON="stale: $f changed since the token was minted (it lies in no git repository)"; return 1; }
     done <<< "$groups"
+    # The same token judged again on the same history and checkout (a proof check, then the close) reads the verdict kept
+    # the first time it held (_proof_tool_result_cache_file); a refusal is never kept, so it is always judged afresh.
+    cache="$(_proof_tool_result_cache_file "$dim" "$root" "$story" "$tokfile" "$groups")" || cache=""
+    [ -n "$cache" ] && [ -f "$cache" ] && [ -O "$(dirname "$cache")" ] && return 0
     while IFS= read -r top; do
         [ -n "$top" ] || continue
         _proof_tool_result_group "$dim" "$root" "$story" "$top" || {
             case "$PROOF_TOOL_VERIFY_REASON" in *"$top"*) ;; *) PROOF_TOOL_VERIFY_REASON="$PROOF_TOOL_VERIFY_REASON (repository $top)" ;; esac
             return 1; }
     done < <(printf '%s\n' "$groups" | cut -d $'\037' -f1 | sort -u)
+    [ -z "$cache" ] || _proof_tool_result_cache_keep "$cache"
+    return 0
+}
+
+# _proof_tool_result_cache_file DIM ROOT STORY TOKFILE GROUPS -> the path of the kept "holds" verdict for this check: a
+# file under the state folder named by the SHA-256 of everything the check reads: the dimension, the story, the root,
+# the token's text and its sidecars, whether a host key is set, this script's own text, the merge-request file list,
+# and per repository that holds a record its HEAD, the checkout's status and every ref the places are read from with
+# its commit (the trunk candidates, the story's own branches and every hotfix branch, as proof_tool_story_result reads
+# them). So a verdict is never read for another history, head, checkout or check, while the other branches of a
+# shared clone moving do not void it. rc 1 (no cache) when a record lies in no repository, or anything cannot be read:
+# then the check runs.
+# [CySec] CWE-367 (time-of-check/time-of-use): a kept verdict is bound to the exact state it judged; any change of a ref,
+# the head, the checkout, the token or the code names another file.
+_proof_tool_result_cache_file() {
+    local dim="$1" root="$2" story="$3" tokfile="$4" groups="$5" top dir key part line skey trunks
+    local -a tops=()
+    skey="$(_proof_tool_story_key "$story")"; [ -n "$skey" ] || return 1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        [ -n "${line%%$'\037'*}" ] || return 1
+    done <<< "$groups"
+    mapfile -t tops < <(printf '%s\n' "$groups" | cut -d $'\037' -f1 | sed '/^$/d' | sort -u)
+    [ "${#tops[@]}" -gt 0 ] || return 1
+    dir="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}/proof-result-cache"
+    key="$(
+        set -o pipefail
+        printf 'v1\n%s\n%s\n%s\n' "$dim" "$root" "$story"
+        cat "$tokfile" || exit 1
+        # the token's sidecars (its root, its measured commits) and whether a host key judges their signatures
+        for part in "$tokfile".*; do
+            [ -f "$part" ] || continue
+            printf 'sidecar %s\n' "${part##*.}"; cat "$part" || exit 1
+        done
+        printf 'keyed %s\n' "${KYKLOS_PROOF_HMAC_KEY:+1}"
+        sha256sum < "${BASH_SOURCE[0]}" || exit 1
+        if [ -n "${_PTG_MR_FILES:-}" ]; then printf 'mr-files\n'; cat "$_PTG_MR_FILES" || exit 1; fi
+        for top in "${tops[@]}"; do
+            printf 'repository %s\n' "$top"
+            part="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || exit 1; printf '%s\n' "$part"
+            trunks="$(_proof_tool_trunk_candidates "$top" | sed '/^$/d')" || exit 1
+            printf 'trunks %s\n' "$trunks"
+            part="$(git -C "$top" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads refs/remotes 2>/dev/null)" || exit 1
+            printf '%s\n' "$part" | awk -v key="$skey" '
+                NR == FNR { trunk[$0] = 1; next }
+                ($2 in trunk) || tolower($2) ~ ("(^|/)(feature|hotfix)/story-0*" key "(-|$)") || $2 ~ /(^|\/)hotfix\// { print }
+            ' <(printf '%s\n' "$trunks") - || exit 1
+            # the checkout's status, and the content of every recorded file the checkout holds differently from HEAD
+            # (an edit, an untracked file): the status alone does not change when such a file is edited again
+            _proof_tool_dirty_records "$top" "$root" "$groups" || exit 1
+        done
+    )" || return 1
+    key="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)" || return 1
+    [ "${#key}" -eq 64 ] || return 1
+    printf '%s/%s\n' "$dir" "$key"
+}
+
+# _proof_tool_dirty_records TOP ROOT GROUPS -> TOP's checkout status (`git status --porcelain=v1 -z -uall`: every name
+# as git stores it, one line per entry, each file of an untracked folder on its own), then for each record of TOP (GROUPS
+# lines, read under ROOT) that the status lists, its path and the object id of its raw bytes (`git hash-object
+# --no-filters`: what the check reads, so a change only a line-end filter would hide changes the id), or "missing";
+# rc 1 when git cannot answer, or a record path does not lie under TOP.
+# [CySec] CWE-367: every byte of a recorded file the check would read from the working tree is part of the key.
+_proof_tool_dirty_records() {
+    local top="$1" root="$2" groups="$3" entry rtop f abs rel tmp skip=0
+    local -A listed=()
+    local -a dirty=() present=()
+    tmp="$(mktemp 2>/dev/null)" && [ -n "$tmp" ] || return 1
+    git -C "$top" status --porcelain=v1 -z -uall > "$tmp" 2>/dev/null || { rm -f "${tmp:?}"; return 1; }
+    while IFS= read -r -d '' entry; do
+        # a rename or copy entry is followed by its source path, which names no file of the checkout
+        if [ "$skip" = 1 ]; then skip=0; printf 'from %s\n' "$entry"; continue; fi
+        printf '%s\n' "$entry"
+        [ "${#entry}" -gt 3 ] || continue
+        case "${entry:0:1}" in R|C) skip=1 ;; esac
+        listed[${entry:3}]=1
+    done < "$tmp"
+    rm -f "${tmp:?}"
+    [ "${#listed[@]}" -gt 0 ] || return 0
+    while IFS=$'\037' read -r rtop f _; do
+        [ "$rtop" = "$top" ] && [ -n "$f" ] || continue
+        case "$f" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) _proof_tool_canon_path_v abs "$f" ;; *) _proof_tool_canon_path_v abs "$root/$f" ;; esac
+        case "$abs" in "$top"/*) rel="${abs#"$top"/}" ;; *) return 1 ;; esac
+        [ -n "${listed[$rel]+set}" ] || continue
+        dirty+=("$rel")
+    done <<< "$groups"
+    [ "${#dirty[@]}" -gt 0 ] || return 0
+    for rel in "${dirty[@]}"; do
+        if [ -f "$top/$rel" ]; then present+=("$rel"); else printf 'dirty %s missing\n' "$rel"; fi
+    done
+    [ "${#present[@]}" -gt 0 ] || return 0
+    printf 'dirty %s\n' "${present[@]}"
+    git -C "$top" hash-object --no-filters -- "${present[@]}" 2>/dev/null
+}
+
+# _proof_tool_result_cache_keep FILE -> keep the "holds" verdict FILE names (_proof_tool_result_cache_file), written whole
+# under a temporary name and renamed, in a folder of the user's own (created 0700, refused unless owned by the user).
+# Verdicts untouched for a day are removed. A verdict that cannot be kept is simply not kept.
+# [CySec] CWE-379 / CWE-367: no shared or partly written verdict is ever read.
+_proof_tool_result_cache_keep() {
+    local dir tmp
+    dir="$(dirname "$1")"
+    mkdir -p -m 700 "$dir" 2>/dev/null && [ -O "$dir" ] && [ -w "$dir" ] || return 0
+    tmp="$(mktemp "$dir/.keep.XXXXXX" 2>/dev/null)" || return 0
+    printf 'holds\n' > "$tmp" && mv -f "$tmp" "$1" 2>/dev/null || rm -f "$tmp"
+    find "$dir" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null
     return 0
 }
 
 # _proof_tool_result_group DIM ROOT STORY TOP -> rc 0 iff the records of STORY's DIM token that lie in the repository TOP
 # hold at the story's own result there: every place proof_tool_story_result finds (the branch ahead of its trunk first, as
 # the close takes it) whose change shares a recorded file is judged by proof_tool_verify_at on its own files, a file the
-# story changed at several places at the latest of them; at least one such place must hold, and after it no commit may
-# undo the story's change (_proof_tool_undone_after). A later commit of another story, carrying its Refs trailer, is
-# not part of this story's change and never makes the story's own record stale (the Documentation and Non-Duplication
-# passes judged the change the story made). When git places the story nowhere, or no place shares a recorded file, the
+# story changed at several places at the latest of them; at least one such place must hold. What the trunk did after a
+# place (another story's work, a later edit) is not judged: the Documentation and Non-Duplication passes judged the
+# change the story made, as it landed. When git places the story nowhere, or no place shares a recorded file, the
 # records must hold at a trunk head (proof_tool_verify_at_trunk_head). The working tree is read only for work git does not
 # hold yet, and only on the story's own branch checked out (_proof_tool_unlanded_checkout, _proof_tool_own_branch_out).
-# [CySec] CWE-345 / CWE-367: a window git cannot compute, a shallow clone, a place that does not hold, a later revert or
-# unattributed edit of a recorded file, and uncommitted content read off another branch all refuse.
+# [CySec] CWE-345 / CWE-367: a window git cannot compute, a shallow clone, a place that does not hold, and uncommitted
+# content read off another branch all refuse.
 # [RiskMitigation RA-02] A merged story's claim is judged on what actually landed on the trunk.
 _proof_tool_result_group() {
     # The per-place checks read relative records under the token root (_proof_tool_root): scoped to this call, it is the
     # ROOT the caller named, so every check reads the same files; _PTG_RECORD_TOP keeps them to this repository's records.
-    local dim="$1" root="$2" story="$3" repo="$4" tokfile res r b t files line rec held=0 placed=1 heldat="" undone
+    local dim="$1" root="$2" story="$3" repo="$4" tokfile res r b t files line rec held=0 placed=1
     local KYKLOS_PROOF_TOKEN_ROOT="$2" _PTG_RECORD_TOP="$4"
     if [ "$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
         PROOF_TOOL_VERIFY_REASON="stale: $repo is a shallow clone (or git cannot tell), so the places story $story landed cannot all be found; fetch the full history (git fetch --unshallow origin)"
@@ -1901,9 +2049,7 @@ _proof_tool_result_group() {
     done < "$tokfile"
     res="$(proof_tool_story_branch_ahead "$repo" "$story")" || res="$(proof_tool_story_result "$repo" "$story")" || placed=0
     local _PTG_VERIFY_UNION="" _PTG_VERIFY_ONLY="" _PTG_VERIFY_LATER="" _PTG_VERIFY_PLACES="$res"
-    # the lines the story's change added to the recorded files, per place (_proof_tool_added_lines), read by
-    # _proof_tool_undone_after: computed with the place's file list, so a change git cannot compute refuses here, once
-    local -A _place_files=() _place_order=() _PTG_ADDED_AT=()
+    local -A _place_files=() _place_order=()
     if [ "$placed" = 1 ] && ! _proof_tool_place_index "$repo" "$res"; then
         case "$_PTG_PLACE_FAULT" in
             mr-files) PROOF_TOOL_VERIFY_REASON="stale: the list of the merge-request files of story $story ($_PTG_MR_FILES) cannot be read, so its token cannot be judged against the change the close reads" ;;
@@ -1917,8 +2063,8 @@ _proof_tool_result_group() {
         case "$b" in !*) continue ;; esac
         _PTG_VERIFY_ONLY=""; _PTG_VERIFY_LATER=""
         if [ "$b" != "-" ]; then
-            files="$(_proof_tool_window_files "$repo" "$b" "$r")" \
-                && _PTG_ADDED_AT["$r"]="$(_proof_tool_added_lines "$repo" "$b" "$r" "${rels[@]}")" \
+            # the index of the places already listed this place's files (with several places); else list them here
+            if [ -n "${_place_files[$r]+set}" ]; then files="${_place_files[$r]}"; else files="$(_proof_tool_window_files "$repo" "$b" "$r")"; fi \
                 || { PROOF_TOOL_VERIFY_REASON="stale: git cannot compute the change of story $story at ${r:0:8} against ${b:0:8} (a missing or corrupt object) in $repo; repair or re-fetch the repository"; return 1; }
             # a place that changes none of the recorded files says nothing about this token
             local shares=0
@@ -1933,15 +2079,8 @@ _proof_tool_result_group() {
             _proof_tool_unlanded_checkout "$repo" "$r" "$t" && _proof_tool_checkout_holds "$dim" "$root" "$story" || return 1
         fi
         held=1
-        # a place a trunk holds is followed by the trunk's later commits, which may undo it; an open branch has none
-        git -C "$repo" merge-base --is-ancestor "$r" "$t" 2>/dev/null && heldat="$heldat$r $t $b"$'\n'
     done <<< "$res"
-    if [ "$held" = 1 ]; then
-        [ -n "$heldat" ] || return 0
-        undone="$(_proof_tool_undone_after "$repo" "$heldat" "${rels[@]}")" || return 0
-        PROOF_TOOL_VERIFY_REASON="stale: $undone, in $repo; the story's change no longer stands there as measured: run the pass again on the trunk head"
-        return 1
-    fi
+    [ "$held" = 1 ] && return 0
     # no place of the story's change holds a recorded file: the records must describe what a trunk carries now
     proof_tool_verify_at_trunk_head "$dim" "$story" "$repo" && return 0
     [ "$placed" = 0 ] || return 1
@@ -1974,117 +2113,6 @@ _proof_tool_commit_where() {
     command -v repo_workflow >/dev/null 2>&1 || . "$_PTG_LIB_DIR/repo-role.sh"
     command -v repo_workflow >/dev/null 2>&1 && [ "$(repo_workflow "$1" 2>/dev/null)" = gitflow ] && printf ' (on the story'"'"'s branch)'
     return 0
-}
-
-# _proof_tool_undone_after REPO HELD REL... -> print what undid the story's change after a place that held (HELD: "<result>
-# <trunk-ref> <base>" lines), rc 0; rc 1 when nothing did. Undone means: a recorded file REL no longer exists at the head of
-# the place's trunk, or a later commit on the trunk's own line that changes a recorded file is a revert, or carries no
-# Refs trailer and removes or rewrites a line the story's own change added (for a merge: such a commit among those it
-# brought in; _proof_tool_spares_story judges it against the lines _proof_tool_result_group recorded for the place in
-# _PTG_ADDED_AT). An unattributed commit that only adds lines, or changes lines the story did not add, leaves the
-# story's change standing as measured. Another story's commit carrying its Refs trailer is that
-# story's work and never undoes this one. A history git cannot read counts as undone (doubt refuses).
-# [CySec] CWE-345 / CWE-367: a held place does not vouch for a trunk where the story's change was reverted or edited by a
-# commit attributed to no story.
-_proof_tool_undone_after() {
-    local repo="$1" held="$2" r t b rel c p1 p2 log sub added
-    shift 2
-    [ "$#" -gt 0 ] || return 1
-    while read -r r t b; do
-        [ -n "$r" ] || continue
-        # the lines the story's change added at this place, per recorded file, as the place check computed them; a place
-        # with no base, or none computed, has no known lines, and every unattributed commit then counts (doubt refuses)
-        added="${_PTG_ADDED_AT[$r]-}"
-        [ -n "${_PTG_ADDED_AT[$r]+set}" ] || b=-
-        for rel in "$@"; do
-            git -C "$repo" cat-file -e "$t:$rel" 2>/dev/null || { printf '%s no longer exists at the head of %s' "$rel" "$t"; return 0; }
-        done
-        log="$("${_PTG_GIT[@]}" -C "$repo" log --first-parent --format='%H %P' "$r..$t" -- "$@" 2>/dev/null)" \
-            || { printf 'git cannot read the history of %s after %s' "$t" "${r:0:8}"; return 0; }
-        while read -r c p1 p2 _; do
-            [ -n "$c" ] || continue
-            if [ -n "${p2:-}" ]; then
-                while read -r sub; do
-                    [ -n "$sub" ] || continue
-                    _proof_tool_attributed "$repo" "$sub" || _proof_tool_spares_story "$repo" "$sub" "$b" "$added" "$@" || { printf 'commit %s (merged by %s) %s %s after the story'"'"'s result %s' "${sub:0:8}" "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$sub")" "$(_proof_tool_commit_records "$repo" "$sub" "$@")" "${r:0:8}"; return 0; }
-                done < <("${_PTG_GIT[@]}" -C "$repo" log --no-merges --format=%H "$p1..$c" -- "$@" 2>/dev/null)
-            else
-                _proof_tool_attributed "$repo" "$c" || _proof_tool_spares_story "$repo" "$c" "$b" "$added" "$@" || { printf 'commit %s %s %s after the story'"'"'s result %s' "${c:0:8}" "$(_proof_tool_unattributed_why "$repo" "$c")" "$(_proof_tool_commit_records "$repo" "$c" "$@")" "${r:0:8}"; return 0; }
-            fi
-        done <<< "$log"
-    done <<< "$held"
-    return 1
-}
-
-# _proof_tool_added_lines REPO BASE RESULT REL... -> the lines the change BASE..RESULT added to the recorded files REL, one
-# per output line as "<file><TAB><line>" (blank lines left out: removing one undoes nothing measurable); rc 1 when git
-# cannot compute the change.
-_proof_tool_added_lines() {
-    local repo="$1" base="$2" result="$3" out
-    shift 3
-    out="$("${_PTG_GIT[@]}" -C "$repo" diff --no-color --no-ext-diff --no-renames -U0 "$base" "$result" -- "$@" 2>/dev/null)" || return 1
-    printf '%s\n' "$out" | _proof_tool_diff_lines '+'
-}
-
-# _proof_tool_diff_lines SIGN -> read a unified diff on standard input and print each non-blank line it marks with SIGN
-# ('+' added, '-' removed) as "<file><TAB><line>", the file named by the diff's "+++ b/" header (its "--- a/" one for a
-# removed file). The "---"/"+++" headers are read only before a file's first hunk, so a content line that starts the
-# same way ("-- " removed, "++ " added) is still read as content.
-_proof_tool_diff_lines() {
-    awk -v sign="$1" '
-        /^diff --git / { old = ""; file = ""; head = 1; next }
-        /^@@/ { head = 0; next }
-        head && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
-        head && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); if (file == "/dev/null") file = old; next }
-        head { next }
-        substr($0, 1, 1) == sign { line = substr($0, 2); if (line ~ /[^[:space:]]/) print file "\t" line }'
-}
-
-# _proof_tool_spares_story REPO COMMIT BASE ADDED REL... -> rc 0 iff COMMIT, which carries no Refs trailer, leaves the story's
-# own change standing: it is no revert, the story's base is known (BASE not "-"), and it removes or rewrites none of the
-# lines ADDED (from _proof_tool_added_lines) in the same recorded file. An additive edit, or one of lines the story did
-# not add, is not an undo. A change of a binary recorded file has no lines to compare, so it is never spared.
-# [CySec] CWE-345: only a commit proven to keep every line the story added is spared; a revert, an unknown base, a
-# binary change or a diff git cannot compute still refuses.
-_proof_tool_spares_story() {
-    local repo="$1" c="$2" base="$3" added="$4" removed
-    shift 4
-    [ -n "$base" ] && [ "$base" != "-" ] || return 1
-    _proof_tool_is_revert "$(git -C "$repo" log -1 --format=%s "$c" 2>/dev/null)" && return 1
-    removed="$("${_PTG_GIT[@]}" -C "$repo" diff --no-color --no-ext-diff --no-renames -U0 "$c^1" "$c" -- "$@" 2>/dev/null)" || return 1
-    ! grep -qE '^(Binary files .* differ|GIT binary patch)$' <<< "$removed" || return 1
-    removed="$(printf '%s\n' "$removed" | _proof_tool_diff_lines '-')"
-    [ -n "$removed" ] && [ -n "$added" ] || return 0
-    ! grep -qxF -f <(printf '%s\n' "$added") <<< "$removed"
-}
-
-# _proof_tool_commit_records REPO COMMIT REL... -> the recorded files REL that COMMIT changes against its first parent, as one
-# space-separated list (the files a refusal names).
-_proof_tool_commit_records() {
-    local repo="$1" c="$2"; shift 2
-    "${_PTG_GIT[@]}" -C "$repo" diff --name-only --no-renames "$c^1" "$c" -- "$@" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
-}
-
-# _proof_tool_attributed REPO COMMIT -> rc 0 iff COMMIT carries a Refs trailer and is not a revert (_proof_tool_is_revert).
-_proof_tool_attributed() {
-    local msg
-    msg="$(git -C "$1" log -1 --format='%s%n%b' "$2" 2>/dev/null)" || return 1
-    _proof_tool_is_revert "${msg%%$'\n'*}" && return 1
-    printf '%s\n' "$msg" | grep -ciE '^Refs:[[:space:]]*[^[:space:]]' >/dev/null
-}
-
-# _proof_tool_is_revert SUBJECT -> rc 0 iff SUBJECT names a revert: git's own `Revert "..."`, or the Conventional Commits
-# revert type (`revert:`, `revert(scope):`, with or without `!`, in any case). A revert undoes earlier work, so its
-# Refs trailer never makes it another story's own change.
-_proof_tool_is_revert() {
-    case "$1" in 'Revert "'*) return 0 ;; esac
-    printf '%s\n' "$1" | grep -ciE '^revert(\(.*\))?!?:' >/dev/null
-}
-
-# _proof_tool_unattributed_why REPO COMMIT -> the words that say why COMMIT is no other story's work.
-_proof_tool_unattributed_why() {
-    if _proof_tool_is_revert "$(git -C "$1" log -1 --format=%s "$2" 2>/dev/null)"; then printf 'reverts'
-    else printf 'carries no Refs trailer and changes'; fi
 }
 
 # _proof_tool_unlanded_checkout REPO RESULT TRUNK -> rc 0 iff RESULT is the commit REPO's checkout sits on and no trunk holds
@@ -2243,7 +2271,7 @@ _proof_tool_change_base_among() {
     local proj="$1" rev="$2" ref mb n best="" bestn="" bestref=""
     shift 2
     for ref in "$@"; do
-        git -C "$proj" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
+        _proof_tool_ref_commit "$proj" "$ref" >/dev/null || continue
         mb="$(git -C "$proj" merge-base "$ref" "$rev" 2>/dev/null)" || continue
         [ -n "$mb" ] || continue
         n="$(git -C "$proj" rev-list --count "${mb}..$rev" 2>/dev/null)" || continue
@@ -2752,7 +2780,7 @@ _proof_tool_fp_trunk() {
     local repo="$1" tip="$2" ref head line found; shift 2
     tip="$(git -C "$repo" rev-parse --verify -q "${tip}^{commit}" 2>/dev/null)" || return 1
     for ref in "$@"; do
-        head="$(git -C "$repo" rev-parse --verify -q "${ref}^{commit}" 2>/dev/null)" || continue
+        head="$(_proof_tool_ref_commit "$repo" "$ref")" || continue
         [ "$head" = "$tip" ] && { printf '%s\n' "$ref"; return 0; }
         found=2
         if line="$(_proof_tool_fp_line "$repo" "$head")"; then
@@ -2814,7 +2842,7 @@ _proof_tool_carrier_subject() {
 _proof_tool_via_merge() {
     local repo="$1" key="$2" tip="$3" ref line m subj res par o other carried next depth; shift 3
     for ref in "$@"; do
-        git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
+        _proof_tool_ref_commit "$repo" "$ref" >/dev/null || continue
         git -C "$repo" merge-base --is-ancestor "$tip" "$ref" 2>/dev/null || continue
         line="$ref"
         for depth in 1 2 3 4 5 6 7 8; do
@@ -2872,6 +2900,12 @@ _proof_tool_merged_places() {
 # [CySec] CWE-345: a later placement (a fast-forwarded docs follow-up) never hides an earlier one that changed C#.
 # [RiskMitigation RA-01] the token window and the close window are the union of the same places.
 proof_tool_story_result() {
+    # within one answer that reads the places several times (_PTG_RESULT_MEMO_ON, set by its caller), the places it
+    # found first: the history does not move during one answer
+    if [ -n "${_PTG_RESULT_MEMO_ON:-}" ] && [ -n "${_PTG_RESULT_MEMO[$1|$2]+set}" ]; then
+        [ -n "${_PTG_RESULT_MEMO[$1|$2]}" ] || return 1
+        printf '%s\n' "${_PTG_RESULT_MEMO[$1|$2]}"; return 0
+    fi
     local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held refs_grep slug_hotfix
     local -a hotfix_tips=() refs_hits=() contains_args=() ref_lines=() hotfix_refs=(refs/heads/hotfix refs/remotes/origin/hotfix)
     local hotfix_with_refs="" short listing line
@@ -2882,8 +2916,17 @@ proof_tool_story_result() {
     command -v git >/dev/null 2>&1 || return 1
     git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
     mapfile -t cands < <(_proof_tool_trunk_candidates "$repo")
+    # the trunk candidates' heads and the repository's own project, asked once for the whole answer
+    local _PTG_FOOTER_OWN _PTG_REF_SCOPE="" _ptg_ref_head
+    local -A _PTG_REF_COMMIT=()
+    _PTG_FOOTER_OWN="$(_proof_tool_footer_own "$repo")"
     for ref in "${cands[@]}"; do
-        git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
+        _ptg_ref_head="$(git -C "$repo" rev-parse --verify -q "${ref}^{commit}" 2>/dev/null)" || _ptg_ref_head=""
+        _PTG_REF_COMMIT[$ref]="$_ptg_ref_head"
+    done
+    _PTG_REF_SCOPE="$repo"
+    for ref in "${cands[@]}"; do
+        [ -n "${_PTG_REF_COMMIT[$ref]}" ] || continue
         mline="$(git -C "$repo" log --first-parent --merges --format='%H %s' "$ref" 2>/dev/null \
             | grep -E "^[0-9a-f]+ Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" | cut -d' ' -f1)"
         res="$(while read -r sha; do [ -n "$sha" ] && printf '%s %s %s\n' "$sha" "$(git -C "$repo" rev-parse "$sha^1")" "$ref"; done <<< "$mline"
@@ -3007,10 +3050,87 @@ proof_tool_story_latest_place() {
 # _proof_tool_token_rel TOP ROOT F -> the repository-relative path of token entry F (see proof_tool_verify_at): F is
 # resolved against ROOT unless absolute; a path outside TOP is read as relative to TOP.
 _proof_tool_token_rel() {
-    local top="$1" root="$2" f="$3" rel
-    case "$f" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) rel="$(_proof_tool_canon_path "$f")" ;; *) rel="$(_proof_tool_canon_path "$root/$f")" ;; esac
-    case "$rel" in "$top"/*) rel="${rel#"$top"/}" ;; *) rel="$(_proof_tool_canon_path "$f")"; rel="${rel#/}" ;; esac
+    local rel
+    _proof_tool_token_rel_v rel "$1" "$2" "$3"
     printf '%s' "$rel"
+}
+
+# _proof_tool_token_rel_v VAR TOP ROOT F -> set VAR to _proof_tool_token_rel TOP ROOT F, in the calling shell (shell
+# built-ins only: a verify resolves every record of the token, and each process start costs time on a Windows host).
+_proof_tool_token_rel_v() {
+    local _ptg_tr_top="$2" _ptg_tr_root="$3" _ptg_tr_f="$4" _ptg_tr_rel
+    case "$_ptg_tr_f" in
+        /*|[A-Za-z]:/*|[A-Za-z]:\\*) _proof_tool_canon_path_v _ptg_tr_rel "$_ptg_tr_f" ;;
+        *) _proof_tool_canon_path_v _ptg_tr_rel "$_ptg_tr_root/$_ptg_tr_f" ;;
+    esac
+    case "$_ptg_tr_rel" in
+        "$_ptg_tr_top"/*) _ptg_tr_rel="${_ptg_tr_rel#"$_ptg_tr_top"/}" ;;
+        *) _proof_tool_canon_path_v _ptg_tr_rel "$_ptg_tr_f"; _ptg_tr_rel="${_ptg_tr_rel#/}" ;;
+    esac
+    printf -v "$1" '%s' "$_ptg_tr_rel"
+}
+
+# The hashes of many files at one commit in one `git cat-file --batch` and one perl (core perl and its Digest::SHA,
+# nothing read but the blobs): per object, in input order, "ok <sha256 as stored> <sha256 with CRLF line ends>" (the
+# second as `sed 's/\r*$/\r/'` makes it, what a Windows checkout hashes), "missing" when the commit has no such path, or
+# "?" for anything else (not a blob, a cut stream, no Digest::SHA): the caller then asks git per file.
+# shellcheck disable=SC2016
+_PTG_BLOB_HASH_PERL='
+binmode STDIN; binmode STDOUT;
+my $sha = eval { require Digest::SHA; 1 };
+for my $n (1 .. $ARGV[0]) {
+    my $h = <STDIN>;
+    if (!defined $h) { print "?\n"; next }
+    chomp $h;
+    if ($h =~ /^[0-9a-f]+ (\S+) (\d+)$/) {
+        my ($type, $size, $blob, $got) = ($1, $2, "", 0);
+        while ($got < $size) { my $r = read(STDIN, $blob, $size - $got, $got); last unless $r; $got += $r }
+        my $nl; read(STDIN, $nl, 1);
+        if (!$sha || $got != $size || $type ne "blob") { print "?\n"; next }
+        my $crlf = $blob;
+        my $tail = (length($crlf) && substr($crlf, -1) ne "\n");
+        $crlf =~ s/\r*\n/\r\n/g;
+        $crlf =~ s/\r*\z/\r/ if $tail;
+        print "ok ", Digest::SHA::sha256_hex($blob), " ", Digest::SHA::sha256_hex($crlf), "\n";
+    } elsif ($h =~ / missing$/) { print "missing\n" }
+    else { print "?\n" }
+}'
+
+# The SHA-256 of no bytes: what the per-file check hashes when git cannot read a file at a commit.
+_PTG_EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+# _proof_tool_blob_hashes TOP AT REL... -> fill the caller's _PTG_BH["AT:REL"] with the answer of _PTG_BLOB_HASH_PERL for
+# every REL at commit AT ("ok <sha> <crlf-sha>" or "missing"), in one git and one perl process. A path it cannot ask
+# about (a line break in its name), an answer that is not one of those, or a missing perl leaves REL undecided (unset).
+_proof_tool_blob_hashes() {
+    local top="$1" at="$2" rel i ask_text=""
+    shift 2
+    local -a ask=() got=()
+    for rel in "$@"; do
+        case "$rel" in ''|*$'\n'*|*$'\r'*) continue ;; esac
+        ask+=("$rel"); ask_text="$ask_text$at:$rel"$'\n'
+    done
+    [ "${#ask[@]}" -gt 0 ] && command -v perl >/dev/null 2>&1 || return 0
+    # Redirections, not pipes: neither reader may stop a writer early (the stream is read whole either way).
+    mapfile -t got < <(perl -e "$_PTG_BLOB_HASH_PERL" -- "${#ask[@]}" 2>/dev/null \
+        < <("${_PTG_GIT[@]}" -C "$top" cat-file --batch <<< "${ask_text%$'\n'}" 2>/dev/null))
+    [ "${#got[@]}" -eq "${#ask[@]}" ] || return 0
+    for i in "${!ask[@]}"; do
+        case "${got[$i]}" in "ok "*|missing) _PTG_BH["$at:${ask[$i]}"]="${got[$i]}" ;; esac
+    done
+    return 0
+}
+
+# _proof_tool_hash_known AT REL HASH -> from the caller's _PTG_BH: rc 0 when the file REL at AT hashes to HASH (as stored or
+# with CRLF line ends; a missing file hashes as no bytes, as the per-file check reads it), rc 1 when it does not, rc 2
+# when the batch left it undecided.
+_proof_tool_hash_known() {
+    local s="${_PTG_BH[$1:$2]-}" lf crlf
+    case "$s" in
+        missing) [ "$3" = "$_PTG_EMPTY_SHA" ] ;;
+        "ok "*) s="${s#ok }"; lf="${s%% *}"; crlf="${s#* }"; [ "$3" = "$lf" ] || [ "$3" = "$crlf" ] ;;
+        *) return 2 ;;
+    esac
 }
 
 # _proof_tool_blob_matches TOP REV PATH HASH -> rc 0 iff the file PATH at REV hashes to HASH (as stored, or with CRLF
@@ -3132,7 +3252,7 @@ proof_tool_story_merged_window() {
 # place it, so another story's commit that merely mentions it in a remark never stands in for its change.
 # [RiskMitigation RA-03]
 proof_tool_story_own_files() {
-    local repo="$1" key ref own c p head files="" w oldest shared n=0 f
+    local repo="$1" key ref own c p head files="" w oldest n=0
     key="$(_proof_tool_story_key "$2")"; [ -n "$key" ] || return 0
     head="$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)" || return 0
     own="$(_proof_tool_own_commits "$repo" "$key")"; [ -n "$own" ] || return 0
@@ -3150,12 +3270,18 @@ proof_tool_story_own_files() {
     done <<< "$own"
     files="$(printf '%s' "$files" | sed '/^$/d' | sort -u)"
     printf 'story %s: the window holds the files of its %s own commits on %s (each citing Refs: #%s)\n' "$key" "$n" "$ref" "$key" >&2
-    # a file a later commit that is not the story's own also changed is named (it stays in the window)
-    while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        shared="$(git -C "$repo" log --no-merges --format=%H "$oldest..$ref" -- "$f" 2>/dev/null | grep -vxF -f <(printf '%s\n' "$own") | head -1)"
-        [ -z "$shared" ] || printf 'story %s: %s is also changed by %s, a commit that is not the story'"'"'s own; it is judged as measured\n' "$key" "$f" "${shared:0:8}" >&2
-    done <<< "$files"
+    # a file a later commit that is not the story's own also changed is named (it stays in the window): one listing of
+    # the commits after the oldest own one with their files, read newest first, instead of one listing per file
+    local later_log
+    later_log="$(git -C "$repo" log --no-merges --no-renames --format='%x01%H' --name-only "$oldest..$ref" 2>/dev/null)" || later_log=""
+    awk -v key="$key" -v q="'" '
+        FILENAME == ARGV[1] { if ($0 != "") own[$0] = 1; next }
+        FILENAME == ARGV[2] { if ($0 != "") { n++; order[n] = $0 }; next }
+        /^\001/ { c = substr($0, 2); foreign = !(c in own); next }
+        $0 != "" && foreign && !($0 in first) { first[$0] = c }
+        END { for (i = 1; i <= n; i++) if (order[i] in first)
+                  printf "story %s: %s is also changed by %s, a commit that is not the story%ss own; it is judged as measured\n", key, order[i], substr(first[order[i]], 1, 8), q }
+    ' <(printf '%s\n' "$own") <(printf '%s\n' "$files") <(printf '%s\n' "$later_log") >&2
     printf '%s\n' "$files"
     return 0
 }
@@ -3261,8 +3387,15 @@ _proof_tool_mr_files() {
 # [RiskMitigation RA-01] the token and the close judge a story's result at the same, latest merge.
 proof_tool_changed_files_for() {
     local proj="$1" story="${2:-}" repo window own checked="" mr
+    local _PTG_RESULT_MEMO_ON="" _ptg_memo_key
+    local -A _PTG_RESULT_MEMO=()
     if [ -n "$(_proof_tool_story_key "$story")" ] && repo="$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null)" \
         && ! proof_tool_story_branch_ahead "$repo" "$story" >/dev/null; then
+        # the story's places, found once for the window, its own files and the latest-place check below (each asks)
+        _ptg_memo_key="$(_proof_tool_story_key "$story")"
+        _PTG_RESULT_MEMO["$repo|$story"]="$(proof_tool_story_result "$repo" "$story" 2>/dev/null)"
+        _PTG_RESULT_MEMO["$repo|$_ptg_memo_key"]="${_PTG_RESULT_MEMO[$repo|$story]}"
+        _PTG_RESULT_MEMO_ON=1
         # The bridge read the story's own merge requests from GitLab (--mr-files): their change is the story's change,
         # the very set the close reads, whatever trailer each of their commits carries. No merge request yet keeps the
         # git window below; an unreadable list refuses (never a smaller set).
@@ -3444,51 +3577,99 @@ _proof_tool_measured_at_other() {
 # paths resolve against its root: line when that folder exists here, else against the token root (_proof_tool_root);
 # a path outside REPO is read as relative to REPO's top (the bridge's solution root is the repository).
 proof_tool_verify_at() {
-    local dim="$1" story="$2" repo="$3" res="$4" base="$5" trunk="$6" tokfile top root line f h rel blob want later=0
+    local dim="$1" story="$2" repo="$3" res="$4" base="$5" trunk="$6" tokfile top root line f h rel want later=0 n=0 i stop="" ok at
     PROOF_TOOL_VERIFY_REASON=""
     story="$(_proof_tool_story_key "$story")"
     tokfile="$(_proof_tool_token_file "$dim" "$story")"
     [ -f "$tokfile" ] || { PROOF_TOOL_VERIFY_REASON="$(_proof_tool_no_token_reason "$dim" "$story" "$tokfile")"; return 1; }
-    top="$(_proof_tool_canon_path "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)")"
+    # proof_tool_result_holds scopes the check to a repository by its canonical top (_PTG_RECORD_TOP): that is the top
+    if [ -n "${_PTG_RECORD_TOP:-}" ] && [ "$_PTG_RECORD_TOP" = "$repo" ]; then top="$repo"
+    else top="$(_proof_tool_canon_path "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)")"; fi
     root="$(sed -n 's/^root://p' "$tokfile" | head -1)"
     if [ -n "$root" ] && [ -d "$root" ]; then root="$(_proof_tool_canon_path "$root")"; else root="$(_proof_tool_root)"; fi
-    local n=0
+    # A story with several results: the files of the whole change, of this result, and of the story's later results, as
+    # sets read once (a token over many files was matched line by line against each list, once per result).
+    local -A in_union=() in_only=() in_later=() _PTG_BH=()
+    if [ -n "${_PTG_VERIFY_UNION:-}" ]; then
+        while IFS= read -r line; do [ -n "$line" ] && in_union[$line]=1; done <<< "$_PTG_VERIFY_UNION"
+        while IFS= read -r line; do [ -n "$line" ] && in_only[$line]=1; done <<< "${_PTG_VERIFY_ONLY:-}"
+        while IFS= read -r line; do [ -n "$line" ] && in_later[$line]=1; done <<< "${_PTG_VERIFY_LATER:-}"
+    fi
+    # the records judged here, in the token's order
+    local -a jf=() jh=() jrel=()
     while IFS= read -r line; do
         case "$line" in ''|hmac:*|root:*|attachment:*) continue ;; esac
         # a record of another repository is judged in its own (proof_tool_result_holds sets the scope)
         _proof_tool_record_outside "$root" "${line%:*}" && continue
         f="${line%:*}"; h="${line##*:}"; n=$((n + 1))
-        rel="$(_proof_tool_token_rel "$top" "$root" "$f")"
-        # A story with several results: a record outside the story's whole change proves nothing of it (refused), and a
-        # record of another result's file is judged at that result, not here.
+        _proof_tool_token_rel_v rel "$top" "$root" "$f"
+        # A story with several results: a record outside the story's whole change proves nothing of it (refused once
+        # every record before it is judged), and a record of another result's file is judged at that result, not here.
         if [ -n "${_PTG_VERIFY_UNION:-}" ]; then
-            printf '%s\n' "$_PTG_VERIFY_UNION" | grep -cxF -- "$rel" >/dev/null \
-                || { PROOF_TOOL_VERIFY_REASON="stale: ${f} is not part of the story's change (none of its merges changes it)"; return 1; }
-            printf '%s\n' "${_PTG_VERIFY_ONLY:-}" | grep -cxF -- "$rel" >/dev/null || { n=$((n - 1)); continue; }
+            [ -n "${in_union[$rel]+set}" ] || { stop="stale: ${f} is not part of the story's change (none of its merges changes it)"; break; }
+            [ -n "${in_only[$rel]+set}" ] || { n=$((n - 1)); continue; }
             # a later place of the story changed this file again: it is judged there, at the story's latest version
-            if printf '%s\n' "${_PTG_VERIFY_LATER:-}" | grep -cxF -- "$rel" >/dev/null; then n=$((n - 1)); later=$((later + 1)); continue; fi
+            if [ -n "${in_later[$rel]+set}" ]; then n=$((n - 1)); later=$((later + 1)); continue; fi
         fi
-        if ! git -C "$top" cat-file -e "$res:$rel" 2>/dev/null; then
-            PROOF_TOOL_VERIFY_REASON="stale: ${f} does not exist at the story's result ${res:0:8}"; return 1
-        fi
+        jf+=("$f"); jh+=("$h"); jrel+=("$rel")
+    done < "$tokfile"
+    # Every judged file at the result in one batch, then the content records that differ there once more at the trunk
+    # head; what the batch leaves undecided is asked per file below, exactly as before.
+    _proof_tool_blob_hashes "$top" "$res" "${jrel[@]}"
+    local -a again=()
+    for i in "${!jrel[@]}"; do
+        case "${jh[$i]}" in "$_PTG_CHANGE_PREFIX"*) continue ;; esac
+        _proof_tool_hash_known "$res" "${jrel[$i]}" "${jh[$i]}" || again+=("${jrel[$i]}")
+    done
+    [ "${#again[@]}" -eq 0 ] || [ -z "$trunk" ] || _proof_tool_blob_hashes "$top" "$trunk" "${again[@]}"
+    # every change record of this result in one diff and one patch-id (_proof_tool_patch_ids_between), the emit's form;
+    # one it leaves undecided is fingerprinted on its own below
+    local -A chg=()
+    local -a crels=()
+    local cline cans
+    for i in "${!jrel[@]}"; do case "${jh[$i]}" in "$_PTG_CHANGE_PREFIX"*) crels+=("${jrel[$i]}") ;; esac; done
+    if [ "${#crels[@]}" -gt 0 ] && [ "$base" != "-" ]; then
+        while IFS=$'\t' read -r cline cans; do
+            [ -n "$cline" ] && [ "$cans" != "?" ] && chg[$cline]="$cans"
+        done < <(_proof_tool_patch_ids_between "$top" "$base" "$res" "${crels[@]}")
+    fi
+    for i in "${!jrel[@]}"; do
+        f="${jf[$i]}"; h="${jh[$i]}"; rel="${jrel[$i]}"
+        case "${_PTG_BH[$res:$rel]-}" in
+            missing) PROOF_TOOL_VERIFY_REASON="stale: ${f} does not exist at the story's result ${res:0:8}"; return 1 ;;
+            "ok "*) ;;
+            *) git -C "$top" cat-file -e "$res:$rel" 2>/dev/null \
+                   || { PROOF_TOOL_VERIFY_REASON="stale: ${f} does not exist at the story's result ${res:0:8}"; return 1; } ;;
+        esac
         case "$h" in
             "$_PTG_CHANGE_PREFIX"*)
                 [ "$base" != "-" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story was merged without a merge commit, so its own change to ${f} cannot be isolated; make the token on the merged result. $(proof_tool_token_again_step "$story")"; return 1; }
-                want="$_PTG_CHANGE_PREFIX$(_proof_tool_patch_id "$top" "$base" "$res" "$rel")"
+                case "${chg[$rel]-?}" in
+                    '?') want="$_PTG_CHANGE_PREFIX$(_proof_tool_patch_id "$top" "$base" "$res" "$rel")" ;;
+                    -) want="$_PTG_CHANGE_PREFIX" ;;
+                    *) want="$_PTG_CHANGE_PREFIX${chg[$rel]}" ;;
+                esac
                 [ "$want" = "$h" ] || { PROOF_TOOL_VERIFY_REASON="stale: the story's own change to ${f} at ${res:0:8} differs from the one measured"; return 1; } ;;
             *)
-                local ok=0 at
+                ok=0
                 for at in "$res" "$trunk"; do
                     [ -n "$at" ] || continue
-                    blob="$("${_PTG_GIT[@]}" -C "$top" cat-file blob "$at:$rel" 2>/dev/null | sha256sum | cut -d' ' -f1)"
-                    [ "$blob" = "$h" ] && { ok=1; break; }
-                    # a Windows checkout hashes the file with CRLF line ends while git stores LF
-                    blob="$("${_PTG_GIT[@]}" -C "$top" cat-file blob "$at:$rel" 2>/dev/null | sed 's/\r*$/\r/' | sha256sum | cut -d' ' -f1)"
-                    [ "$blob" = "$h" ] && { ok=1; break; }
+                    _proof_tool_hash_known "$at" "$rel" "$h"
+                    case $? in
+                        0) ok=1; break ;;
+                        1) continue ;;
+                    esac
+                    _proof_tool_blob_matches "$top" "$at" "$rel" "$h"
+                    case $? in
+                        0) ok=1; break ;;
+                        # a file git cannot read hashes as no bytes, as the batch reads a missing one
+                        2) [ "$h" = "$_PTG_EMPTY_SHA" ] && { ok=1; break; } ;;
+                    esac
                 done
                 [ "$ok" = 1 ] || { PROOF_TOOL_VERIFY_REASON="stale: ${f} at the story's result ${res:0:8} (and at the head of ${trunk}) differs from the file measured$(_proof_tool_measured_at_other "$top" "$rel" "$h" "$res")"; return 1; } ;;
         esac
-    done < "$tokfile"
+    done
+    [ -z "$stop" ] || { PROOF_TOOL_VERIFY_REASON="$stop"; return 1; }
     # every record of this place's files is judged at a later place of the story: nothing is left to judge here
     if [ "$n" -le 0 ] && [ "$later" -gt 0 ]; then return 0; fi
     if [ "$n" -le 0 ]; then

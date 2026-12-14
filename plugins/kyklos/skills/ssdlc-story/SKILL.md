@@ -57,7 +57,11 @@ and exits non-zero naming each missing item. Once a story carries a spec, the sa
 the close requires (Use cases, Failure modes, Fail-open vs fail-hard, Poka-yoke, Enforcement, Anti-circumvention), each
 with content; `story structure`, the Requirements-to-Design move of `story requirements`, `story close` and the
 raw-close guard apply one list. The `kyklos-story-structure-guard` Stop hook blocks while the In-progress story is
-incomplete (off-switch `KYKLOS_STRUCTURE_GATE=0`): restructure the story to clear it.
+incomplete (off-switch `KYKLOS_STRUCTURE_GATE=0`): restructure the story to clear it. When the tool cannot read one of
+its own rule files (`data/request-path-boundary.txt`, `data/spec-parity.json`, or an awk reader in `lib/`),
+`story structure` exits 5 instead: a broken install, the file named, the story NOT checked. `story close` and
+`story requirements` exit 5 the same way and change nothing. The guards and the commit hook then never block and say
+why; reinstall or repin the plugin, then check again.
 
 **An analysis story has its own skeleton.** A story of kind analysis (its deliverable is an answer, not a change)
 starts with the marker `<!-- spec:analysis -->` and has these sections instead of the development ones:

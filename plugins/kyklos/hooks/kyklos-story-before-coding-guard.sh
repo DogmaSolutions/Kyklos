@@ -100,10 +100,23 @@ _named=""; command -v story_num_from_branch >/dev/null 2>&1 && _named="$(story_n
 # story of ANOTHER project, so it is not judged against this workspace's stories.
 _wtop="$(git -C "$_wrepo" rev-parse --show-toplevel 2>/dev/null || true)"
 case "$(cd "${_wtop:-/nonexistent}" 2>/dev/null && pwd -P)/" in "$(cd "$PROJECT_DIR" 2>/dev/null && pwd -P)"/*) : ;; *) _named="" ;; esac
+# _broken_install_notice <which story> <story structure output> -> tells the agent, and exits 0: `story structure` exited 5,
+# the story tool cannot read one of its own rule files, so the story was NOT checked. That is the install's defect, which
+# no story edit fixes, so it never blocks or warns as an unready story. [CySec] CWE-703: named as the install's failure.
+_broken_install_notice() {
+  local msg
+  msg="[kyklos] story-before-coding: $1 was NOT checked, a broken install: $(printf '%s' "$2" | tr '\n' ' ')"
+  printf '%s\n' "$msg" >&2
+  jq -nc --arg ctx "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$ctx}}' 2>/dev/null
+  exit 0
+}
 if [ -n "$_named" ]; then
   if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure "$_named" 2>&1)"; then
     exit 0                                                     # the named story is adopted + fully authored -> silent
+  else
+    _named_rc=$?
   fi
+  [ "$_named_rc" -eq 5 ] && _broken_install_notice "story #$_named" "$out"
   _o="$(printf '%s' "$out" | tr '\n' ' ' | sed 's/"/\x27/g')"
   reason="the story this work's branch '${_wbranch}' names (#${_named}) is NOT a ready story: ${_o}. Adopt it (story adopt ${_named} --type <t> --epic <E0N>) and author it fully BEFORE coding; another ready story does not count."
 fi
@@ -112,6 +125,7 @@ fi
 if [ -z "$reason" ]; then
 # `story structure` (no id -> the single In-progress story): exit 0 = a conforming READY story (silent);
 # exit 1 = an in-progress story that is INCOMPLETE (missing section(s) OR unfilled <FILL:> placeholders) -> warn;
+# exit 5 = a broken install (a rule file of the story tool cannot be read) -> say so on stderr, never block;
 # any other exit = no single in-progress story / ambiguous -> fall through to the positive BACKLOG count.
 if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure 2>&1)"; then
   # A READY story may still be a NO-CODE kind: an analysis/documentation story gets a
@@ -141,7 +155,9 @@ if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure 2>&1)"; then
 else
   rc=$?
 fi
-if [ "$rc" -eq 1 ]; then
+if [ "$rc" -eq 5 ]; then
+  _broken_install_notice "the in-progress story" "$out"
+elif [ "$rc" -eq 1 ]; then
   _o="$(printf '%s' "$out" | tr '\n' ' ' | sed 's/"/\x27/g')"
   reason="the in-progress story is NOT ready yet: ${_o}. Author its content (fill every <FILL:> and required section) BEFORE writing code."
 else

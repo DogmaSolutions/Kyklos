@@ -53,12 +53,19 @@ fi
 # --- readiness oracle (identical to the story-before-coding guard, R4) ---------------------------------------------
 # exit 0 = a conforming READY in-progress story -> allow the commit.
 # exit 1 = an in-progress story that is INCOMPLETE (missing section / unfilled <FILL:>) -> BLOCK.
-# exit 5 = a broken install (a rule file of the story tool cannot be read) -> allow, with a notice.
+# exit 5 = the story tool cannot read one of its own rule files (its EXIT_INSTALL) -> allow, saying the story was NOT
+#   checked: editing the story cannot fix the install, and the close gate still re-checks it.
 # any other exit = no single in-progress story / ambiguous -> confirm against the BACKLOG count, else fail-open.
 if out="$(CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$STORY" structure 2>&1)"; then
   exit 0
 else
   rc=$?
+fi
+
+# [CySec] CWE-703: an install defect is named as such, never shown as "no in-progress story" nor passed in silence.
+if [ "$rc" -eq 5 ]; then
+  printf '\n[kyklos] commit gate: the story was NOT checked, a broken install: %s\n' "$(printf '%s' "$out" | tr '\n' ' ' | head -c 400)" >&2
+  exit 0
 fi
 
 block() {
@@ -68,13 +75,6 @@ block() {
   printf 'Deliberate exception (documented): KYKLOS_COMMIT_GATE=off for a bootstrap/infra repo, a repository-owner decision.\n' >&2
   exit 1
 }
-
-# exit 5 = the story tool cannot read one of its own rule files: a broken install, the story was NOT checked. No story
-# edit fixes that, so the commit is never blocked for it, and the gate says why. [CySec] CWE-703: named as the install's.
-if [ "$rc" -eq 5 ]; then
-  printf '\n[kyklos] commit gate: the story was NOT checked, a broken install: %s\n' "$(printf '%s' "$out" | tr '\n' ' ' | head -c 400)" >&2
-  exit 0
-fi
 
 if [ "$rc" -eq 1 ]; then
   block "the in-progress story is NOT ready yet — $(printf '%s' "$out" | tr '\n' ' ' | head -c 240)"
