@@ -95,13 +95,17 @@ left running and named.
 ## Forks and parallel sessions
 
 A session may spawn forks or subagents that each work on a different story in their own git worktree. They
-all share **one** bridge: one host process per project, one solution root, one run at a time. A separate
-worktree does not make bridge runs independent. Rules for any session that forks:
+all share **one** bridge: one host process per project and one solution root. Runs of separate checkouts share
+the host up to the bridge's run slots; runs of one checkout, and runs of one story, wait for each other. Rules for
+any session that forks:
 
-- **Verify a fork's change through CI on its own branch.** Without a `tree` argument the bridge builds and tests
-  its own solution root. It cannot see a worktree the container created elsewhere (such as the scratchpad), so a
-  run verb for such a worktree is refused rather than silently checking the shared code. A worktree created UNDER
-  the solution root can be named with `tree=<path relative to the solution root>`; the bridge then runs there.
+- **Build and test a fork's own worktree through the bridge, naming it with `tree`.** Without `tree` the bridge
+  builds and tests its own solution root. A worktree of the repository the bridge serves, made with `git worktree
+  add` where the host can reach it (under the solution root, or under an operator tree root), is named with
+  `tree=<its host path>` (or its path relative to the solution root); the bridge then runs there, beside the runs of
+  other checkouts. A worktree the host cannot reach (such as a container scratchpad) is refused, never silently
+  replaced by the shared code: verify that change through CI on its own branch. `run_plan` says before a long run
+  whether it would start now or wait, and for whom.
 - **The parent owns bridge-wide operations.** `cleanup`, `kill_process`, `restart` and `stop` act on every
   session sharing the bridge and can wreck a run another session has in progress. A fork never calls them.
 - **One worktree per fork; never switch a shared checkout.** A fork creates its own `git worktree` and removes it
@@ -123,8 +127,8 @@ Paste this into the prompt of any fork or subagent that will build, test, or clo
 Shared-state rules for this fork:
 - Work in your OWN git worktree (git worktree add ...); never switch a shared checkout's branch and never
   leave uncommitted edits in a shared checkout. Remove your worktree when done.
-- Verify your change through CI on your own branch. Do NOT call the KyklosBridge build / run_tests /
-  get_coverage / get_mutation for a worktree outside the solution root: the bridge cannot see it and refuses.
+- Build and test your change through the bridge with tree=<your worktree's host path>; a worktree the host
+  cannot reach is refused, so verify that one through CI on your own branch instead.
 - NEVER call the bridge's cleanup, kill_process, restart or stop: they affect every session. Leave them to
   the parent session.
 - Re-measuring coverage (re-running tests or a pipeline, merging cobertura, recomputing CRAP) is zero-risk:

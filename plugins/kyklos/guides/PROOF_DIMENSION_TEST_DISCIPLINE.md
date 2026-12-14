@@ -76,8 +76,9 @@ The sources never disagree: a line counts as run when any of them ran it, and no
   Windows by default under `%LOCALAPPDATA%\KyklosBridge`). That folder is on the host and is mounted in no agent container,
   so the agent has no write path to it.
 - **Retention and size:** a fact whose content no branch of the repository has referenced for 30 days is dropped (setting
-  `Agile:Proof:ContentLedgerRetentionDays`). A ledger file over 128 MiB is not read: every changed line then reads as a gap,
-  named, and the next recorded run sets the file aside.
+  `Agile:Proof:ContentLedgerRetentionDays`), and so is a fact that can never count again: one whose test files no branch
+  holds, or one another fact of the same content and tests supersedes. No fact is dropped for size: a ledger file that
+  reaches 128 MiB is sealed as a segment and a new one started, and every segment is read.
 
 ### The answer for a story: `test_facts`
 
@@ -209,8 +210,15 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
 - **Without asking:** whenever a story's coverage is asked (`test_facts`, the proof draft, the close), the Bridge itself
   looks for the newest pipeline of the story head and folds it in once, after the same checks. A pipeline still running
   is named in the answer ("its coverage will count once it finishes: ask again after it ends"), so the agent waits for it
-  instead of starting a long host suite; one that cannot be used is named and ignored. Calling `coverage_receipt_ci` is
-  only needed for a pipeline of another commit.
+  instead of starting a long host suite; one that cannot be used is named and ignored. A finished pipeline that is still
+  being read when the answer is due (reading it takes longer than `Agile:Proof:CiFoldSeconds`) makes the answer
+  `pending: ...` with no figure, unless the host's own evidence already proves the story: no gap is reported that the
+  pipeline may be about to fill; ask again once it is read. The next answer gets the read's own ending: the figure, or,
+  when the read failed or ran past its limit, a final answer that names why (the pipeline is read again only after ten
+  minutes). An answer that finds the read still running waits for it within its own budget. A pending answer is never a
+  pass: the close, the proof draft and the merge-request arm refuse it like any answer short of the floor, but name the
+  wait as the next step, never a host run, and offer no override for it. Calling `coverage_receipt_ci` is only needed for a pipeline
+  of another commit.
 - **Where a person sees it:** every pipeline read is a step in the Bridge GUI's *Recent steps of this agent*, naming the
   pipeline, its jobs, how many lines it ran and how many of them it added to the host's evidence, or why it was refused.
   Each result (a pipeline folded in, or refused for good) is also one comment on the story, never twice for the same

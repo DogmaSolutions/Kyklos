@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # kyklos-fork-bridge-surface.sh (Kyklos, PreToolUse on the KyklosBridge run/admin verbs) -- advisory, with ONE refusal.
 #
-# The bridge is ONE host process per project with ONE solution root. It cannot see a git worktree the container
-# created elsewhere, so a build/test/coverage call made while working in such a worktree silently checks the SHARED
-# tree instead of the caller's change. And cleanup / kill_process / restart / stop act on every session that shares
+# The bridge is ONE host process per project with ONE solution root. Without a `tree` argument a build/test/coverage
+# call checks that SHARED tree, so a call made while working in a separate worktree checks the shared code instead of
+# the caller's change; with `tree` naming the worktree (a worktree of the served repository) it checks the worktree. And cleanup / kill_process / restart / stop act on every session that shares
 # the bridge, so a forked session calling them can wreck another session's run.
 #
 # This hook surfaces both situations to the model (via hookSpecificOutput.additionalContext -- a PreToolUse hook's
@@ -65,18 +65,18 @@ fi
 
 # The refusal: a run verb from a proven foreign git tree, with no `tree` saying which tree the caller means.
 if [ "$shared_state" -eq 0 ] && [ "$foreign_git_tree" -eq 1 ] && [ -z "$named_tree" ] && ! kyklos_control_off "${KYKLOS_RIGHT_TREE:-}"; then
-    reason="[kyklos] right-tree: mcp__KyklosBridge__${verb} REFUSED. You are working in a different git tree (${cwd}) than the bridge's solution root, and the bridge would silently ${verb} the SHARED code, not your change. Either pass tree=<a path the bridge can reach: a folder under the solution root, relative to it> or verify this change through CI on its own branch (see the using-the-bridge skill, 'Forks and parallel sessions'). Opt-out (not recommended): KYKLOS_RIGHT_TREE=off."
+    reason="[kyklos] right-tree: mcp__KyklosBridge__${verb} REFUSED. You are working in a different git tree (${cwd}) than the bridge's solution root, and the bridge would silently ${verb} the SHARED code, not your change. Either pass tree=<your worktree: its host path, or a folder under the solution root relative to it> (the bridge builds a worktree of the repository it serves, at the same time as runs of other checkouts) or verify this change through CI on its own branch (see the using-the-bridge skill, 'Forks and parallel sessions'). Opt-out (not recommended): KYKLOS_RIGHT_TREE=off."
     jq -nc --arg r "$reason" '{decision:"block", reason:$r}'
     exit 0
 fi
 
 msg=""
 if [ "$foreign_tree" -eq 1 ] && [ "$shared_state" -eq 0 ]; then
-    msg="[kyklos] fork-etiquette: mcp__KyklosBridge__${verb} acts on the bridge's own solution root, NOT on your current tree (${cwd}). The bridge cannot see a separate worktree, so this result would describe the shared code, not your change. Verify a worktree's change through CI on its own branch instead (see the using-the-bridge skill, 'Forks and parallel sessions')."
+    msg="[kyklos] fork-etiquette: mcp__KyklosBridge__${verb} acts on the tree its tree argument names, else on the bridge's own solution root, NOT on your current tree (${cwd}). Without tree, this result would describe the shared code, not your change. Name your worktree with tree (its host path), or verify its change through CI on its own branch (see the using-the-bridge skill, 'Forks and parallel sessions')."
 elif [ "$shared_state" -eq 0 ] && [ -n "$agent" ]; then
     # A subagent's shell often resets to the project root between commands even while it edits a separate worktree
     # through absolute paths, so the cwd alone cannot prove which tree it means. Remind it which tree the bridge sees.
-    msg="[kyklos] fork-etiquette: mcp__KyklosBridge__${verb} is being called from a subagent. The bridge acts on its own solution root only. If your change lives in a separate worktree, this result will not include it: verify that change through CI on its own branch instead (see the using-the-bridge skill, 'Forks and parallel sessions')."
+    msg="[kyklos] fork-etiquette: mcp__KyklosBridge__${verb} is being called from a subagent. Without a tree argument the bridge acts on its own solution root. If your change lives in a separate worktree, name it with tree (its host path) so the run checks your change, or verify it through CI on its own branch (see the using-the-bridge skill, 'Forks and parallel sessions')."
 elif [ "$shared_state" -eq 1 ] && { [ "$foreign_tree" -eq 1 ] || [ -n "$agent" ]; }; then
     msg="[kyklos] fork-etiquette: mcp__KyklosBridge__${verb} affects EVERY session sharing this bridge and can break another session's run in progress. Leave cleanup, kill_process, restart and stop to the parent session (see the using-the-bridge skill, 'Forks and parallel sessions')."
 fi

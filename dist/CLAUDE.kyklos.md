@@ -204,8 +204,9 @@ This policy and the `kyklos` plugin are baked into the development container ima
   Stryker's `Basic` level. Otherwise the row says `Mutation: not required (no security-sensitive code changed)`.
   `mutation-due.sh check` tells which case applies.
 <!-- kyklos:rule testing.forks-share-one-bridge -->
-- **Forks share one bridge.** A fork or subagent proves its change through CI on its own branch, works in its own
-  worktree, and never calls the bridge-wide `cleanup`, `kill_process`, `restart` or `stop` (skill `using-the-bridge`).
+- **Forks share one bridge.** A fork or subagent works in its own worktree and builds and tests it through the bridge,
+  naming it with `tree` (or proves its change through CI on its own branch); it never calls the bridge-wide `cleanup`,
+  `kill_process`, `restart` or `stop` (skill `using-the-bridge`).
 
 <!-- kyklos:rule parallel -->
 ## Parallel work — forks and subagents never collide

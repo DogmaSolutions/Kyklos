@@ -843,6 +843,8 @@ ledger_answers_story() {
     text="$(_PTG_CALL_WHOLE=1 proof_receipt_call verify_proof_token "$(jq -cn --arg s "$story" --arg p "$project" --arg h "$judged" '{dimension:"Test Discipline", story:$s, purpose:"arm"} + (if $p == "" then {} else {project:$p} end) + (if ($h | test("^[0-9a-f]{40}$")) then {head:$h} else {} end)')")" \
         || { LEDGER_REASON="${text:-the bridge could not be asked}${project:+ (project $project)}"; return 1; }
     verdict="$(printf '%s\n' "$text" | head -1 | tr -d '\r')"
+    # A pending answer is no verdict yet: the story head's CI evidence is still being read into the ledger.
+    if proof_tool_is_pending "$verdict"; then LEDGER_PENDING=1; else LEDGER_PENDING=0; fi
     if [ "$verdict" != "authentic" ]; then LEDGER_REASON="$(printf '%s' "$text" | head -4 | tr '\n' ' ' | cut -c1-400)"; return 1; fi
     answered="$(printf '%s\n' "$text" | sed -n "s/.*story ${story} at \([0-9a-f]\{7,40\}\).*/\1/p" | head -1)"
     [ -n "$answered" ] || { LEDGER_REASON="the verdict names no head for story ${story}"; return 1; }
@@ -929,7 +931,13 @@ for _r in "${_repos[@]}"; do
     fi
     # The one Test Discipline answer is the bridge's verdict, composed from every source of evidence (host runs, CI
     # pipelines, imported receipts). This hook judges nothing itself.
+    LEDGER_PENDING=0
     if ledger_answers_story "$_r" "$_story" "$_judged"; then continue; fi
+    # [CySec] Prevents CWE-636 "Not Failing Securely": a pending answer still refuses the arm, but it is not a gap: no host
+    # run settles it and no override is offered for it, only a wait for the CI read.
+    if [ "${LEDGER_PENDING:-0}" = 1 ]; then
+        block_state "Auto-merge arming WAITS: the bridge's Test Discipline answer for story ${_story} at ${_judged:0:12} is pending (${LEDGER_REASON}): $(proof_tool_pending_wait_step). Arm again then. A plain push without auto-merge is still allowed."
+    fi
     defer_refusal "$_r" "$_story" "Auto-merge arming BLOCKED: this change touches C# or shell (${_list}) and the bridge's Test Discipline verdict for story ${_story} at ${_judged:0:12} is not authentic: ${LEDGER_REASON}. $(proof_tool_coverage_next_step "$_story") Every passing run, on the host or in CI, adds to the ledger; then arm again. A plain push without auto-merge is still allowed." && continue
 done
 case "${#_ref_repo[@]}" in

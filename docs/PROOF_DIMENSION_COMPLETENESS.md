@@ -20,7 +20,10 @@ the `Kyklos Bridge` drafts itself from the remote, merged state of the work.
   must be cited as a metric key in **some** PROVEN row. When the story's kind has no row for an item family (an analysis
   story has no Feature Availability row, for example), Completeness answers for those items too.
 - **The deliverable is real.** The work the story cites (a merge request, a pushed branch or commits) is on the remote, and its
-  pipeline is green.
+  pipeline is green. The pipeline judged is the newest one of the deliverable's commit when it is green; otherwise the newest
+  green pipeline of that same commit (a later run of the same commit, such as a push of it to another branch, can fail or
+  still be running without hiding the green one); otherwise the newest, which keeps the row open. The CI coverage evidence of
+  a commit is read by the same rule when no pipeline is named.
 - **Behaviour is shown both ways.** For a development story, each behaviour has a test that shows it working and one that shows
   it refusing what it should refuse. This is the judgement half of the row: no program can tell a positive test from a negative
   one, so the reviewer and the [adversarial review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) judge it.
@@ -138,7 +141,9 @@ to waive a gap on purpose (see [When it is not pertinent](#when-it-is-not-pertin
 - For an item family the kind has no row for, one metric per item in this row, with its source (`test`, `tool receipt`,
   `review`, `risk register`).
 - When drafted: `<kbd>Deliverable (remote):</kbd>` the cited deliverables and their state, and `<kbd>Pipeline (ci):</kbd>` the
-  pipeline address and its green status.
+  pipeline address and its green status. When a green pipeline was read over newer ones of the same commit, the metric
+  goes on with `; newer pipelines of the same commit, not green, read past:` and each one's address and status, for
+  example `https://gitlab.example.com/group/project/-/pipelines/902 (failed)`, so the reader sees them.
 
 An item cited only in the evidence text, or only inside another row's prose, does not count: the close reads the `<kbd>` labels.
 

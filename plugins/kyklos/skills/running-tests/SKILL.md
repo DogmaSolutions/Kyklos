@@ -103,7 +103,8 @@ not end is named as a survivor; only then use `kill_process` with that run's id.
 
 Never run your own tests concurrently: not two runs of your project, fixture or test at once. Overlapping runs
 of the same project contend for the same resources (ports, files, DBs, devices) and produce results that are
-neither reproducible nor meaningful. Your bridge's run gate keeps your own runs one at a time.
+neither reproducible nor meaningful. Your bridge's run gate keeps runs of one checkout, and runs of one story, one
+at a time; runs of separate worktrees of the project may share the host, each in its own checkout.
 
 Runs of different projects MAY run in parallel on a shared host: each bridge serves its own project. Before a
 new run, check `list_processes`: block only on a process it marks as `this bridge` (a leftover of your own run).

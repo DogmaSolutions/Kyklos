@@ -40,7 +40,8 @@
 #            *.gitlab-ci.yml, a root ci/ folder, any .gitlab/ folder), the MSBuild and NuGet configuration, project
 #            and solution files, the SDK and tool pins (global.json, dotnet-tools.json, any .config/ folder), analyzer
 #            and test-run settings, .editorconfig and .gitattributes; the root ci/ folder's balance-only data (the
-#            Windows test shard weights, ci/windows-test-weights.tsv) is not: a stale weight only makes a shard slower,
+#            Windows, shell and launcher test shard weights, ci/windows-test-weights.tsv, ci/sh-test-weights.tsv and
+#            ci/launcher-test-weights.tsv, each with its own readers rd, rds and rdl) is not: a stale weight only makes a shard slower,
 #            unless the branch changed a file that reads the weights (rd below; the planner, its suites, the run
 #            settings, the CI file with its shard settings, every reader ci/data-file-checks.tsv lists for them): that
 #            branch was tested against the old weights, so for it they are build-wide again (set reads=1 first).
@@ -60,12 +61,19 @@ function key(s) { s = tolower(s); gsub(/[\200-\377]/, "", s); return s }
 function rd(p) {
     return key(p) ~ /^(\.gitlab-ci\.yml|kyklos\.runsettings|ci\/windows-test-shards\.py|ci\/linux-test-shard\.sh|ci\/refresh-windows-test-weights\.sh|ci\/windows-test-oversize\.tsv|ci\/tests\/test-windows-shard-plan\.sh|ci\/tests\/test-windows-test-shards\.sh|ci\/tests\/test-linux-test-shard\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|bridge\/tests\/kyklosbridge\.tests\/repositorytestshardstests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
 }
+function rds(p) {
+    return key(p) ~ /^(\.gitlab-ci\.yml|ci\/sh-test-shards\.sh|ci\/tests\/test-sh-test-shards\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
+}
+function rdl(p) {
+    return key(p) ~ /^(\.gitlab-ci\.yml|ci\/windows-test-shards\.py|ci\/tests\/test-launcher-test-shards\.sh|ci\/tests\/test-windows-shard-plan\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
+}
 function ro(p) {
     return key(p) ~ /^(\.gitlab-ci\.yml|\.gitlab\/ci\/export-control\.yml|ci\/check-break-glass\.sh|ci\/publish-public-marketplace\.sh|ci\/publish-public-release\.sh|ci\/check-minor-version-bump\.sh|ci\/publish-bridge-nuget-org\.sh|ci\/tests\/test-break-glass\.sh|ci\/tests\/test-publish-public-marketplace\.sh|ci\/tests\/test-publish-public-release\.sh|ci\/tests\/test-publish-bridge-nuget-org\.sh|ci\/tests\/test-publish-adversarial-round2\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh|plugins\/kyklos\/tests\/test-no-skip-checks-offer\.sh)$/
 }
 function bw(p,   l, b) {
     l = tolower(p); b = l; sub(/.*\//, "", b)
-    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/public-face-owners.txt" || readso)) return 1
+    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/sh-test-weights.tsv" || readss) \
+        && (l != "ci/launcher-test-weights.tsv" || readsl) && (l != "ci/public-face-owners.txt" || readso)) return 1
     if (l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
     if (b ~ /^(global\.json|dotnet-tools\.json|nuget\.config|packages\.lock\.json|directory\.build\.rsp|\.editorconfig|\.gitattributes)$/) return 1
     if (b ~ /\.gitlab-ci\.ya?ml$/) return 1
@@ -79,7 +87,7 @@ MERGED_RESULT_MAX_FILES=1000
 # merged_result_build_wide <path> [branch-files] -> rc 0 for a build-wide file (bw above, for a branch that changed
 # branch-files).
 merged_result_build_wide() {
-    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && ro($0)) readso = 1; next }
+    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && rds($0)) readss = 1; if ($0 != "" && rdl($0)) readsl = 1; if ($0 != "" && ro($0)) readso = 1; next }
         { exit !bw($0) }' <(printf '%s\n' "${2:-}") <(printf '%s\n' "$1")
 }
 
@@ -94,7 +102,7 @@ merged_result_overlap() {
     { [ -n "$target" ] && [ -n "$branch" ]; } || return 0
     # First file: the branch (its keys kept); second: the target (a path whose key the branch shares, or a build-wide
     # path, printed).
-    out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (ro($0)) readso = 1; next }
+    out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (rds($0)) readss = 1; if (rdl($0)) readsl = 1; if (ro($0)) readso = 1; next }
         (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$branch") <(printf '%s\n' "$target") | sed '/^$/d' | LC_ALL=C sort -u)"
     [ -z "$out" ] && return 0
     printf '%s\n' "$out"
@@ -107,7 +115,7 @@ merged_result_overlap() {
 # tree rule did not admit it.
 # [RiskMitigation RA-02] Every read that fails is undecidable, never admitted (fail closed).
 merged_result_git_verdict() {
-    local r="$1" target="$2" head="${3:-HEAD}" mb tfiles="" bfiles="" dfiles="" fail="" tree out rc
+    local r="$1" target="$2" head="${3:-HEAD}" mb tfiles="" bfiles="" dfiles="" fail="" rowd="" tree out rc
     git -C "$r" cat-file -e "$target^{commit}" 2>/dev/null \
         || { printf 'the target head %s is not in this clone (fetch it: git fetch origin)\n' "${target:0:8}"; return 2; }
     git -C "$r" rev-parse --verify -q "$head^{commit}" >/dev/null 2>&1 || { printf 'the branch head %s cannot be read\n' "$head"; return 2; }
@@ -121,18 +129,21 @@ merged_result_git_verdict() {
     else
         fail='the branch and its target share no history in this clone (a shallow clone? git fetch --unshallow)'
     fi
-    out="$(merged_result_decide 1 "${tree%%$'\t'*}" "${tree#*$'\t'}" "$fail" "$tfiles" "$bfiles" "$dfiles")"; rc=$?
+    [ -n "$fail" ] || rowd="$(_merged_result_row_disjoint "$r" "$mb" "$target" "$head" "$tfiles" "$bfiles")"
+    out="$(merged_result_decide 1 "${tree%%$'\t'*}" "${tree#*$'\t'}" "$fail" "$tfiles" "$bfiles" "$dfiles" "$rowd")"; rc=$?
     [ "$rc" -eq 0 ] || printf '%s\n' "$out"
     return "$rc"
 }
 
 # merged_result_decide <behind> <tree-state> <tree-reason> <read-failure> <target-files> <branch-files> <differing-files>
+#   [row-disjoint-files]: the weights tables both sides changed whose changed rows are disjoint (an eighth argument,
+#   _merged_result_row_disjoint); they never count as an overlap.
 #   -> the decision of merged_result_git_verdict over its inputs (MergedResult.Judge in the bridge): rc 0 admits and
 #   prints the rule (not-behind, tree-identical, disjoint-files), rc 1 prints the overlapping paths, rc 2 prints why it
 #   cannot be decided; unless the tree rule admitted it, a last line says why the tree rule did not. <tree-state> and
 #   <tree-reason> are merged_result_tree_answer's; a non-empty <read-failure> means the file lists could not be read.
 merged_result_decide() {
-    local behind="$1" state="$2" why="$3" fail="$4" tfiles="$5" bfiles="$6" dfiles="$7" note out rc
+    local behind="$1" state="$2" why="$3" fail="$4" tfiles="$5" bfiles="$6" dfiles="$7" rowd="${8:-}" note out rc
     [ "$behind" -gt 0 ] 2>/dev/null || { printf 'not-behind\n'; return 0; }
     # [CySec] CWE-841 "Improper Enforcement of Behavioral Workflow": a branch behind its target lands without a new
     # pipeline only when the merge yields byte for byte the tree its pipeline tested. [RiskMitigation RA-01]
@@ -150,9 +161,47 @@ merged_result_decide() {
     # A target-side file the branch head already holds identically changes nothing on the merge: it never counts.
     tfiles="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "") differs[key($0)] = 1; next }
         $0 != "" && (key($0) in differs) { print }' <(printf '%s\n' "$dfiles") <(printf '%s\n' "$tfiles"))"
+    # A weights table both sides changed in different rows changes nothing the other side's tests rely on: it never counts.
+    [ -z "$rowd" ] || tfiles="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "") rows[key($0)] = 1; next }
+        $0 != "" && !(key($0) in rows) { print }' <(printf '%s\n' "$rowd") <(printf '%s\n' "$tfiles"))"
     out="$(merged_result_overlap "$tfiles" "$bfiles")"; rc=$?
     if [ "$rc" -eq 0 ]; then printf 'disjoint-files\n%s\n' "$note"; else printf '%s\n%s\n' "$out" "$note"; fi
     return "$rc"
+}
+
+# The test weights tables: each only balances the shards of one test job (a row per test class), so two branches that
+# change different rows of one table do not change each other's tested behaviour. MergedResult.WeightTables in the
+# bridge is the same list.
+MERGED_RESULT_WEIGHT_TABLES='ci/windows-test-weights.tsv
+ci/sh-test-weights.tsv
+ci/launcher-test-weights.tsv'
+
+# merged_result_row_keys -> reads a unified diff of one weights table on stdin and prints the rows it changes, one key
+#   per line, sorted and unique: the first tab-separated field of every added or removed line, "#" for a comment or an
+#   empty line (the table's header). MergedResult.ChangedRowKeys in the bridge reads the same way; the case table
+#   tests/fixtures/merged-result-row-keys.tsv holds both to it.
+merged_result_row_keys() {
+    LC_ALL=C awk '/^(\+\+\+|---) / { next } /^[-+]/ { line = substr($0, 2); if (line ~ /^#/ || line ~ /^[ \t]*$/) print "#"; else { split(line, f, "\t"); print f[1] } }' | LC_ALL=C sort -u
+}
+
+# _merged_result_row_disjoint <repo> <fork-point> <target> <head> <target-files> <branch-files> -> prints each weights
+#   table both sides changed whose changed rows (merged_result_row_keys of each side's diff since the fork point) share no
+#   key, one per line. A table that is build-wide for the branch (it changed one of the table's readers) is never printed,
+#   nor one whose diff cannot be read (fail closed: it stays an overlap).
+# [CySec] CWE-841 "Improper Enforcement of Behavioral Workflow": only rows neither side's tests read through the other's
+# change are let through; the same row on both sides, or an unreadable diff, keeps the file an overlap. [RiskMitigation RA-01]
+_merged_result_row_disjoint() {
+    local r="$1" mb="$2" target="$3" head="$4" tfiles="$5" bfiles="$6" t tk bk
+    while IFS= read -r t; do
+        [ -n "$t" ] || continue
+        { printf '%s\n' "$tfiles" | grep -cxF -- "$t" >/dev/null && printf '%s\n' "$bfiles" | grep -cxF -- "$t" >/dev/null; } || continue
+        merged_result_build_wide "$t" "$bfiles" && continue
+        tk="$(git -C "$r" diff -U0 --no-renames "$mb" "$target" -- "$t" 2>/dev/null | merged_result_row_keys; exit "${PIPESTATUS[0]}")" || continue
+        bk="$(git -C "$r" diff -U0 --no-renames "$mb" "$head" -- "$t" 2>/dev/null | merged_result_row_keys; exit "${PIPESTATUS[0]}")" || continue
+        { [ -n "$tk" ] && [ -n "$bk" ]; } || continue
+        [ -z "$(LC_ALL=C comm -12 <(printf '%s\n' "$tk") <(printf '%s\n' "$bk"))" ] && printf '%s\n' "$t"
+    done <<< "$MERGED_RESULT_WEIGHT_TABLES"
+    return 0
 }
 
 # merged_result_tree_check <repo> <target-commit> <head> -> prints "<state><TAB><reason>" (merged_result_tree_answer)

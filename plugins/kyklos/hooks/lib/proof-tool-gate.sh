@@ -43,6 +43,20 @@ proof_tool_coverage_next_step() {
     printf 'Measure only what the change needs: ask test_facts for story %s, which lists the test projects to measure under \047test projects to measure next\047; then run the bridge get_coverage WITHOUT story and with projects set to %s (a filter alone still builds and starts every test project), until test_facts for story %s shows no GAP at that commit. Never run the whole solution unless test_facts leaves no project to choose.' "$story" "$which" "$story"
 }
 
+# Usage: proof_tool_pending_prefix -> the bridge's first-line prefix of a pending Test Discipline answer, byte equal to
+# ProofToolGates.PendingPrefix (HookCoverageNextStepTextTests compares them).
+proof_tool_pending_prefix() { printf '%s' 'pending: '; }
+
+# Usage: proof_tool_is_pending <first line> -> 0 when the bridge's answer is pending: no verdict yet, the story head's CI
+# evidence is still being read. The one shell test every hook reader uses.
+proof_tool_is_pending() { case "${1:-}" in "$(proof_tool_pending_prefix)"*) return 0 ;; esac; return 1; }
+
+# Usage: proof_tool_pending_wait_step -> the next step for a pending answer: the wait, never a host run. Byte equal to
+# ProofToolGates.PendingRemedy (HookCoverageNextStepTextTests compares them).
+proof_tool_pending_wait_step() {
+    printf '%s' "the story head's CI evidence is still being read into the content ledger: ask again shortly; do not run a host suite for lines the pipeline is about to fill"
+}
+
 # Usage: proof_tool_token_again_step <story>
 proof_tool_token_again_step() {
     printf 'A Non-Duplication or Documentation token holds only for the files it was made over: run the ssdlc-deduplicate or update-docs pass for story %s again and its emit command (proof-tool-gate.sh emit --story %s "<dimension>" ...), which asks the bridge to sign the token over the current files.' "$1" "$1"
@@ -2489,7 +2503,13 @@ proof_tool_bridge_seal() {
     text="$(bridge_mcp_text "$reply" | tr -d '\r' | head -1)"
     [ "$text" = authentic ] && return 0
     if [ "$(_proof_tool_slug "$dim")" = test-discipline ]; then
-        PROOF_TOOL_SEAL_REASON="the bridge's verdict for story ${story} is '${text:-nothing}', not authentic. $(proof_tool_coverage_next_step "$story")"
+        # A pending answer is no verdict yet: the story head's CI evidence is still being read into the ledger. It is
+        # still not a pass, but its next step is the wait, never a host run.
+        if proof_tool_is_pending "$text"; then
+            PROOF_TOOL_SEAL_REASON="the bridge's answer for story ${story} is '${text}': $(proof_tool_pending_wait_step)"
+        else
+            PROOF_TOOL_SEAL_REASON="the bridge's verdict for story ${story} is '${text:-nothing}', not authentic. $(proof_tool_coverage_next_step "$story")"
+        fi
     else
         PROOF_TOOL_SEAL_REASON="the bridge's signature check answered '${text:-nothing}' for story ${story}: the token is not one the bridge minted under the host key over these files"
     fi
@@ -2908,7 +2928,7 @@ proof_tool_story_result() {
     fi
     local repo="$1" key pat name sha pair tref fpref open="" places="" mline cands=() ref res c r b t held refs_grep slug_hotfix
     local -a hotfix_tips=() refs_hits=() contains_args=() ref_lines=() hotfix_refs=(refs/heads/hotfix refs/remotes/origin/hotfix)
-    local hotfix_with_refs="" short listing line
+    local hotfix_with_refs="" short listing line trunks=() no_merged=() t_ref
     # The change base of each commit, computed once: a local branch and its origin copy usually share a tip, and the
     # base depends only on the repository and the commit ("!" when it cannot be known).
     local -A base_of=()
@@ -2916,17 +2936,18 @@ proof_tool_story_result() {
     command -v git >/dev/null 2>&1 || return 1
     git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
     mapfile -t cands < <(_proof_tool_trunk_candidates "$repo")
-    # the trunk candidates' heads and the repository's own project, asked once for the whole answer
+    # the trunk candidates' heads and the repository's own project, asked once for the whole answer; the trunks are the
+    # candidates that resolve
     local _PTG_FOOTER_OWN _PTG_REF_SCOPE="" _ptg_ref_head
     local -A _PTG_REF_COMMIT=()
     _PTG_FOOTER_OWN="$(_proof_tool_footer_own "$repo")"
     for ref in "${cands[@]}"; do
         _ptg_ref_head="$(git -C "$repo" rev-parse --verify -q "${ref}^{commit}" 2>/dev/null)" || _ptg_ref_head=""
         _PTG_REF_COMMIT[$ref]="$_ptg_ref_head"
+        [ -z "$_ptg_ref_head" ] || trunks+=("$ref")
     done
     _PTG_REF_SCOPE="$repo"
-    for ref in "${cands[@]}"; do
-        [ -n "${_PTG_REF_COMMIT[$ref]}" ] || continue
+    for ref in "${trunks[@]}"; do
         mline="$(git -C "$repo" log --first-parent --merges --format='%H %s' "$ref" 2>/dev/null \
             | grep -E "^[0-9a-f]+ Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" | cut -d' ' -f1)"
         res="$(while read -r sha; do [ -n "$sha" ] && printf '%s %s %s\n' "$sha" "$(git -C "$repo" rev-parse "$sha^1")" "$ref"; done <<< "$mline"
@@ -2935,10 +2956,20 @@ proof_tool_story_result() {
     done
     pat="^(feature|hotfix)/story-0*${key}(-|\$)"
     # The hotfix branches that can carry the story's Refs trailer, found once instead of per branch: a hotfix whose own
-    # commits (base..tip) carry it necessarily reaches such a commit from its tip, so one log over every hotfix tip and one
-    # --contains query give a superset of the branches the full check below accepts; only those pay for their change
-    # base. Same answer, a constant number of git calls instead of several per hotfix branch (a repository with hundreds
-    # of merged hotfix branches made one answer take minutes, past every caller's wait).
+    # commits (base..tip) carry it necessarily reaches such a commit from its tip, so one log over every hotfix tip per
+    # trunk and one --contains query give a superset of the branches the full check below accepts; only those pay for
+    # their change base. Two kinds of branch are left out because they can have no own commit at all:
+    #   - a branch a trunk already holds (merged, or forked and never moved): its change base is its own tip
+    #     (_proof_tool_change_base_among takes the trunk with the fewest commits up to the tip, here none), hence
+    #     --no-merged for every trunk;
+    #   - for a branch holding a commit of the story only because it forked after that commit reached EVERY trunk: the
+    #     commit is a common ancestor of the branch and whichever trunk gives its base, so it lies below that base. A
+    #     hit is therefore a commit of the story some trunk lacks (one log per trunk, "^<trunk>").
+    # Same answer, a constant number of git calls instead of several per hotfix branch (a repository with hundreds of
+    # hotfix branches forked after a story had landed made one answer take minutes, past every caller's wait).
+    # The bound holds once the story's commits are on every trunk. While one trunk lacks them (a hotfix on main not yet
+    # merged back to develop), each OPEN hotfix branch forked after them holds a commit that trunk lacks and still gets
+    # the full check, so the cost grows with those branches until the trunks meet; the answer is the same either way.
     # [CySec] Prevents CWE-636 "Not Failing Securely": when a query of the pre-filter fails, every hotfix branch gets the
     # full check as before (hotfix_with_refs "all"), never a smaller window.
     refs_grep="$(_proof_tool_refs_grep "$key" "$repo")"
@@ -2949,18 +2980,21 @@ proof_tool_story_result() {
         if [ "${#hotfix_tips[@]}" -gt 0 ]; then
             # the tips go through standard input: hundreds of commit ids on the command line pass the Windows limit of
             # about 32,000 characters, and a failed call would cost the full check again.
-            if listing="$(printf '%s\n' "${hotfix_tips[@]}" | git -C "$repo" log -E --grep="$refs_grep" --format=%H --stdin 2>/dev/null)"; then
-                mapfile -t refs_hits < <(printf '%s\n' "$listing" | sed '/^$/d')
+            listing=""
+            for t_ref in "${trunks[@]:-}"; do
+                listing="$listing"$'\n'"$( { printf '%s\n' "${hotfix_tips[@]}"; [ -z "$t_ref" ] || printf '^%s\n' "$t_ref"; } | git -C "$repo" log -E --grep="$refs_grep" --format=%H --stdin 2>/dev/null)" || { hotfix_with_refs=all; break; }
+            done
+            if [ "$hotfix_with_refs" != all ]; then
+                mapfile -t refs_hits < <(printf '%s\n' "$listing" | sed '/^$/d' | sort -u)
                 for c in "${refs_hits[@]}"; do contains_args+=(--contains "$c"); done
+                for t_ref in "${trunks[@]}"; do no_merged+=(--no-merged "$t_ref"); done
                 if [ "${#contains_args[@]}" -gt 0 ]; then
-                    if listing="$(git -C "$repo" for-each-ref "${contains_args[@]}" --format='%(refname:lstrip=2)' "${hotfix_refs[@]}" 2>/dev/null)"; then
+                    if listing="$(git -C "$repo" for-each-ref "${contains_args[@]}" "${no_merged[@]}" --format='%(refname:lstrip=2)' "${hotfix_refs[@]}" 2>/dev/null)"; then
                         hotfix_with_refs=$'\n'"$listing"$'\n'
                     else
                         hotfix_with_refs=all
                     fi
                 fi
-            else
-                hotfix_with_refs=all
             fi
         fi
     else
@@ -3347,6 +3381,27 @@ proof_tool_story_branch_ahead() {
     printf '%s %s %s\n' "$head" "$mb" "${pair%% *}"
 }
 
+# _proof_tool_story_off_trunk REPO STORY -> rc 0 when git shows STORY on no trunk, so it has no latest place
+# (proof_tool_story_latest_place) and no scan of the branches is needed to say so: no commit any trunk holds carries a
+# footer citing it or a merge subject naming its branch, and no branch named for it ((feature|hotfix)/story-<N>-...) is
+# merged into a trunk. Those are the only ways a place of the story reaches a trunk (a hotfix named by a slug that a
+# trunk holds has no own commits, see proof_tool_story_result). rc 1 when it may be on a trunk, when no trunk resolves,
+# or when git fails: the caller then takes the full answer. A few git calls per trunk, whatever the number of branches.
+# [CySec] Prevents CWE-636 "Not Failing Securely": any doubt answers "may be on a trunk", never a smaller check.
+_proof_tool_story_off_trunk() {
+    local repo="$1" key ref out trunks=()
+    key="$(_proof_tool_story_key "$2")"; [ -n "$key" ] || return 1
+    for ref in $(_proof_tool_trunk_candidates "$repo"); do git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && trunks+=("$ref"); done
+    [ "${#trunks[@]}" -gt 0 ] || return 1
+    out="$(git -C "$repo" log -1 --format=%H -E --grep="$(_proof_tool_refs_grep "$key" "$repo")" --grep="^Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" "${trunks[@]}" 2>/dev/null)" || return 1
+    [ -z "$out" ] || return 1
+    for ref in "${trunks[@]}"; do
+        out="$(git -C "$repo" for-each-ref --merged "$ref" --format='%(refname:lstrip=2)' refs/heads refs/remotes/origin 2>/dev/null)" || return 1
+        ! printf '%s\n' "$out" | grep -ciE "^(origin/)?(feature|hotfix)/story-0*${key}(-|\$)" >/dev/null || return 1
+    done
+    return 0
+}
+
 # _proof_tool_holds_latest_place REPO STORY -> rc 0 when the checkout (HEAD) contains STORY's latest place
 # (proof_tool_story_latest_place), or no latest place is known; rc 1, naming that merge on stderr, when it does not.
 _proof_tool_holds_latest_place() {
@@ -3391,22 +3446,25 @@ proof_tool_changed_files_for() {
     local -A _PTG_RESULT_MEMO=()
     if [ -n "$(_proof_tool_story_key "$story")" ] && repo="$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null)" \
         && ! proof_tool_story_branch_ahead "$repo" "$story" >/dev/null; then
-        # the story's places, found once for the window, its own files and the latest-place check below (each asks)
-        _ptg_memo_key="$(_proof_tool_story_key "$story")"
-        _PTG_RESULT_MEMO["$repo|$story"]="$(proof_tool_story_result "$repo" "$story" 2>/dev/null)"
-        _PTG_RESULT_MEMO["$repo|$_ptg_memo_key"]="${_PTG_RESULT_MEMO[$repo|$story]}"
-        _PTG_RESULT_MEMO_ON=1
         # The bridge read the story's own merge requests from GitLab (--mr-files): their change is the story's change,
         # the very set the close reads, whatever trailer each of their commits carries. No merge request yet keeps the
         # git window below; an unreadable list refuses (never a smaller set).
         if [ -n "${_PTG_MR_FILES:-}" ]; then
             mr="$(_proof_tool_mr_files)" || return 1
             if [ -n "$mr" ]; then
-                _proof_tool_holds_latest_place "$repo" "$story" || return 1
+                # a story git shows on no trunk has no latest merge to hold: its list is the answer, before any scan
+                # of the branches (proof_tool_story_result, whose cost grows with them)
+                _proof_tool_story_off_trunk "$repo" "$story" || _proof_tool_holds_latest_place "$repo" "$story" || return 1
                 printf '%s\n' "$mr"
                 return 0
             fi
         fi
+        # the story's places, found once for the window, its own files and the latest-place check below (each asks);
+        # only after the merge-request list, which answers an unmerged story without them
+        _ptg_memo_key="$(_proof_tool_story_key "$story")"
+        _PTG_RESULT_MEMO["$repo|$story"]="$(proof_tool_story_result "$repo" "$story" 2>/dev/null)"
+        _PTG_RESULT_MEMO["$repo|$_ptg_memo_key"]="${_PTG_RESULT_MEMO[$repo|$story]}"
+        _PTG_RESULT_MEMO_ON=1
         window="$(proof_tool_story_merged_window "$repo" "$story" 2>/dev/null)" || window=""
         # No merge window holds the story's C# (its C# arrived only through merges that also carry other work, or
         # under merge subjects that do not name it): the story's own commits on a trunk place it instead.
