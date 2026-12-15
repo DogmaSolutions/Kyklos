@@ -252,7 +252,7 @@ story's notes: it opens with a short text saying what it is, with a link to this
   ("a new item is required until the owner unticks it"); an item that still held the template's `<FILL: ...>` text counts
   as new, so the spec that replaces the skeleton stores its first items ticked too. An item line written without a box gets
   a ticked one, so the owner always has a box to untick, and `story_fold` writes the requirement it adds ticked. A line that
-  moves its item to another story or records it as dropped (`- R47 — moved to story 824`, `... — moved to #897`,
+  moves its item to another story or records it as dropped (`- R47 — moved to story <n>`, `... — moved to #<n>`,
   `**Moved to ...**`, `- R12: dropped ...`, `- R12 was dropped ...`) keeps no box, since a ticked box would say required;
   a line that moves only the rest of its item (`— rest moved to #902`) is an ordinary required item. An unticked box of an item the story already has is never
   changed, so an owner's untick is never undone. Ticked, or no box at all, the item is required. When an

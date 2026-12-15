@@ -106,9 +106,9 @@ numbers, the `Blocked on you:` line). When a sentence addressed to you names an 
 reworded sentence, never a missed claim. It is accepted only when every item it names is blocked on you now (read live in its own project, with that
 note as its recorded blocker) and the message carries the full link of each asking note. A claim that names only bare numbers, or no item, is
 refused, and every refusal lists the items blocked on you now with their links. A status report that claims nothing ("still waiting on the
-pipeline") is never checked; a clause whose own words negate, report or settle it ("nothing at all is waiting on you", "story 12 wasn't waiting on you", "the release is not, at this point, waiting
+pipeline") is never checked; a clause whose own words negate, report or settle it ("nothing at all is waiting on you", "story <n> wasn't waiting on you", "the release is not, at this point, waiting
 on you", "I checked whether the story waits on you; it is not", "as you asked"; a negation reaches only its own part of the sentence, so "Not yet,
-story 12 is waiting on you" still claims story 12), informing wording next to an item (what the agent did for you, thanks to your review, what you can now do, a
+story <n> is waiting on you" still claims story <n>), informing wording next to an item (what the agent did for you, thanks to your review, what you can now do, a
 later "nothing else is open", unless that sentence or the next one holds a request or an ownership word such as "yours", "your move",
 "needs a decision", "is on you", "pending from you", "could you", "please" or "once you approve"; informing wording governs only its
 own clause), a lead-in whose list is "none", and quoted words are not claims, and the items of a claim come only from

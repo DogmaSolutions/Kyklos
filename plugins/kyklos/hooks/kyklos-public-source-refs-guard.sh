@@ -213,12 +213,18 @@ fi
                 hit="(cannot check: the version mask of the generic patterns did not load; reinstall the plugin)"
             fi
         fi
+        # The generic set is matched with the lint's own case rule (case ignored unless AUDIENCE_LINT_CASE_SENSITIVE=1),
+        # so the border and the lint refuse the same text however it is capitalised.
+        # [CySec] Prevents CWE-178 "Improper Handling of Case Sensitivity": a marker written in another letter case never
+        # passes the border while the lint refuses it.
+        _pcase=(-i)
+        [ "${AUDIENCE_LINT_CASE_SENSITIVE:-0}" = "1" ] && _pcase=()
         for _pl in ${_pgen[@]+"${_pgen[@]}"}; do
             [ -z "$hit" ] || break
             _pl="${_pl%$'\r'}"
             case "$_pl" in ''|'#'*) continue ;; esac
-            if printf '%s' "$_pmasked" | grep -cE -- "$_pl" 2>/dev/null >/dev/null; then
-                hit="generic marker: $(printf '%s' "$_pmasked" | grep -oE -- "$_pl" 2>/dev/null | sort -u | head -3 | tr '\n' ' ' | sed 's/ $//')"
+            if printf '%s' "$_pmasked" | grep -cE ${_pcase[@]+"${_pcase[@]}"} -- "$_pl" 2>/dev/null >/dev/null; then
+                hit="generic marker: $(printf '%s' "$_pmasked" | grep -oE ${_pcase[@]+"${_pcase[@]}"} -- "$_pl" 2>/dev/null | sort -u | head -3 | tr '\n' ' ' | sed 's/ $//')"
             fi
         done
         # The organisation half is matched by the loader, plain and sealed entries alike, each in its own case mode.
