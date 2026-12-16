@@ -557,37 +557,21 @@ ssdlc_route() {
     return "$rc"
 }
 
-# ssdlc_job_collect_seconds -- the collection budget: SSDLC_JOB_COLLECT_SECONDS when it is a whole number, else 1800 (30
-# minutes), so a mistyped value never turns into an endless wait.
-ssdlc_job_collect_seconds() {
-    case "${SSDLC_JOB_COLLECT_SECONDS:-}" in
-        ''|*[!0-9]*) printf '1800' ;;
-        *) printf '%s' "$((10#$SSDLC_JOB_COLLECT_SECONDS))" ;;
-    esac
-}
+# ssdlc_job_collect_seconds -- the collection budget: SSDLC_JOB_COLLECT_SECONDS as read by bridge_mcp_collect_seconds
+# (a whole number, else 1800, 30 minutes), so a mistyped value never turns into an endless wait.
+ssdlc_job_collect_seconds() { bridge_mcp_collect_seconds "${SSDLC_JOB_COLLECT_SECONDS:-}"; }
 
 # ssdlc_clock -> the whole seconds since the shell started (bash's SECONDS): the clock the job collection measures its
 # budget with.
 ssdlc_clock() { printf '%s' "$SECONDS"; }
 
 # ssdlc_collect_pending <reply> -- a verb the bridge runs as a job (proof_draft) answers pending with its job id when its
-# work outlasts the bridge's own wait: the reply is then collected with get_job_result, each call bounded by that same
-# wait on the bridge, until it is no longer pending, so the work never has to fit one transport call. Prints the final
-# reply; rc 4 when the job is still pending after SSDLC_JOB_COLLECT_SECONDS of collecting (default 1800, 30 minutes),
-# else bridge_mcp_call's code. The elapsed time is read from ssdlc_clock, so a test can hold the clock still or move it.
+# work outlasts the bridge's own wait: the reply is collected by the one collector, bridge_mcp_collect_pending, within
+# SSDLC_JOB_COLLECT_SECONDS (default 1800) and each call bounded by the story tool's own wait. Prints the final reply;
+# rc 4 when the job is still pending when the budget ends, else bridge_mcp_call's code. The elapsed time is read from
+# ssdlc_clock, so a test can hold the clock still or move it.
 ssdlc_collect_pending() {
-    local resp="$1" job rc started budget left
-    started="$(ssdlc_clock)"
-    budget="$(ssdlc_job_collect_seconds)"
-    while printf '%s' "$resp" | json_test '.result.pending == true and (.result.jobId | type == "string")'; do
-        left=$((budget - ($(ssdlc_clock) - started)))
-        if [ "$left" -le 0 ]; then printf '%s' "$resp"; return 4; fi
-        job="$(printf '%s' "$resp" | jq -r '.result.jobId')"
-        # Each collection's own wait counts against the budget: it never waits past what is left of it.
-        resp="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < SSDLC_BRIDGE_CALL_SECONDS ? left : SSDLC_BRIDGE_CALL_SECONDS))")"; rc=$?
-        if [ "$rc" -ne 0 ]; then printf '%s' "$resp"; return "$rc"; fi
-    done
-    printf '%s' "$resp"
+    bridge_mcp_collect_pending "$1" "$(ssdlc_job_collect_seconds)" "$SSDLC_BRIDGE_CALL_SECONDS" ssdlc_clock
 }
 
 # ssdlc_verb_is_read <verb> -> rc 0 for a routed verb that only reads (the bridge's offline read desk: the proof render,

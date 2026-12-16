@@ -3,8 +3,8 @@
 # read verbs (coordination_issues, coordination_show, coordination_notes, ...; the bridge's tool list is the owner),
 # so the container needs no GitLab token for these reads. Source it; it defines functions only.
 #
-#   coordination_read <verb> <arguments-json>
-#       -> the verb's answer (JSON text) on stdout.
+#   coordination_read <verb> <arguments-json> [max_seconds]
+#       -> the verb's answer (JSON text) on stdout, waiting at most max_seconds (default 30) for the bridge.
 #          rc 0  answered
 #          rc 3  cannot check: the bridge is unreachable, GitLab failed behind it (UNREACHABLE:), or the read was refused.
 #                The caller keeps its own "cannot check" posture; it must never read this as "nothing found".
@@ -43,9 +43,10 @@ coordination_read_reason() { cat "$(_coordination_reason_file)" 2>/dev/null || t
 _coordination_reason_set ""
 
 coordination_read() {
-    local verb="$1" args="${2:-}" resp text rc
+    local verb="$1" args="${2:-}" max="${3:-30}" resp text rc
     [ -n "$args" ] || args='{}'
-    resp="$(bridge_mcp_call "$verb" "$args" 30)"; rc=$?
+    case "$max" in ''|*[!0-9]*|0) max=30 ;; esac
+    resp="$(bridge_mcp_call "$verb" "$args" "$max")"; rc=$?
     case "$rc" in
         0) ;;
         2) _coordination_reason_set "no bridge is configured for this session"; return 4 ;;   # the transition path

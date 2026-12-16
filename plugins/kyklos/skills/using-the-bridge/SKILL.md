@@ -65,6 +65,8 @@ ask to the owner (a note that mentions an owner account and has tick boxes, on a
 apart, each stale one. It is read-only and served whatever the project's story-stack mode. An ask the owner answered in
 words, a wrong one or a replaced one is retired with `story_ask_retire` (`id`, `note`, `why`); a stale one is asked again
 in a clearer form or retired, never repeated as a reminder.
+**A wrong or doubled comment of your own** is retired with `story_note_retire` (`id`, `note`, `why`), or removed with
+`mode` `delete`; notes the checks read and other people's comments are refused.
 **Epics** are changed only through the story tool's epic commands; see [`ssdlc-story`].
 
 The `story` tool follows the same rule by itself: with no GitLab token of its own it reads through `story_read`

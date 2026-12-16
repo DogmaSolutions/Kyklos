@@ -27,6 +27,7 @@ _PTG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_PTG_LIB_DIR/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
 . "$_PTG_LIB_DIR/git-cmd-detect.sh" 2>/dev/null || true   # story_num_from_branch: the one branch-to-story parser
 . "$_PTG_LIB_DIR/refs-footer.sh" 2>/dev/null || true       # refs_footer_*, REFS_FOOTER_AWK: the one definition of what a commit footer cites
+. "$_PTG_LIB_DIR/shell-script-rule.sh" 2>/dev/null || true # proof_tool_is_shell_script: the one shell twin of the bridge's ShellScriptRule
 
 # The next-step texts of every Test Discipline refusal that sends the agent to measure coverage; a refusal names the
 # route that can clear it. proof_tool_coverage_next_step is the ledger route, for a refusal the content ledger can settle:
@@ -318,16 +319,19 @@ _proof_tool_no_token_reason() {
     printf 'no-token: no token for story %s%s' "$2" "${p:+ of project $p}"
 }
 
-# _proof_tool_bind_project_for DIR -> bind the project that holds the stories of the work at DIR when none is bound, by
-# asking the bridge's one repository resolver (item_story_project_of ... served): the repository's own project when the
-# bridge serves its stories, else, only for a repository the bridge serves without stories (a companion's nested source
-# repository), the session's story project. A repository the bridge does not serve at all (a scratch clone) stays
-# project-less, so the bridge's tree check of a project-less token still applies to it. A token is a story's,
-# so it is kept under the story's project, the one a close reads, never under the project of a source repository whose
-# stories live elsewhere. On the host (the key is present) nothing is asked: the bridge names the project itself. A
-# bridge that cannot be asked leaves the token project-less, said on stderr.
+# _proof_tool_bind_project_for DIR STORY -> bind the project that holds story STORY of the work at DIR when none is
+# bound, by asking the bridge's one repository resolver (item_story_project_of ... served): the repository's own
+# project when the bridge serves its stories, else, only for a repository the bridge serves without stories (a
+# companion's nested source repository), the session's story project. A repository the bridge does not serve at all (a
+# scratch clone) stays project-less, so the bridge's tree check of a project-less token still applies to it. A token
+# is a story's, so it is kept under the story's project, the one a close reads, never under the project of a source
+# repository whose stories live elsewhere. The resolver's project is then asked for the story itself, by the one
+# shared rule (item_story_home_of): a repository cloned inside the session's workspace may hold none of the
+# workspace's stories, and the token is kept under the session's project when the story is there. On the host (the key
+# is present) nothing is asked: the bridge names the project itself. A bridge that cannot be asked leaves the token
+# project-less, said on stderr.
 _proof_tool_bind_project_for() {
-    local d="${1:-.}" answer rc
+    local d="${1:-.}" story="$2" answer rc deadline
     [ -z "$(_proof_tool_project)" ] || return 0
     [ -z "${KYKLOS_PROOF_HMAC_KEY:-}" ] || return 0
     if ! command -v item_story_project_of >/dev/null 2>&1; then
@@ -335,7 +339,10 @@ _proof_tool_bind_project_for() {
         [ -f "$_PTG_LIB_DIR/item-project.sh" ] && . "$_PTG_LIB_DIR/item-project.sh"
     fi
     command -v item_story_project_of >/dev/null 2>&1 || return 0
-    answer="$(item_story_project_of "$d" served)"; rc=$?
+    # One time budget for all the reads of this binding, set here: never one left in the environment, never one per read.
+    deadline=$(( $(date +%s) + 30 ))
+    answer="$(ITEM_LOOKUP_DEADLINE="$deadline" item_story_project_of "$d" served)"; rc=$?
+    if [ "$rc" -eq 0 ]; then answer="$(ITEM_LOOKUP_DEADLINE="$deadline" item_story_home_of "$d" "$answer" "$story")"; rc=$?; fi
     if [ "$rc" -eq 0 ]; then _PTG_PROJECT="$answer"; return 0; fi
     printf '[kyklos] proof-tool: the token is kept without a project (%s); the bridge carries it to its home project when the token'"'"'s tree is that project'"'"'s\n' "$answer" >&2
     return 0
@@ -1565,8 +1572,8 @@ proof_tool_emit() {
         [ "$_mint_rc" = 2 ] || return "$_mint_rc"
     fi
     # The project that holds the story keys the token, for every dimension (see "Tokens kept per project").
-    if [ -n "$root_opt" ]; then _proof_tool_bind_project_for "$root_opt"; else
-        local _pd; _pd="$(dirname "$1" 2>/dev/null)"; [ -d "$_pd" ] || _pd="."; _proof_tool_bind_project_for "$_pd"; fi
+    if [ -n "$root_opt" ]; then _proof_tool_bind_project_for "$root_opt" "$story"; else
+        local _pd; _pd="$(dirname "$1" 2>/dev/null)"; [ -d "$_pd" ] || _pd="."; _proof_tool_bind_project_for "$_pd" "$story"; fi
     dir="$(_proof_tool_dir)"; mkdir -p "$dir" 2>/dev/null || return 1
     mkdir -p "$(dirname "$(_proof_tool_token_file "$dim" "$story" write)")" 2>/dev/null || return 1
     # A SHELL-side emit is agent-callable with no tool run, so every emission leaves a DURABLE greppable trail —
@@ -1963,9 +1970,9 @@ _proof_tool_result_cache_file() {
             trunks="$(_proof_tool_trunk_candidates "$top" | sed '/^$/d')" || exit 1
             printf 'trunks %s\n' "$trunks"
             part="$(git -C "$top" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads refs/remotes 2>/dev/null)" || exit 1
-            printf '%s\n' "$part" | awk -v key="$skey" '
+            printf '%s\n' "$part" | awk -v stem="$(_proof_tool_story_branch_stem "$skey")" '
                 NR == FNR { trunk[$0] = 1; next }
-                ($2 in trunk) || tolower($2) ~ ("(^|/)(feature|hotfix)/story-0*" key "(-|$)") || $2 ~ /(^|\/)hotfix\// { print }
+                ($2 in trunk) || tolower($2) ~ ("(^|/)" stem "(-|$)") || $2 ~ /(^|\/)hotfix\// { print }
             ' <(printf '%s\n' "$trunks") - || exit 1
             # the checkout's status, and the content of every recorded file the checkout holds differently from HEAD
             # (an edit, an untracked file): the status alone does not change when such a file is edited again
@@ -2342,15 +2349,31 @@ _proof_tool_raw_names() {
 # [RiskMitigation RA-03]
 _proof_tool_cs_names() { grep -iE '\.cs"?$'; }
 
-# _proof_tool_code_changed PROJECT_DIR -> exit 0 iff the change window (proof_tool_changed_files) touches a *.cs
-# file. Fail-open: no git / not a work tree -> non-zero (treated as "cannot tell -> do not block"). The changed list
-# is captured into a variable FIRST (not piped straight to grep), so the result never depends on the caller's
-# pipefail setting.
+# _proof_tool_changed_shell_scripts PROJECT_DIR -> exit 0 iff the change window touches a shell script by the shared
+# rule (proof_tool_is_shell_script), reading the first line of a changed file on disk; a file no longer on disk is judged
+# by its name alone. Without the rule (a broken install) no file can be told from a shell script, so any change counts.
+# [CySec] Prevents CWE-636 "Not Failing Securely": a missing rule never reads as "no shell script changed".
+_proof_tool_changed_shell_scripts() {
+    local changed name
+    changed="$(proof_tool_changed_files "$1")" || return 1
+    command -v proof_tool_is_shell_script >/dev/null 2>&1 || { [ -n "$changed" ]; return; }
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        proof_tool_is_shell_script "$name" "$(proof_tool_first_line "$1/$name")" && return 0
+    done <<< "$changed"
+    return 1
+}
+
+# _proof_tool_code_changed PROJECT_DIR -> exit 0 iff the change window (proof_tool_changed_files) touches a file the
+# bridge's content ledger judges: a *.cs file, or a shell script by the shared rule (a .sh or .bash name, or a bash or sh
+# shebang whatever the name). Fail-open: no git / not a work tree -> non-zero (treated as "cannot tell -> do not block").
+# The changed list is captured into a variable FIRST (not piped straight to grep), so the result never depends on the
+# caller's pipefail setting.
 _proof_tool_code_changed() {
     local changed
     changed="$(proof_tool_changed_files "$1")" || return 1
-    # The files the bridge's content ledger judges: C# and shell.
-    printf '%s\n' "$changed" | grep -cE '\.(cs|CS|sh)$' >/dev/null
+    printf '%s\n' "$changed" | grep -cE '\.(cs|CS)$' >/dev/null && return 0
+    _proof_tool_changed_shell_scripts "$1"
 }
 
 # _proof_tool_source_changed PROJECT_DIR -> exit 0 iff the change window (proof_tool_changed_files) touches a
@@ -2630,6 +2653,16 @@ _proof_tool_refs_grep() {
     if command -v refs_footer_grep >/dev/null 2>&1; then refs_footer_grep "$1" "$(_proof_tool_footer_own "${2:-.}")"
     else printf '%s' '$^.'; fi
 }
+
+# _proof_tool_story_branch_stem KEY -> the extended pattern of a story branch's name up to the story number
+# (feature/story-<KEY> or hotfix/story-<KEY>, leading zeros allowed). The caller adds what may precede it and what ends
+# the number (a "-" or the end of the name), so story 4 never matches story 42.
+_proof_tool_story_branch_stem() { printf '(feature|hotfix)/story-0*%s' "$1"; }
+
+# _proof_tool_story_merge_subject KEY -> the extended pattern of a merge subject naming the story's branch, as GitLab
+# writes it: Merge branch '.../story-<KEY>-...'. These two patterns are written only here: the full answer
+# (proof_tool_story_result) and its shortcut (_proof_tool_story_off_trunk) must know the same ways a story reaches a trunk.
+_proof_tool_story_merge_subject() { printf "Merge branch '([^']*/)?story-0*%s(-[^']*)?'" "$1"; }
 
 # _proof_tool_own_mark KEY [OWN] -> read `git log --format='%x01%H %P%n%s%n%B'` records on stdin and print
 # "<own> <H> <P...>" per commit, <own> 1 when the commit is the story's OWN: a footer line cites item KEY (refs_footer_*:
@@ -2949,12 +2982,12 @@ proof_tool_story_result() {
     _PTG_REF_SCOPE="$repo"
     for ref in "${trunks[@]}"; do
         mline="$(git -C "$repo" log --first-parent --merges --format='%H %s' "$ref" 2>/dev/null \
-            | grep -E "^[0-9a-f]+ Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" | cut -d' ' -f1)"
+            | grep -E "^[0-9a-f]+ $(_proof_tool_story_merge_subject "$key")" | cut -d' ' -f1)"
         res="$(while read -r sha; do [ -n "$sha" ] && printf '%s %s %s\n' "$sha" "$(git -C "$repo" rev-parse "$sha^1")" "$ref"; done <<< "$mline"
             _proof_tool_merged_places "$repo" "$key" "$ref")"
         [ -n "$res" ] && { places="$res"; break; }
     done
-    pat="^(feature|hotfix)/story-0*${key}(-|\$)"
+    pat="^$(_proof_tool_story_branch_stem "$key")(-|\$)"
     # The hotfix branches that can carry the story's Refs trailer, found once instead of per branch: a hotfix whose own
     # commits (base..tip) carry it necessarily reaches such a commit from its tip, so one log over every hotfix tip per
     # trunk and one --contains query give a superset of the branches the full check below accepts; only those pay for
@@ -3002,7 +3035,7 @@ proof_tool_story_result() {
     fi
     # %(refname:lstrip=2), not :short: the same names (feature/x, origin/feature/x), without :short's ambiguity check
     # against every other ref, which costs seconds in a repository with a thousand refs.
-    mapfile -t ref_lines < <(git -C "$repo" for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null | grep -iE "^(origin/)?((feature|hotfix)/story-0*${key}(-|[[:space:]])|hotfix/)")
+    mapfile -t ref_lines < <(git -C "$repo" for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null | grep -iE "^(origin/)?($(_proof_tool_story_branch_stem "$key")(-|[[:space:]])|hotfix/)")
     for line in "${ref_lines[@]}"; do
         read -r name sha <<< "$line"
         slug_hotfix=""
@@ -3393,11 +3426,11 @@ _proof_tool_story_off_trunk() {
     key="$(_proof_tool_story_key "$2")"; [ -n "$key" ] || return 1
     for ref in $(_proof_tool_trunk_candidates "$repo"); do git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && trunks+=("$ref"); done
     [ "${#trunks[@]}" -gt 0 ] || return 1
-    out="$(git -C "$repo" log -1 --format=%H -E --grep="$(_proof_tool_refs_grep "$key" "$repo")" --grep="^Merge branch '([^']*/)?story-0*${key}(-[^']*)?'" "${trunks[@]}" 2>/dev/null)" || return 1
+    out="$(git -C "$repo" log -1 --format=%H -E --grep="$(_proof_tool_refs_grep "$key" "$repo")" --grep="^$(_proof_tool_story_merge_subject "$key")" "${trunks[@]}" 2>/dev/null)" || return 1
     [ -z "$out" ] || return 1
     for ref in "${trunks[@]}"; do
         out="$(git -C "$repo" for-each-ref --merged "$ref" --format='%(refname:lstrip=2)' refs/heads refs/remotes/origin 2>/dev/null)" || return 1
-        ! printf '%s\n' "$out" | grep -ciE "^(origin/)?(feature|hotfix)/story-0*${key}(-|\$)" >/dev/null || return 1
+        ! printf '%s\n' "$out" | grep -ciE "^(origin/)?$(_proof_tool_story_branch_stem "$key")(-|\$)" >/dev/null || return 1
     done
     return 0
 }
@@ -3816,9 +3849,10 @@ proof_receipt_call() {
 # marked NOT_PERTINENT but the story's CHANGE shows it IS applicable — closing the "unverified self-exemption" hole
 # (a dimension waved off as NOT_PERTINENT skips its metric entirely). It uses the shared change window but a
 # DELIBERATELY different predicate from the PROVEN gate for Test Discipline: _proof_tool_source_changed, which is
-# MULTI-STACK (C#/PowerShell/shell/Python/TS/JS/Go/Java/Ruby), so a bash/PowerShell change is judged too — whereas
-# proof_tool_applies keeps Test Discipline on the *.cs-only _proof_tool_code_changed (bound to the .NET coverage
-# token). Fail-OPEN by construction: no source touched (a docs-only change) -> no finding, the exemption stands.
+# MULTI-STACK (C#/PowerShell/shell/Python/TS/JS/Go/Java/Ruby), so a bash/PowerShell change is judged too, and for Test
+# Discipline also a shell script without a shell name (_proof_tool_changed_shell_scripts, the shared shell-script rule) —
+# whereas proof_tool_applies keeps Test Discipline on _proof_tool_code_changed, the files the content ledger judges (C#,
+# and a shell script by its name or its shebang). Fail-OPEN by construction: no source touched (a docs-only change) -> no finding, the exemption stands.
 # DEFAULT-ON; opt out with PROOF_NOTPERTINENT_VERIFY=off. Covers Test Discipline and Non-Duplication; Documentation
 # not yet (its source-touched heuristic over-refuses an internal refactor, so it needs a narrower signal).
 proof_tool_notpertinent_finding() {
@@ -3830,10 +3864,11 @@ proof_tool_notpertinent_finding() {
     kyklos_control_off "${PROOF_NOTPERTINENT_VERIFY:-}" && return 1
     [ "$verdict" = "NOT_PERTINENT" ] || return 1
     # Test Discipline + Non-Duplication both key off _proof_tool_source_changed (a source change means there IS a
-    # testable / dedupable surface); for Test Discipline this is broader than its PROVEN gate's *.cs-only predicate. Documentation is deliberately NOT here yet: "source
+    # testable / dedupable surface), and Test Discipline also off a shell script known by its shebang
+    # (_proof_tool_changed_shell_scripts); that is broader than its PROVEN gate's predicate. Documentation is deliberately NOT here yet: "source
     # changed" over-refuses a legitimate internal refactor that needs no doc, so it needs a narrower signal (follow-up).
     case "$(_proof_tool_slug "$dim")" in
-        test-discipline) _proof_tool_source_changed "$proj" || return 1; why="a testable surface" ;;
+        test-discipline) { _proof_tool_source_changed "$proj" || _proof_tool_changed_shell_scripts "$proj"; } || return 1; why="a testable surface" ;;
         non-duplication) _proof_tool_source_changed "$proj" || return 1; why="new source that could duplicate existing logic/constants" ;;
         *) return 1 ;;
     esac

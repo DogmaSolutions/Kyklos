@@ -23,6 +23,16 @@
 #                                     else rc 6 with both sides named on stderr
 #   bridge_mcp_text <reply>        -> the concatenated text content of a tools/call result
 #   bridge_mcp_is_error <reply>    -> rc 0 when the reply is a JSON-RPC error envelope or a result with isError=true
+#   bridge_mcp_collect_seconds <value>
+#                                  -> <value> as a whole number of seconds, else 1800 (30 minutes): a collection budget
+#                                     that is mistyped never turns into an endless or a broken wait
+#   bridge_mcp_collect_pending <reply> <budget> <call_seconds> [clock]
+#                                  -> the final reply of a verb the bridge ran as a job: while <reply> is pending with a
+#                                     job id, it is collected with get_job_result, each call waiting at most <call_seconds>
+#                                     and never past what is left of <budget> seconds (measured by the function <clock>,
+#                                     default bridge_mcp_clock); rc 4 when the job is still pending when the budget ends,
+#                                     else bridge_mcp_call's code. The ONE collector: the bridge command and the story
+#                                     engine both call it.
 #
 #   bridge_mcp_record_session <dir> -> remember <dir>/.mcp.json as this session's endpoint file (SessionStart)
 #
@@ -258,4 +268,29 @@ bridge_mcp_text() {
 
 bridge_mcp_is_error() {
     ! printf '%s' "$1" | json_test '((.error != null) or (.result.isError == true)) | not'
+}
+
+bridge_mcp_collect_seconds() {
+    case "${1:-}" in
+        ''|*[!0-9]*) printf '1800' ;;
+        *) printf '%s' "$((10#$1))" ;;
+    esac
+}
+
+# bridge_mcp_clock -> the whole seconds since the shell started (bash's SECONDS), the clock a collection budget is
+# measured with by default; a test passes its own clock function instead.
+bridge_mcp_clock() { printf '%s' "$SECONDS"; }
+
+bridge_mcp_collect_pending() {
+    local resp="$1" budget="$2" call_seconds="$3" clock_fn="${4:-bridge_mcp_clock}" started job left rc
+    started="$("$clock_fn")"
+    while printf '%s' "$resp" | json_test '.result.pending == true and (.result.jobId | type == "string")'; do
+        left=$((budget - ($("$clock_fn") - started)))
+        if [ "$left" -le 0 ]; then printf '%s' "$resp"; return 4; fi
+        job="$(printf '%s' "$resp" | jq -r '.result.jobId')"
+        # Each collection's own wait counts against the budget: it never waits past what is left of it.
+        resp="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < call_seconds ? left : call_seconds))")"; rc=$?
+        if [ "$rc" -ne 0 ]; then printf '%s' "$resp"; return "$rc"; fi
+    done
+    printf '%s' "$resp"
 }

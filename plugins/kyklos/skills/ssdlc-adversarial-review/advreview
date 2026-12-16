@@ -89,10 +89,13 @@ _tokvar="$(repo_setting KYKLOS_ISSUES_TOKEN_ENV || repo_setting STORY_GITLAB_TOK
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../hooks/lib/gitlab-curl.sh"   # gitlab_curl: the token never leaves the helper
 # The story's project: the one the caller names (KYKLOS_ADVREVIEW_PROJECT in the environment), else the bridge's answer for
 # the reviewed repository (the working folder's), else, when no bridge can say, the reviewed repository's own settings
-# (KYKLOS_ADVREVIEW_PROJECT, then STORY_GITLAB_PROJECT). Never the session's settings: a review made from one project's
-# session in another project's repository keys its token under that repository's project.
+# (KYKLOS_ADVREVIEW_PROJECT, then STORY_GITLAB_PROJECT). Not the session's settings: a review made from one project's
+# session in another project's repository keys its token under that repository's project. The one exception is a
+# repository cloned inside the session's own workspace whose project GitLab answers has no such story (no issue of that
+# number, or one without the story label) while the session's story project has it (item_story_home_of): there the
+# story is the session's.
 # [CySec] Prevents CWE-639 "Authorization Bypass Through User-Controlled Key": the token is keyed by the reviewed item's
-# own project, never by whichever project the session happens to belong to.
+# own project; the session's is used only when GitLab confirms the story is an issue there and not in the repository's.
 pid="${KYKLOS_ADVREVIEW_PROJECT:-}"
 if [ -z "$pid" ]; then
     _iplib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../hooks/lib/item-project.sh"
@@ -105,7 +108,9 @@ if [ -z "$pid" ]; then
     else _pwhere="the environment (no workspace found: run inside the reviewed repository)"; fi
     _pans="$(item_story_project_of "${_top:-.}")"; _prc=$?
     case "$_prc" in
-        0) pid="$_pans" ;;
+        # One 30-second budget for both issue reads of the lookup, never 30 seconds per read.
+        0) pid="$(ITEM_LOOKUP_DEADLINE=$(( $(date +%s) + 30 )) item_story_home_of "${_top:-.}" "$_pans" "$story")" \
+               || _die "$pid; name the story's project with KYKLOS_ADVREVIEW_PROJECT" ;;
         1) _die "the story's GitLab project could not be resolved for the repository at ${_top:-$(pwd)}: $_pans; name it with KYKLOS_ADVREVIEW_PROJECT" ;;
         *) if [ -n "$_sroot" ]; then
                pid="$(_rr_getkey "$_sroot/.claude/standards.env" KYKLOS_ADVREVIEW_PROJECT 2>/dev/null || _rr_getkey "$_sroot/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null || true)"

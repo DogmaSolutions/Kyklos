@@ -19,7 +19,15 @@ of a status or phase label is refused, because each scope must hold exactly one 
 | `status::`      | `todo`, `doing`, `blocked-on-issue`, `blocked-on-user`, `blocked-on-external`, `parked` | whether the story is started, waiting (and on what), or set aside                                                            |
 | `ssdlc:phase::` | `Requirements`, `Design`, `Implementation`, `Testing`, `Deployment`, `Review`           | where the story is in the SSDLC; moving backwards needs a recorded reason, and a story nobody has started cannot pass Design |
 
-Phases advance on their own, by the Kyklos workflow rules, at lifecycle events: a commit on the story's branch moves the story to Implementation, a push to Testing, the close to Review. The story's specification lives in the issue
+Phases advance on their own, by the Kyklos workflow rules, at lifecycle events: a commit on the story's branch moves the story to Implementation, a push to Testing, the close to Review. Work in a
+repository cloned inside the workspace moves the story in the project that holds it: the repository's own project when
+its issue of that number carries the `story` label, else the workspace's story project when its issue does; an issue
+of the same number that is no story (a bug report, say) never holds the story. A story found in neither is reported, and
+the commit or push is not stopped.
+The proof tokens of that work are kept in the same project as the story. The agent can also ask the Bridge, from the workspace, to merge a request of such a
+repository automatically: the check before it looks at the change in that repository, and refuses when no repository in the workspace is the request's project.
+
+The story's specification lives in the issue
 description; proofs, reviews and the [risk register](PROOF_DIMENSION_RISK_ASSESSMENT.md) are posted as marked notes on the issue, where people can read them.
 
 ### Adoption of existing issues

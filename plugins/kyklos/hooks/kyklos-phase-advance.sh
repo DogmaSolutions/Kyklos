@@ -205,6 +205,10 @@ _pa_literal_assignment() {
 # control: its file contributes ONLY its story identity (STANDARDS_ENV_FOREIGN_KEYS); everything else - API endpoint,
 # token variable, PATH, proxies - comes from the session's own project settings (CWE-426 / CWE-829 / CWE-522).
 . "$_PA_HERE/lib/standards-env.sh" 2>/dev/null || true
+# The session's own story setting, read before the event repository's settings replace it: the project that holds the
+# stories of a workspace whose work happens in a repository cloned inside it (see _pa_home_story).
+_pa_session_setting="$(standards_env_value "${CLAUDE_PROJECT_DIR:-}/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null)"
+[ -n "$_pa_session_setting" ] || _pa_session_setting="${STORY_GITLAB_PROJECT:-}"
 _pa_own="$(cd "${CLAUDE_PROJECT_DIR:-$_cwd}" 2>/dev/null && pwd -P)"; _pa_evt="$(cd "$_cwd" 2>/dev/null && pwd -P)"
 # An unresolvable project folder must not make every repository "the session's own" (fail closed: treat as foreign).
 [ -n "$_pa_own" ] || _pa_own="/nonexistent-session-project"
@@ -243,17 +247,37 @@ fi
 # stops the agent naming the setting to declare. Without any bridge to ask, a foreign repository stays unresolved (the
 # "no story backend" stop below) and the session's own repository keeps its settings as before.
 # [CySec] Prevents CWE-639: a story is moved only in the project of the repository the work happened in.
+# _pa_home_story <project>: the origin of a repository inside the session's workspace names <project>, which may hold none
+# of the workspace's stories (a repository cloned inside a workspace that keeps its stories in its own project). The one
+# rule (item_story_home_of) names the project that holds the story: the repository's when its issue of that number is a
+# story (it carries the story label), else the session's when its issue is. A story of neither is a notice, never a
+# stop; the whole lookup shares one 30-second budget (ITEM_LOOKUP_DEADLINE); a lookup that cannot be
+# answered for the session's project stops the agent, and nothing is moved there on a guess.
+_pa_home_story() {
+  local home rc
+  home="$(ITEM_LOOKUP_DEADLINE="$_pa_deadline" item_story_home_of "$_cwd" "$1" "$_num" "$_pa_session_setting")"; rc=$?
+  case "$rc" in
+    0) export STORY_GITLAB_PROJECT="$home" ;;
+    1) _phase_advance_notice "${home}, so there is no story to move (the repository at ${_cwd})."; exit 0 ;;
+    *) _phase_advance_fail "${home}, so it was not moved there (the repository at ${_cwd})."; exit 0 ;;
+  esac
+}
 _pa_declared="$(standards_env_value "$_cwd/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null)"
 if [ -z "$_pa_declared" ] && [ -z "${_pa_cmd_project:-}" ] && [ "${STORY_BACKEND:-gitlab}" = gitlab ]; then
   _pa_scope=""; case "$_pa_evt/" in "$_pa_own"/*) ;; *) _pa_scope=served ;; esac
   # shellcheck source=lib/item-project.sh
   command -v item_story_project_of >/dev/null 2>&1 || . "$_PA_HERE/lib/item-project.sh" 2>/dev/null || true
   _pa_res=""; _pa_rrc=2
+  # One time budget for the whole lookup (the resolver and up to two issue reads), so a slow bridge adds at most 30
+  # seconds to a commit, never 30 per read. It is handed to each call, so a deadline inherited from the environment is
+  # never used.
+  _pa_deadline=$(( $(date +%s) + 30 ))
   if command -v item_story_project_of >/dev/null 2>&1; then
-    _pa_res="$(item_story_project_of "$_cwd" $_pa_scope 2>/dev/null)"; _pa_rrc=$?
+    _pa_res="$(ITEM_LOOKUP_DEADLINE="$_pa_deadline" item_story_project_of "$_cwd" $_pa_scope 2>/dev/null)"; _pa_rrc=$?
   fi
   case "$_pa_rrc" in
-    0) export STORY_BACKEND=gitlab STORY_GITLAB_PROJECT="$_pa_res" ;;
+    0) export STORY_BACKEND=gitlab STORY_GITLAB_PROJECT="$_pa_res"
+       [ -n "$_pa_scope" ] || _pa_home_story "$_pa_res" ;;
     1) unset STORY_GITLAB_PROJECT
        _phase_advance_fail "the bridge does not name the project of the stories of $_cwd (${_pa_res:-no reason given}), so no story of another project is moved instead. Declare STORY_GITLAB_PROJECT=<id> in that repository's .claude/standards.env, or give it on the git command (STORY_GITLAB_PROJECT=<id> git ...)."
        exit 0 ;;

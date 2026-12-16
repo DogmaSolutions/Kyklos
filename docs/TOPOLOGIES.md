@@ -52,7 +52,7 @@ flowchart TD
 - **When.** Before each write, commit or push. Nothing reaches the public remote before these checks pass.
 - **What a failure causes.** The write, commit or push does not happen; the agent removes the artifact (from the history too), or moves the work to the right repository.
 - **Impact on the user.** None in normal work. Pushing a public source the agent may not push stays the person's job (see [Scenario 4 of the workflow](WORKFLOW_SCENARIO_4.md)). A project whose public
-  source must carry its own product names lists them in the [launcher](COMPONENTS.md#kyklos-launcher) setting [`KYKLOS_OWN_NAMES`](WORKFLOW.md#launcher-opt-outs); the opt-out switches are listed in [Overrides](WORKFLOW.md#greppable-opt-out-switches).
+  source must carry its own product names lists them in the [launcher](COMPONENTS.md#kyklos-launcher) setting [`KYKLOS_OWN_NAMES`](WORKFLOW.md#launcher-opt-outs), which also lets them into the other repositories its session writes; the opt-out switches are listed in [Overrides](WORKFLOW.md#greppable-opt-out-switches).
 
 ## Private Standalone
 Everything is in one private repository.

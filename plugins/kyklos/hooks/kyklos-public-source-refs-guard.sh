@@ -14,13 +14,17 @@
 #      KYKLOS_SOURCE_DIR takes the organisation half of this border, after the companion border.
 #
 # The project's OWN names (KYKLOS_OWN_NAMES, a launcher setting read from the environment, never from a file) are
-# exempted from the organisation half of border 2, and only for a write into the session project's own nested source.
+# exempted from the organisation half of border 2 in every repository the session writes: they are the project's own,
+# wherever it writes them. In the session project's own nested source they count in full; in any other repository a
+# dotted own name (the shape of a host name or an address) exempts nothing and a line holding an own name inside a
+# dotted name (a host name, a package prefix; a full stop after it is punctuation) is judged with no own name, so the
+# own names never let a host name or an address through.
 # A source clone is recognised by its place: the folder KYKLOS_SOURCE_DIR names, a clone inside it or a clone beside it
 # in the same sources folder, inside the session's OWN companion (proven by identity, lib/same-repository.sh). Within
 # the own companion the clone is judged by that folder shape alone, not by its origin: an agent that clones an unrelated
 # repository into its own sources folder is a mistake this guard does not detect, accepted under the threat model
 # "mistakes, not hostility" (a deliberate act inside the session's own workspace is out of scope).
-# The internal-reference half and every other repository keep the whole check; no list exempts nothing. A refusal for
+# The internal-reference half keeps the whole check in every repository; no list exempts nothing. A refusal for
 # an organisation name says so and never repeats the name.
 #
 # Forbidden token shapes (private-tracker-specific): STORY-<n>, Story<n> (as an identifier, e.g. Story083Tests),
@@ -231,32 +235,79 @@ fi
         # [CySec] Prevents CWE-200: a sealed name is never repeated in the reason, and a plain entry's reason names its
         # category and the matched text, never an organisation pattern, which may name the organisation's customers.
         if [ -z "$hit" ] && [ -n "$_porg" ]; then
-            # The own names count only here, and only once the target is proven the own nested source; a resolver that
-            # cannot load proves nothing, so nothing is exempted.
-            _pown=""
+            # The own names count in every repository the session writes, here only: the internal-reference half above
+            # never takes them. In the own nested source they count in full. Everywhere else they count narrower:
+            # [CySec] Prevents CWE-200 (a host name or an address reaching a public-bound repository through the own
+            # names): outside the own nested source a dotted own name (the shape of a host name or an IPv4 address)
+            # exempts nothing, and a line that holds an own name inside a dotted name (the run of letters, digits, '_',
+            # '-' and '.' around it still holds a dot once the dots at its ends are trimmed: a host name, a package
+            # prefix) is judged with no own name at all; a full stop or an ellipsis after the name is punctuation. A
+            # resolver that cannot load proves nothing: the narrower rule.
+            _pown="" _pown_outside=0 _psplit_failed=0
             if [ -n "${KYKLOS_OWN_NAMES:-}" ]; then
+                _pown="$(al_org_own_names)"
                 # shellcheck source=SCRIPTDIR/lib/repo-role.sh
-                . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-role.sh" 2>/dev/null \
-                    && own_nested_source && _pown="$(al_org_own_names)"
-            fi
-            _ptmp="$(mktemp "${TMPDIR:-/tmp}/border-control.XXXXXX")" && {
-                printf '%s\n' "$newtext" > "$_ptmp"
-                _phits="$(al_org_scan "$_ptmp" "$(printf '%s\n' "$_porg" | grep -a '^sealed')" "$_pown")"
-                # A line-0 hit is "could not be checked", which names no organisation word.
-                if [ -n "$_phits" ] && ! printf '%s\n' "$_phits" | grep -ac "^0"$'\t' >/dev/null; then
-                    _porgname=1
-                elif [ -z "$_phits" ]; then
-                    _phits="$(al_org_scan "$_ptmp" "$(printf '%s\n' "$_porg" | grep -a '^re')" "$_pown")"
+                if ! { . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-role.sh" 2>/dev/null && own_nested_source; }; then
+                    _pown_outside=1
+                    _pown="$(printf '%s\n' "$_pown" | grep -av '[.]')"
                 fi
-                rm -f "$_ptmp"
-                if [ -n "$_phits" ] && [ "${_porgname:-0}" = 0 ]; then
-                    hit="$(printf '%s\n' "$_phits" | head -1 | cut -f2): $(printf '%s\n' "$_phits" | cut -f3 | sort -u | head -3 | tr '\n' ' ' | sed 's/ $//')"
+            fi
+            _ptmp="$(mktemp "${TMPDIR:-/tmp}/border-control.XXXXXX")" && _pdotted="$(mktemp "${TMPDIR:-/tmp}/border-control.XXXXXX")" && {
+                printf '%s\n' "$newtext" > "$_ptmp"
+                : > "$_pdotted"
+                # Outside the own source, the lines holding an own name inside a dotted name move to a second file of
+                # the same line count (blank elsewhere), scanned with no own name; the first file keeps the other lines.
+                # A split that cannot be written refuses: the lines are never judged on an emptied file.
+                if [ "$_pown_outside" = 1 ] && [ -n "$_pown" ]; then
+                    LC_ALL=C awk -v names="$(printf '%s' "$_pown" | tr '\n' ' ')" -v dotted="$_pdotted" '
+                        BEGIN { n = split(names, own, " ") }
+                        {
+                            text = tolower($0); near = 0
+                            for (i = 1; i <= n && !near; i++) {
+                                start = 0
+                                while ((at = index(substr(text, start + 1), own[i])) > 0) {
+                                    at += start
+                                    # The run around the name, its end dots trimmed: a dot left inside is a dotted name.
+                                    from = at; to = at + length(own[i]) - 1
+                                    while (from > 1 && substr(text, from - 1, 1) ~ /[a-z0-9_.-]/) from--
+                                    while (to < length(text) && substr(text, to + 1, 1) ~ /[a-z0-9_.-]/) to++
+                                    run = substr(text, from, to - from + 1)
+                                    sub(/^\.+/, "", run); sub(/\.+$/, "", run)
+                                    if (index(run, ".") > 0) { near = 1; break }
+                                    start = at
+                                }
+                            }
+                            if (near) { print "" ; print $0 > dotted } else { print $0; print "" > dotted }
+                        }' "$_ptmp" > "$_ptmp.kept" && mv "$_ptmp.kept" "$_ptmp" \
+                        || { rm -f "$_ptmp.kept"; _psplit_failed=1; }
+                fi
+                if [ "${_psplit_failed:-0}" = 1 ]; then
+                    rm -f "$_ptmp" "$_pdotted"
+                    hit="(cannot check: the lines holding an own name could not be split)"
+                else
+                    # org_scan <entries> -> the hits of both files: the kept lines with the own names, the dotted ones without.
+                    org_scan() {
+                        al_org_scan "$_ptmp" "$1" "$_pown"
+                        [ -s "$_pdotted" ] && al_org_scan "$_pdotted" "$1" ""
+                        return 0
+                    }
+                    _phits="$(org_scan "$(printf '%s\n' "$_porg" | grep -a '^sealed')")"
+                    # A line-0 hit is "could not be checked", which names no organisation word.
+                    if [ -n "$_phits" ] && ! printf '%s\n' "$_phits" | grep -ac "^0"$'\t' >/dev/null; then
+                        _porgname=1
+                    elif [ -z "$_phits" ]; then
+                        _phits="$(org_scan "$(printf '%s\n' "$_porg" | grep -a '^re')")"
+                    fi
+                    rm -f "$_ptmp" "$_pdotted"
+                    if [ -n "$_phits" ] && [ "${_porgname:-0}" = 0 ]; then
+                        hit="$(printf '%s\n' "$_phits" | head -1 | cut -f2): $(printf '%s\n' "$_phits" | cut -f3 | sort -u | head -3 | tr '\n' ' ' | sed 's/ $//')"
+                    fi
                 fi
             } || hit="(cannot check: no temporary file for the organisation patterns)"
         fi
     fi
     if [ "${_porgname:-0}" = 1 ]; then
-        block_with "BLOCKED: '$(basename "$fp")' is not in this session's own project repo, and the new content contains an organisation name from the sealed list (not repeated here). Organisation names stay out of every repo that may be or become publicly visible: reword without the name. A project's own names are allowed in its own nested source through the launcher setting KYKLOS_OWN_NAMES; a private repository of the organisation is exempt when listed in KYKLOS_INTERNAL_REPOS; a line that is the repository's own reviewed product vocabulary is admitted by an entry of the allow list that KYKLOS_DISCLOSURE_ALLOW_LIST names in its .claude/standards.env (the same list its disclosure scan reads). Deliberate exception for the session: KYKLOS_BORDER_CONTROL=off."
+        block_with "BLOCKED: '$(basename "$fp")' is not in this session's own project repo, and the new content contains an organisation name from the sealed list (not repeated here). Organisation names stay out of every repo that may be or become publicly visible: reword without the name. A project's own names are allowed in every repository its session writes through the launcher setting KYKLOS_OWN_NAMES (outside its own nested source never as part of a dotted name, which may be a host name); a private repository of the organisation is exempt when listed in KYKLOS_INTERNAL_REPOS; a line that is the repository's own reviewed product vocabulary is admitted by an entry of the allow list that KYKLOS_DISCLOSURE_ALLOW_LIST names in its .claude/standards.env (the same list its disclosure scan reads). Deliberate exception for the session: KYKLOS_BORDER_CONTROL=off."
         exit 0
     fi
     [ -n "$hit" ] || exit 0

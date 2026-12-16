@@ -47,7 +47,14 @@ set +e -uo pipefail
 _AC_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_AC_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes / git_target_repo_dir / cmd_strip
 . "$_AC_HERE/lib/proof-tool-gate.sh"  # proof_tool_verify / proof_tool_recorded_files / story derivation; also
-                                      # sources the shared control-switch reader (kyklos_control_off)
+                                      # sources the shared control-switch reader (kyklos_control_off) and the shell rule
+# [CySec] CWE-636 "Not Failing Securely": which changed files the ledger judges is the shared rule's answer
+# (shell-script-rule.sh); without it every file would read as unjudged and the arm would pass unchecked, so the hook
+# refuses by name instead (a broken install).
+if ! command -v proof_tool_is_judged_code >/dev/null 2>&1; then
+    printf '{"decision":"block","reason":"BLOCKED (%s): the shell-script rule hooks/lib/shell-script-rule.sh did not load (broken install), so the files the Test Discipline verdict judges cannot be told. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(kyklos_help_json_suffix broken-install 2>/dev/null)"
+    exit 0
+fi
 . "$_AC_HERE/lib/escape-audit.sh" 2>/dev/null || true   # escape_audit: durable trail of an opt-out
 . "$_AC_HERE/lib/override-marker.sh"   # override_take: the scoped, expiring one-shot override
 . "$_AC_HERE/lib/override-cause.sh"    # override_cause_named: the bridge's Named Cause answer
@@ -212,7 +219,7 @@ _story_repo_of_cwd() { git -C "$HOOK_CWD" rev-parse --show-toplevel 2>/dev/null 
 # _story_project_path <origin url | request url | project path> -> the project path, lower case, without scheme, host,
 # user, '.git', the '/-/...' tail of a request address or surrounding slashes ('%2F' read as '/').
 _story_project_path() {
-    printf '%s' "$1" | sed -E 's#%2[Ff]#/#g; s#^[a-z]+://[^/]+/##; s#^[^@/]+@[^:]+:##; s#/-/.*$##; s#\.git$##; s#^/+##; s#/+$##' | tr '[:upper:]' '[:lower:]'
+    printf '%s' "$1" | sed -E 's#%2[Ff]#/#g; s#^[A-Za-z]+://[^/]+/##; s#^[^@/]+@[^:]+:##; s#/-/.*$##; s#/+$##; s#\.git$##; s#^/+##' | tr '[:upper:]' '[:lower:]'
 }
 # story_target_check_named <named project> <request url> <source-branch> <choice> -> the target rule for a request a call
 # names by its project (a bridge verb, an API address). The rule judges with the repository model of the work tree the
@@ -249,6 +256,14 @@ _mr_ref_args() {
         || jq -cn --arg n "${1:-}" '{merge_request: $n}'
 }
 
+# _bridge_named_project -> the bridge's answer (JSON, with .project.id and .project.path) to which project the checked
+# call names, by its project, its repository or its folder (tree); empty when the bridge cannot say.
+_bridge_named_project() {
+    . "$_AC_HERE/lib/coordination-read.sh" 2>/dev/null || true
+    command -v coordination_read >/dev/null 2>&1 || return 0
+    coordination_read project_resolve "$(_mr_ref_args "" | jq -c 'del(.merge_request)')" 2>/dev/null || true
+}
+
 # _bridge_reason -> " The bridge said: <its refusal>." when the last bridge read failed with a reason, else nothing.
 _bridge_reason() {
     local r; r="$(command -v coordination_read_reason >/dev/null 2>&1 && coordination_read_reason)"
@@ -270,6 +285,24 @@ _ac_bridge_session() { [ -n "${KYKLOS_BRIDGE_AUTH_TOKEN:-}" ]; }
 # _ac_origin <repo-dir> -> the origin address without credentials, query or fragment, as data for the bridge.
 # [CySec] CWE-522: a token embedded in an origin never reaches the bridge or a log.
 _ac_origin() { git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^([a-z+]+://)[^/@]*@#\1#; s/[?#].*$//'; }
+
+# _ac_story_project <repo-dir> <story> -> the project that holds <story> for work in <repo-dir>: the bridge's one
+# repository resolver names the repository's project (item_story_project_of), and item_story_home_of moves the question
+# to the session's story project only when GitLab confirms the story is a story there (an issue carrying the story
+# label) and not in the repository's, whose issue of that number is missing or no story (a
+# repository cloned inside a workspace that keeps its stories in its own project). Every other answer keeps the
+# repository's project, so the verdict and the override's Named Cause are asked as before and refuse as before; nothing
+# when the resolver names no project.
+_ac_story_project() {
+    local project="" home
+    [ -f "$_AC_HERE/lib/item-project.sh" ] || return 0
+    # shellcheck source=lib/item-project.sh
+    command -v item_story_home_of >/dev/null 2>&1 || . "$_AC_HERE/lib/item-project.sh"
+    project="$(item_story_project_of "$1" 2>/dev/null)" || return 0
+    # One 30-second budget for both issue reads of the lookup, never 30 seconds per read.
+    [ -n "$2" ] && home="$(ITEM_LOOKUP_DEADLINE=$(( $(date +%s) + 30 )) item_story_home_of "$1" "$project" "$2" 2>/dev/null)" && project="$home"
+    printf '%s' "$project"
+}
 
 # _ac_resolve <arguments-json> -> sets _AC_RESOLVED to the bridge's project_resolve answer (JSON) for a resolved project;
 # blocks naming the bridge's reason when it cannot answer or names no project. Called directly, never in a command
@@ -324,7 +357,11 @@ if [ "$_mode" = "bridge-target" ]; then
         _c_tgt="$(printf '%s' "$INPUT" | jq -r '.tool_input.target_branch // empty' 2>/dev/null)"
         { [ -n "$_c_src" ] && [ -n "$_c_tgt" ]; } \
             || block "Merge request BLOCKED: the merge request to create names no source or target branch, so the guard cannot tell whether it lands on the trunk its branch merges into."
-        story_target_check_named "${_bridge_proj:-$(printf '%s' "$INPUT" | jq -r '.tool_input.repository // empty' 2>/dev/null)}" "" "$_c_src" "$(printf 'decided\n%s' "$_c_tgt")"
+        _c_named="${_bridge_proj:-$(printf '%s' "$INPUT" | jq -r '.tool_input.repository // empty' 2>/dev/null)}"
+        # A call that names only a folder: the bridge says which project the folder is bound to.
+        [ -n "$_c_named" ] || [ -z "$(printf '%s' "$INPUT" | jq -r '.tool_input.tree // empty' 2>/dev/null)" ] \
+            || _c_named="$(_bridge_named_project | jq -r '.project.path // empty' 2>/dev/null)"
+        story_target_check_named "$_c_named" "" "$_c_src" "$(printf 'decided\n%s' "$_c_tgt")"
     else
         _story_bridge_check
     fi
@@ -348,12 +385,8 @@ refuse_coverage() {
     # 784-P6-interim (delete with this guard when story 741 ports it): the bridge is asked about the story in ITS project,
     # as the one repository resolver names it for the armed repository, never the session's STORY_GITLAB_PROJECT (empty
     # in a session of another project, so the override was never spent there).
-    local _ocp=""
-    if [ -f "$_AC_HERE/lib/item-project.sh" ]; then
-        # shellcheck source=lib/item-project.sh
-        command -v item_story_project_of >/dev/null 2>&1 || . "$_AC_HERE/lib/item-project.sh"
-        _ocp="$(item_story_project_of "$repo" 2>/dev/null)" || _ocp=""
-    fi
+    local _ocp
+    _ocp="$(_ac_story_project "$repo" "$story")"
     if ls "$(override_state_dir)/$OK_NAME".* >/dev/null 2>&1 \
        && ! override_cause_named "$_ocp" "$story" "$OK_NAME"; then
         block_state "$msg The one-shot $OK_NAME override is set but was NOT spent: $OVERRIDE_CAUSE_WHY."
@@ -726,6 +759,29 @@ if kyklos_control_off "${KYKLOS_AUTOMERGE_COVERAGE:-}"; then
     exit 0
 fi
 
+# _ac_repos_of_project <id> <path> -> sets _match to the repositories of _repos that ARE the project: the one their
+# settings declare (by id or path) or the one their origin names.
+# [RiskMitigation RA-04] Match by exact id or by the full path GitLab itself reports, never a partial name (CWE-639).
+_ac_repos_of_project() {
+    local id="$1" path repo declared origin
+    path="$(_story_project_path "$2")"
+    _match=()
+    for repo in "${_repos[@]}"; do
+        declared="$(sed -n 's/^[[:space:]]*STORY_GITLAB_PROJECT=//p' "$repo/.claude/standards.env" 2>/dev/null | tail -1 | tr -d '"'"'"' \r')"
+        origin="$(_story_project_path "$(git -C "$repo" remote get-url origin 2>/dev/null)")"
+        if [ -n "$declared" ] && { [ "$declared" = "$id" ] || { [ -n "$path" ] && [ "$(_story_project_path "$declared")" = "$path" ]; }; }; then _match+=("$repo")
+        elif [ -n "$origin" ] && [ -n "$path" ] && [ "$origin" = "$path" ]; then _match+=("$repo")
+        fi
+    done
+}
+
+# _ac_workspace_clones -> the top folder of each repository cloned inside the session's workspace, one per line.
+_ac_workspace_clones() {
+    local marker
+    find "$PROJECT_DIR" -maxdepth 5 -name node_modules -prune -o -name .git -prune -print 2>/dev/null \
+        | while IFS= read -r marker; do git -C "$(dirname "$marker")" rev-parse --show-toplevel 2>/dev/null; done | sort -u
+}
+
 # ---- 3. Which repositories does the change live in? ------------------------------------------------------------
 _repos=()
 if [ "$_mode" = "push" ]; then
@@ -742,17 +798,35 @@ else
     # An API call names the merge request's project in its URL. Judge only a repository that IS that project: a
     # command run from another repository must not borrow that repository's (clean, C#-free) change set.
     # [CySec] Closes the wrong-repository bypass of the coverage gate (CWE-863, incorrect authorization).
-    if [ "$_mode" = "bridge" ] && [ -n "${_bridge_proj:-}" ]; then
-        # The tool call names its project: judge only a repository that IS that project (same rule as the API path).
-        _match=()
-        for _r in "${_repos[@]}"; do
-            _decl="$(sed -n 's/^[[:space:]]*STORY_GITLAB_PROJECT=//p' "$_r/.claude/standards.env" 2>/dev/null | tail -1 | tr -d '"'"'"' \r')"
-            _orig="$(git -C "$_r" remote get-url origin 2>/dev/null | sed -E 's#^[a-z]+://[^/]+/##; s#^[^@]+@[^:]+:##; s#\.git$##')"
-            if [ -n "$_decl" ] && [ "$_decl" = "$_bridge_proj" ]; then _match+=("$_r")
-            elif [ -n "$_orig" ] && [ "$(printf '%s' "$_orig" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$_bridge_proj" | tr 'A-Z' 'a-z')" ]; then _match+=("$_r")
-            fi
-        done
-        [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: mr_auto_merge arms a merge request of project '$_bridge_proj', but the session works in a repository that is not that project, so the guard would check the wrong change set. Arm it from a session working in that project's work tree."
+    _bridge_origin=""; _bridge_tree=""
+    if [ "$_mode" = "bridge" ]; then
+        _bridge_origin="$(printf '%s' "$INPUT" | jq -r '.tool_input.repository // empty' 2>/dev/null || true)"
+        _bridge_tree="$(printf '%s' "$INPUT" | jq -r '.tool_input.tree // empty' 2>/dev/null || true)"
+    fi
+    if [ "$_mode" = "bridge" ] && [ -n "${_bridge_proj:-}$_bridge_origin$_bridge_tree" ]; then
+        # The tool call names its project, its repository's origin or its folder (a host path, which only the bridge can
+        # read): judge only a repository that IS that project (the same rule as the API path).
+        _proj_id=""; _proj_path=""
+        case "${_bridge_proj:-}" in *[!0-9]*) _proj_path="$_bridge_proj" ;; *) _proj_id="${_bridge_proj:-}" ;; esac
+        [ -n "${_bridge_proj:-}" ] || _proj_path="$(_story_project_path "$_bridge_origin")"
+        _ac_repos_of_project "$_proj_id" "$_proj_path"
+        if [ "${#_match[@]}" -eq 0 ]; then
+            # The project can be another repository cloned inside the workspace, and the call may name it by its id, its
+            # configured name or its folder while the clone knows only its origin: the bridge says the id and the path. When it does not
+            # answer, only what the call said is compared; nothing is matched on a guess.
+            _named="$(_bridge_named_project)"
+            _named_id="$(printf '%s' "$_named" | jq -r '.project.id // empty' 2>/dev/null || true)"
+            _named_path="$(printf '%s' "$_named" | jq -r '.project.path // empty' 2>/dev/null || true)"
+            [ -z "$_named_id" ] || _proj_id="$_named_id"
+            [ -z "$_named_path" ] || _proj_path="$_named_path"
+            while IFS= read -r _r; do [ -n "$_r" ] && _repos+=("$_r"); done <<< "$(_ac_workspace_clones)"
+            _ac_repos_of_project "$_proj_id" "$_proj_path"
+        fi
+        # No repository here is the one the call names, however it names it: refused, and never judged in the session's own
+        # repository, which may hold nothing to judge. When the request itself could not be read, the bridge's words say why.
+        # [CySec] Prevents CWE-636 "Not Failing Securely": an unknown repository never passes as one without changed code.
+        [ "${#_match[@]}" -gt 0 ] || [ -z "$_arm_unreadable" ] || block_state "$_arm_unreadable"
+        [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: mr_auto_merge arms a merge request of project '${_bridge_proj:-${_bridge_origin:-$_bridge_tree}}', but the session works in a repository that is not that project and no repository cloned inside its workspace is, so the guard would check the wrong change set. Arm it from a session working in that project's work tree."
         _repos=("${_match[@]}")
     fi
     if [ "$_mode" = "api" ]; then
@@ -774,7 +848,6 @@ else
         [ -n "$_url_proj" ] || block "Auto-merge arming BLOCKED: the merge request's project cannot be read from the API call, so the guard cannot tell which repository's C# change it must check. Write the call with an explicit .../projects/<id or url-encoded path>/merge_requests/<n>/merge URL."
         # The URL may name the project by numeric id or by path; a repository declares one or the other. Know both:
         # the merge request answer (already read above) carries the id, and GitLab maps an id to its path.
-        # [RiskMitigation RA-04] Match by exact id or by the full path GitLab itself reports, never a partial name (CWE-639).
         _proj_id=""; _proj_path=""
         case "$_url_proj" in
             *[!0-9]*) _proj_path="$_url_proj" ;;
@@ -788,15 +861,7 @@ else
         elif [ -z "$_proj_path" ] && [ -n "$_proj_id" ] && [ -n "${_api:-}" ] && [ -n "${_tok:-}" ]; then
             _proj_path="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_proj_id" 2>/dev/null | jq -r '.path_with_namespace // empty' 2>/dev/null || true)"
         fi
-        _lc() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
-        _match=()
-        for _r in "${_repos[@]}"; do
-            _decl="$(sed -n 's/^[[:space:]]*STORY_GITLAB_PROJECT=//p' "$_r/.claude/standards.env" 2>/dev/null | tail -1 | tr -d '"'"'"' \r')"
-            _orig="$(git -C "$_r" remote get-url origin 2>/dev/null | sed -E 's#^[a-z]+://[^/]+/##; s#^[^@]+@[^:]+:##; s#\.git$##')"
-            if [ -n "$_decl" ] && { [ "$_decl" = "$_proj_id" ] || { [ -n "$_proj_path" ] && [ "$(_lc "$_decl")" = "$(_lc "$_proj_path")" ]; }; }; then _match+=("$_r")
-            elif [ -n "$_orig" ] && [ -n "$_proj_path" ] && [ "$(_lc "$_orig")" = "$(_lc "$_proj_path")" ]; then _match+=("$_r")
-            fi
-        done
+        _ac_repos_of_project "$_proj_id" "$_proj_path"
         [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: this call arms a merge request of project '$_url_proj', but it runs from a repository that is not that project, so the guard would check the wrong change set. Run it from a work tree of the branch being merged (cd into it, or git -C), where the change can be judged by the Test Discipline verdict."
         _repos=("${_match[@]}")
     fi
@@ -807,6 +872,41 @@ fi
 # separator or as a capitalised word (Foo.Tests, UnitTests, tests), or a *Test.cs / *Tests.cs file. Case matters, so
 # a production folder or file that merely ends in lowercase "test" (Latest/, Contest.cs) is NOT exempted.
 is_test_code() { printf '%s' "$1" | grep -cE '(^|/)([Tt]ests?|[^/]*[._-][Tt]ests?|[^/]*Tests?)(/|$)|(Tests?|[._-][Tt]ests?)\.cs$' >/dev/null; }
+
+# _ac_quoted_judged NAME -> rc 0 for a name in git's quoted form (a line break in it: it cannot be opened) whose ending
+# makes it a file the ledger judges; such a file is judged (fail closed), never skipped.
+_ac_quoted_judged() { case "$1" in \"*.cs\"|\"*.CS\"|\"*.sh\"|\"*.bash\") return 0 ;; esac; return 1; }
+
+# _ac_dirty_judged REPO -> print each uncommitted (or untracked) path of REPO's work tree that the content ledger judges
+# (proof_tool_is_judged_code, the first line read from the work tree), one per line: a C# file, or a shell script by its
+# name or its shebang. A renamed entry is judged by its new name; a deleted file by its name alone.
+_ac_dirty_judged() {
+    local line path
+    while IFS= read -r line; do
+        path="${line:3}"; path="${path##* -> }"
+        [ -n "$path" ] || continue
+        if _ac_quoted_judged "$path" || proof_tool_is_judged_code "$path" "$(proof_tool_first_line "$1/$path")"; then printf '%s\n' "$path"; fi
+    done < <(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null)
+}
+
+# _ac_holds_judged REPO -> rc 0 when REPO's tracked files hold anything the content ledger judges: a C# file, or a shell
+# script by its name or its shebang (a file without an extension is judged by its first line in the work tree). A listing
+# that fails answers rc 0 too: what the repository holds is then unknown, so the arm is judged, never skipped.
+# [CySec] Prevents CWE-636 "Not Failing Securely": a git failure never reads as "nothing to judge".
+_ac_holds_judged() {
+    local listing path
+    listing="$(git -C "$1" ls-files 2>/dev/null)" || return 0
+    while IFS= read -r path; do
+        case "$path" in *.cs|*.CS|*.sh|*.bash) return 0 ;; esac
+        _ac_quoted_judged "$path" && return 0
+    done <<< "$listing"
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        case "${path##*/}" in *.*) continue ;; esac
+        proof_tool_is_shell_script "$path" "$(proof_tool_first_line "$1/$path")" && return 0
+    done <<< "$listing"
+    return 1
+}
 
 # ledger_answers_story REPO STORY [JUDGED] -> rc 0 when the bridge's one Test Discipline verdict (verify_proof_token,
 # answered by the content ledger from every source of evidence) is "authentic" for STORY and the head it judged is the
@@ -824,16 +924,13 @@ ledger_answers_story() {
     # The verdict reads committed content only: an uncommitted C# or shell edit of the checkout is refused first.
     if [ "$judged" = "$here" ]; then
         git -C "$repo" status --porcelain --untracked-files=all >/dev/null 2>&1 || { LEDGER_REASON="the work tree's state cannot be read (git status failed)"; return 1; }
-        dirty="$(git -C "$repo" status --porcelain --untracked-files=all -- '*.cs' '*.CS' '*.sh' 2>/dev/null | head -3 | tr '\n' ' ')"
+        dirty="$(_ac_dirty_judged "$repo" | head -3 | tr '\n' ' ')"
         if [ -n "$dirty" ]; then LEDGER_REASON="the work tree holds uncommitted C# or shell changes (${dirty% }), which the verdict cannot answer for: commit them"; return 1; fi
     fi
     # The story's project, as the bridge's one repository resolver names it for this repository (a bridge serving several
-    # projects answers each story in its own project's tree); without an answer the question names none, as before.
-    if [ -f "$_AC_HERE/lib/item-project.sh" ]; then
-        # shellcheck source=lib/item-project.sh
-        command -v item_story_project_of >/dev/null 2>&1 || . "$_AC_HERE/lib/item-project.sh"
-        project="$(item_story_project_of "$repo" 2>/dev/null)" || project=""
-    fi
+    # projects answers each story in its own project's tree), or the session's story project when only that one holds the
+    # story (_ac_story_project); without an answer the question names none, as before.
+    project="$(_ac_story_project "$repo" "$story")"
     # The one Test Discipline answer: the bridge's verdict (the content ledger, composed from every source of evidence),
     # asked through the library's one bridge call, which shares the hook run's wait budget (a companion and its nested
     # source are two calls; their waits together stay under the hook's own time limit).
@@ -869,22 +966,23 @@ for _r in "${_repos[@]}"; do
     case " $_seen " in *" $_r "*) continue ;; esac; _seen="$_seen $_r"
     git -C "$_r" rev-parse --is-inside-work-tree >/dev/null 2>&1 || block "Auto-merge arming BLOCKED: '$_r' is not a git work tree, so its changed C# and shell files cannot be judged by the Test Discipline verdict."
     # Fail closed when the branch's change set cannot be known, but only where it matters: a repository with C#.
-    if git -C "$_r" ls-files -- '*.cs' '*.CS' 2>/dev/null | grep -c . >/dev/null && ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
+    if _ac_holds_judged "$_r" && ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
         if [ "$(git -C "$_r" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
             block_state "Auto-merge arming BLOCKED: '$_r' is a shallow clone whose history does not reach the point where this branch forked from its trunk, so the branch's changed C# files cannot be determined. Run 'git fetch --unshallow' (or deepen the fetch), then arm auto-merge again."
         fi
         block_state "Auto-merge arming BLOCKED: the trunk this branch forked from cannot be resolved in '$_r' (no origin/develop, origin/main or origin/master, or KYKLOS_CHANGE_BASE_REF='${KYKLOS_CHANGE_BASE_REF:-}' does not exist), so the branch's changed C# files cannot be determined. Fetch the trunk ('git fetch origin'), or set KYKLOS_CHANGE_BASE_REF to the branch's target (e.g. origin/develop), then arm auto-merge again."
     fi
-    # The merge request's answer must name its head and branch, but only where it matters: a repository with C#.
-    if [ -n "$_arm_unreadable" ] && git -C "$_r" ls-files -- '*.cs' '*.CS' 2>/dev/null | grep -c . >/dev/null; then
+    # The merge request's answer must name its head and branch, but only where it matters: a repository holding code the
+    # ledger judges (C#, or a shell script by its name or its shebang).
+    if [ -n "$_arm_unreadable" ] && _ac_holds_judged "$_r"; then
         block_state "$_arm_unreadable"
     fi
     # The head judged (784-arm-mr): the armed merge request's head commit, or the pushed branch's tip; the checkout only
     # when it is that commit (or nothing names one). Another head is judged from git alone: its own change since its trunk.
     _here="$(git -C "$_r" rev-parse HEAD 2>/dev/null || true)"; _judged="$_here"
     if [ -n "$_arm_sha" ]; then
-        # Only where it matters: a repository that holds no C# has nothing this guard judges.
-        git -C "$_r" ls-files -- '*.cs' '*.CS' 2>/dev/null | grep -c . >/dev/null || continue
+        # Only where it matters: a repository that holds no code the ledger judges has nothing this guard judges.
+        _ac_holds_judged "$_r" || continue
         if ! _judged="$(git -C "$_r" rev-parse --verify -q "${_arm_sha}^{commit}" 2>/dev/null)" && [ "$_arm_holders" -gt 0 ]; then
             continue   # another candidate repository holds the armed head: the change is judged there
         fi
@@ -900,15 +998,21 @@ for _r in "${_repos[@]}"; do
             || block_state "Auto-merge arming BLOCKED: the trunk the armed branch ${_arm_branch:-?} forked from cannot be resolved in '$_r', so its changed C# files cannot be determined. Fetch the trunk ('git fetch origin'), then arm again."
         _changed="$(git -C "$_r" diff --name-only "${_jbase#* }" "$_judged" 2>/dev/null || true)"
     fi
-    # The files the content ledger judges (C# and shell); which of them is production code is the bridge's call.
+    # The files the content ledger judges (C#, and a shell script by its name or its shebang, as the bridge's rule decides:
+    # proof_tool_is_judged_code); which of them is production code is the bridge's call. The first line is read where the
+    # judged head holds the file: the work tree when it is the checkout, else the commit.
     _judged_files=()
     while IFS= read -r _f; do
         [ -n "$_f" ] || continue
         # A name with a line break arrives in git's quoted form and cannot be opened: it is judged (fail closed), not skipped.
-        case "$_f" in \"*.cs\"|\"*.CS\"|\"*.sh\") _judged_files+=("$_f"); continue ;; esac
-        case "$_f" in *.cs|*.CS|*.sh) : ;; *) continue ;; esac
-        if [ "$_judged" = "$_here" ]; then [ -f "$_r/$_f" ] || continue
-        else git -C "$_r" cat-file -e "$_judged:$_f" 2>/dev/null || continue; fi
+        if _ac_quoted_judged "$_f"; then _judged_files+=("$_f"); continue; fi
+        if [ "$_judged" = "$_here" ]; then
+            [ -f "$_r/$_f" ] || continue
+            proof_tool_is_judged_code "$_f" "$(proof_tool_first_line "$_r/$_f")" || continue
+        else
+            git -C "$_r" cat-file -e "$_judged:$_f" 2>/dev/null || continue
+            proof_tool_is_judged_code "$_f" "$(proof_tool_first_line_at "$_r" "$_judged" "$_f")" || continue
+        fi
         _judged_files+=("$_f")
     done <<< "$_changed"
     [ "${#_judged_files[@]}" -gt 0 ] || continue

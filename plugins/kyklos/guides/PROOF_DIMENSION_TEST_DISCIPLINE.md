@@ -34,8 +34,9 @@ not carry it.
 **Supported languages and tools.** **C# on .NET** is measured completely: the [Bridge](COMPONENTS.md#kyklos-bridge) runs the
 NUnit, xUnit or MSTest tests (on VSTest or Microsoft.Testing.Platform), collects coverage with coverlet (`coverlet.collector`,
 or `coverlet.MTP` / `Microsoft.Testing.Extensions.CodeCoverage` on Microsoft.Testing.Platform), computes the CRAP score from
-it and runs mutation testing with Stryker.NET. **Bash scripts** (`.sh`, `.bash`) get line coverage with bashcov, in the agent's
-container or in CI, with no CRAP score and no mutation testing. **Every other language** (PowerShell, F#, Visual Basic, JavaScript,
+it and runs mutation testing with Stryker.NET. **Bash scripts** (`.sh`, `.bash`, or a file of any name whose first line is a
+`bash` or `sh` shebang, such as a command without an extension, as bashcov finds them) get line coverage with bashcov, in the
+agent's container or in CI, with no CRAP score and no mutation testing. **Every other language** (PowerShell, F#, Visual Basic, JavaScript,
 TypeScript, Python, ...) is not measured: its lines are not story lines, and the row rests on the evidence the agent cites; a
 JavaScript, TypeScript or Scala change near a security annotation still makes a mutation run due, which the agent runs with
 the project's own Stryker tool. The full list is in [Supported languages and tools](SUPPORT_MATRIX.md).
@@ -185,7 +186,7 @@ jobs, or the whole suite takes longer than the [Bridge](COMPONENTS.md#kyklos-bri
 takes the evidence from the coverage reports a CI pipeline already produced, instead of a host run.
 
 - **Arguments:** `story`; optionally `tree` or `project` (as for `run_tests`: the committed tree whose head the pipeline
-  ran), `pipeline` (its id; by default the newest pipeline of the tree's head) and `owner`. It runs as a bridge job.
+  ran), `pipeline` (its id; by default the newest green pipeline of the tree's head, else its newest) and `owner`. It runs as a bridge job.
 - **Which pipeline counts:** one that has finished, passed, and ran exactly the tree's head commit, read from the CI
   project the tree's repository belongs to (in a companion layout, the nested source repository), with the Bridge's own
   read-only CI access. The tree must have no uncommitted change.
@@ -208,7 +209,8 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
   which lines are executable and which are expired, so a CI fact can turn a gap into a run line and never a run or
   not-executable line into a gap. A pipeline that cannot be used adds nothing and refuses nothing. `Agile:Proof:ContentLedgerCiFacts=false` turns this off; the verb then refuses, naming the setting.
 - **Without asking:** whenever a story's coverage is asked (`test_facts`, the proof draft, the close), the Bridge itself
-  looks for the newest pipeline of the story head and folds it in once, after the same checks. A pipeline still running
+  looks for the newest green pipeline of the story head (else its newest) and folds it in once, after the same checks. The
+  newer pipelines of the same commit it read past are named in the answer with their status. A pipeline still running
   is named in the answer ("its coverage will count once it finishes: ask again after it ends"), so the agent waits for it
   instead of starting a long host suite; one that cannot be used is named and ignored. A finished pipeline that is still
   being read when the answer is due (reading it takes longer than `Agile:Proof:CiFoldSeconds`) makes the answer
@@ -245,6 +247,12 @@ flowchart TD
     CS -- "yes, no end-to-end run cited" --> X5["Refused: operative-proof"]
     CS -- no --> OK2["Row holds"]
 ```
+
+The close knows a shell script the way bashcov does: by a `.sh` or `.bash` name, or, for a changed file whose name has
+no extension (`bin/story`, `LICENSE`), by its first line, which the Bridge reads from the remote at the change. A `bash`
+or `sh` shebang makes the file code for every close check: the row is required, NOT_PERTINENT is refused, and a commit
+that changed it after the adversarial review needs a new review. A file whose first line cannot be read counts as code,
+never as "does not apply"; a `LICENSE` or a `Dockerfile` stays no code.
 
 The changed lines are the story's own change, read from git objects (the story head against its merge base with the
 trunk); evidence is judged by content (see [rule 3 of the workflow](WORKFLOW.md#rule-3-every-source-of-evidence-adds-up)).
