@@ -76,8 +76,12 @@ their place. Its first instruction is to check
 that the spec keeps the request's question, scope, named sources of truth and stated premises, and that the deliverable
 answers that question: a spec item or conclusion that reframes, narrows or contradicts the request is at least a major
 finding, quoting the request's sentence. Then the brief lists the story's risk items, failure modes, use cases and data changes, each with the
-evidence the Bridge recorded for it (a test that names it, a run on the host, a tool receipt), or "no recorded evidence:
-check it by reading or it stays open"; then every earlier round, with its findings, the items it checked and left not
+evidence the Bridge recorded for it (a test that names it, a run on the host, a tool receipt). With none, a requirement,
+acceptance criterion, fail marker or risk item reads "no recorded evidence: check it by reading or it stays open", while a
+use case or failure mode reads "no recorded evidence: needs a test that names it (a review cannot cover it)", followed by
+the story's changed test files that do not name it yet, since only a test covers those (a story with no tests, such as a
+documentation story, lets the review cover every item). An item whose line carries `(real environment: <where>)` never asks
+for a reading either: it needs its test and a passing run of it there, or the owner's check when the mark says `person`; then every earlier round, with its findings, the items it checked and left not
 checked, its repeats in the same mechanism and the class matrix and design notes posted after it; then the whole change,
 every file once in path order, so the review covers it evenly rather than the newest commit first; and the instructions:
 probe every input class of every changed check, fill *Mechanisms considered*, report a copied grammar that has no test
@@ -91,10 +95,14 @@ open and the close refuses, naming it.
 Before it signs a report, the Bridge reads the story (its spec and its notes) and refuses the token, naming the reason
 and the next step, when:
 
+- **An item stands on no label.** Every specification item named under *Checked, no finding* stands directly
+  after `Checked:` or `Not checked:`, on the same line, with the explanation after a dash. Agents write review reports in English; should one be
+  written in another language all the same, the two labels alone decide, so an unchecked item never counts as checked.
 - **A clean claim leaves spec items open.** A report with no finding that lists a requirement, acceptance criterion,
   fail marker or risk item of the story on a `Not checked` line is refused, unless the spec marks that item
-  `(real environment: person)` on the item's own line (a check only a person can make; the mark counts only on the list
-  entry that declares the item, never in prose) or an earlier verified round covered it and no later finding names it.
+  `(real environment: <where>)` on the item's own line (`person` for a check only a person can make, or the environment
+  its test must pass in: no review covers either; the mark counts only on the list entry that declares the item, never in
+  prose) or an earlier verified round covered it and no later finding names it.
   The Bridge keeps only the newest signed report of a story, so at mint only the previous round verifies: a round 3
   clean claim can lean on round 2's cover, not on round 1's.
 - **The previous round's fixes have no class matrix.** From round 2 on, the author must first post a note
@@ -103,7 +111,8 @@ and the next step, when:
   (a commit or host run id, or a mutation report link). Every finding of round `<r>` must appear, and every check its
   *Mechanisms considered* section named that the commits since its reviewed head changed: a check counts as changed
   when a line one of those commits added or removed, outside test folders, names it, and the refusal names that commit
-  and line. When either review report has no `Reviewed head:` line, or the commits cannot be read in full, every check
+  and line. Only the story's own code lines count: a comment does not, and neither does a line that a merge merely took over
+  from the trunk. When either review report has no `Reviewed head:` line, or the commits cannot be read in full, every check
   the round named must appear. The note keeps the template's shape: each input class line names one test, `failed by:`
   holds only the id or link, a remark goes on an indented line under its line, and `### Fixes` holds only `F<n>` lines
   (or `- none`). The Bridge checks the shape when the note is posted with `story_note` and refuses a note that breaks

@@ -213,6 +213,7 @@ own tests. A section's identifier names the whole section, its rules included.
 | `response` | section | Response style |  |
 | `response.concise` | rule | Concise. Minimal preamble, no filler, no flattery. Answer first; elaborate only if it earns its length. |  |
 | `response.write-for-people` | rule | Write for people, not for the tools. |  |
+| `response.english-by-default` | rule | English by default; review reports and the fixed words the tools read are always in English. |  |
 | `response.surface-deliverable` | rule | Surface the deliverable — never "it's in the file". |  |
 | `response.proof-as-rendered` | rule | Show the proof as the tool renders it — never restructure the canonical artifact by hand. |  |
 | `response.full-context-asks` | rule | Asking the user anything — give full context and the reason, always. |  |

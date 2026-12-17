@@ -201,13 +201,49 @@ _np_push_text() {
     pos="$(push_positionals_all "$c" | grep -v '^@@push$' | tr '\n' ' ')"
     printf 'git push %s%s' "$opts" "$pos"
 }
-_NP_PUSH="$(_np_push_text "${CMD_REAL:-}" "$CMD")"
+# _np_shell_words <text>: the text with its words ended where the shell ends them, so every check below sees whole words:
+# a continued line is joined, backslashes and quotes go (`--d\elete` is --delete, 'main' is main), and a bracket, a brace, a backtick or a
+# redirect becomes a blank (`$(git push origin main --force)` ends in --force, not in `--force)`). A redirect such as
+# `2>&1` goes first, so its `&` never reads as the end of the command; a real end (`;`, `&`, `|`) stands on its own.
+# [CySec] Enforces least-privilege push (CWE-284): a glued character never hides an option or a trunk's name (CWE-184).
+_np_shell_words() {
+    printf '%s' "$1" | sed -zE 's/\\\n/ /g; s/[0-9]*[<>]&[0-9-]+|&>/ /g; s/[;&|]+/ & /g' | tr -d "\\\\\"'" | tr '`(){}<>' '       '
+}
+# _np_whole_command <command>: what the checks read when the push cannot be read on its own: the command without its message
+# texts (what a commit message says is no option of the push), then every command the quoted texts hand to the shell, one
+# per line (`git commit -m "$(git push --force origin main)"` runs that push).
+# [CySec] Enforces least-privilege push (CWE-284): dropping a text as data never drops a push that runs (CWE-184).
+# A text inside such a text is the documented limit of the shared reader (lib/cmd-strip.sh), which does not see that push.
+_np_whole_command() { _gtd_drop_message_text "$1"; printf '\n'; _cmd_extract_shell_c "$1"; }
+_NP_PUSH="$(_np_shell_words "$(_np_push_text "${CMD_REAL:-}" "$(_np_whole_command "${CMD_REAL:-$CMD}")")")"
 
 # The push classes that rewrite or remove history, detected ONCE for both paths below.
+# Git's options are case-sensitive, so the force and delete tests are too: the -F of `git commit -F` or the -D of
+# `git branch -D`, read when the whole line is judged, is no option of a push.
+# _np_push_long TEXT OPTION... -> rc 0 when a push of TEXT carries one of the long OPTIONs (named without the dashes),
+# written in full or as any beginning of it, as git reads long options: `--force-w` is --force-with-lease, `--del` is
+# --delete. Only the words after `push`, up to the end of that command, are read, so `git fetch --prune` beside a push is
+# no option of the push. A beginning git would call ambiguous counts too (git refuses it anyway).
+# [CySec] Enforces least-privilege push (CWE-284): closes the shortened-option evasion of every check below (CWE-184).
+_np_push_long() {
+    local text="$1" part word option; shift
+    local -a words
+    while IFS= read -r part; do
+        [[ "$part" =~ (^|[[:space:]])push[[:space:]]+(.*)$ ]] || continue
+        read -r -a words <<< "${BASH_REMATCH[2]}"
+        for word in "${words[@]}"; do
+            word="${word//[\"\']/}"; word="${word%%=*}"
+            [[ "$word" == --?* ]] || continue
+            for option in "$@"; do [[ "--$option" == "$word"* ]] && return 0; done
+        done
+    done < <(printf '%s\n' "$text" | tr ';&|' '\n\n\n')
+    return 1
+}
 # _np_is_force: any force form - --force, --force-with-lease[=..], --force-if-includes, -f (also bundled, e.g. -fu)
-# or a +refspec (a non-fast-forward update).
+# or a +refspec (a non-fast-forward update), and --mirror, which force-updates and deletes every ref of the remote.
 _np_is_force() {
-    printf '%s' "$1" | grep -ciE '(^|[[:space:]])(--force|--force-with-lease|--force-if-includes|-f)([[:space:]=]|$)' >/dev/null && return 0
+    _np_push_long "$1" force force-with-lease force-if-includes mirror && return 0
+    printf '%s' "$1" | grep -cE '(^|[[:space:]])(--force|--force-with-lease|--force-if-includes|-f)([[:space:]=]|$)' >/dev/null && return 0
     # A BUNDLED short-flag group can hide -f (e.g. `git push -fu origin x`): an f inside a run of lowercase short
     # flags, anchored on whitespace so a filename or refspec containing 'f' is not caught. [CySec] Enforces
     # least-privilege push (CWE-284): closes the bundled-force-flag evasion of the force-push denial.
@@ -217,15 +253,18 @@ _np_is_force() {
     printf '%s' "$1" | grep -cE '(^|[[:space:]])\+[^[:space:]]' >/dev/null && return 0
     return 1
 }
-# _np_is_delete: --delete, -d (also bundled) or an empty-source refspec `:ref`.
+# _np_is_delete: --delete, -d (also bundled), an empty-source refspec `:ref`, or --prune, which deletes the remote's
+# branches that have no local one.
 _np_is_delete() {
-    printf '%s' "$1" | grep -ciE '(^|[[:space:]])(--delete|-[a-ce-z]*d[a-z]*)([[:space:]]|$)' >/dev/null && return 0
+    _np_push_long "$1" delete prune && return 0
+    printf '%s' "$1" | grep -cE '(^|[[:space:]])(--delete|-[a-ce-z]*d[a-z]*)([[:space:]]|$)' >/dev/null && return 0
     printf '%s' "$1" | grep -cE '(^|[[:space:]]):[^[:space:]]' >/dev/null && return 0
     return 1
 }
 # _np_shared_ref: the push names a trunk (main/master/develop, also as +main, :main or a refspec destination),
-# release/*, support/* or any tag.
+# release/*, support/* or any tag; --mirror and --prune reach every branch without naming one.
 _np_shared_ref() {
+    _np_push_long "$1" mirror prune tags follow-tags && return 0
     printf '%s' "$1" | grep -ciE '(^|[[:space:]"+:])(refs/heads/)?(master|main|develop)([[:space:]"]|$)' >/dev/null && return 0
     printf '%s' "$1" | grep -ciE '(release|support)/[^[:space:]"]*(:|[[:space:]"]|$)' >/dev/null && return 0
     printf '%s' "$1" | grep -ciE '(^|[[:space:]])--(tags|follow-tags)([[:space:]"]|$)|refs/tags/' >/dev/null && return 0
@@ -283,6 +322,8 @@ if [ "${KYKLOS_CI_MONITOR:-0}" = "1" ]; then
     _forcetag=0
     printf '%s' "$_NP_PUSH" | grep -ciE '(^|[[:space:]])--tags([[:space:]"]|$)|refs/tags/' >/dev/null && _forcetag=1
     _np_is_force "$_NP_PUSH" && _forcetag=1
+    _np_push_long "$_NP_PUSH" tags prune && _forcetag=1
+    _np_is_delete "$_NP_PUSH" && _np_shared_ref "$_NP_PUSH" && _forcetag=1
 
     # TRUNK-DECLARED repo (e.g. the private companion): a non-force/non-tag push to its OWN trunk (main/master)
     # is the declared bookkeeping workflow. The GitFlow source is NOT trunk (repo_workflow => gitflow), so this
@@ -302,6 +343,7 @@ if [ "${KYKLOS_CI_MONITOR:-0}" = "1" ]; then
     # branch at once (--all, --branches, --mirror), on the whole line as on the push alone.
     printf '%s\n%s' "$_NP_PUSH" "$CMD" | grep -ciE '(^|[[:space:]"+:])refs/heads/(master|main|develop)([[:space:]"]|$)' >/dev/null && deny=1
     printf '%s\n%s' "$_NP_PUSH" "$CMD" | grep -ciE '(^|[[:space:]])--(all|branches|mirror)([[:space:]"=]|$)' >/dev/null && deny=1
+    _np_push_long "$_NP_PUSH" all branches && deny=1
     if [ "$deny" = 0 ]; then
         case "$push_branch" in
             feature/*|hotfix/*) _np_allow ;;   # ALLOW: observable feature/hotfix push under the closed loop
@@ -327,7 +369,8 @@ _np_tag_names() {
 # _np_kind_of: the kind of push, from the command first (force, tag, a named trunk, a named release/support branch),
 # else from the checked-out branch a bare push sends.
 _np_kind_of() {
-    if _np_is_force "$_NP_PUSH"; then printf 'force'
+    if _np_push_long "$_NP_PUSH" all branches mirror prune; then printf 'every'
+    elif _np_is_force "$_NP_PUSH"; then printf 'force'
     elif _np_tag_names "$_NP_PUSH"; then printf 'tag'
     elif _np_trunk_names "$_NP_PUSH"; then printf 'trunk'
     elif _np_release_names "$_NP_PUSH"; then printf 'release'
@@ -348,7 +391,7 @@ _np_only_authorised="Only the push-authorised session your organisation names (K
 # what really decided instead. Text only: the decision above is unchanged.
 _np_kind_named_elsewhere() {
     [ "${KYKLOS_CI_MONITOR:-0}" = "1" ] && [ -n "$_np_cur" ] || return 1
-    if _np_is_force "$_NP_PUSH" || _np_tag_names "$_NP_PUSH" || _np_trunk_names "$_NP_PUSH" || _np_release_names "$_NP_PUSH"; then
+    if _np_push_long "$_NP_PUSH" all branches mirror prune || _np_is_force "$_NP_PUSH" || _np_tag_names "$_NP_PUSH" || _np_trunk_names "$_NP_PUSH" || _np_release_names "$_NP_PUSH"; then
         return 1
     fi
     _np_parse_refspec "$_np_cur"
@@ -360,6 +403,9 @@ case "$(_np_kind_of_refusal)" in
         _np_parse_refspec "$_np_cur"
         _np_kind="the command pushes the branch $_np_rs_branch, but the checked-out branch is $_np_cur, and the closed-loop allowance judges the checked-out branch: switch to the branch you push"
         _np_fix="check out $_np_rs_branch (git switch $_np_rs_branch) and push it from there, by name or as HEAD, without force; only a feature/* or hotfix/* branch can be pushed this way." ;;
+    every)
+        _np_kind="it reaches every branch at once (--all, --branches, --mirror or --prune), and may overwrite or delete branches it does not name"
+        _np_fix="No setting lets a project session push every branch. Push one branch by its name." ;;
     force)
         _np_kind="it is a force push, which rewrites the history of the branch it updates"
         _np_fix="No setting lets a project session force-push. The push-authorised session (KYKLOS_ALLOW_PUSH=1) may force-push only a feature/* or hotfix/* branch, never a trunk, a release/* or support/* branch or a tag. Push a new commit instead." ;;

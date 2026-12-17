@@ -3,6 +3,8 @@
 # events: advance a story's ssdlc:phase MONOTONICALLY as the real work happens:
 #     git commit on a story branch   -> Implementation
 #     git push  on a story branch    -> Testing
+#                                       and the pushed branch is handed to the bridge, so the story's Branch field
+#                                       follows the slice being worked (whatever the phase; never a stop)
 #     a STORY-BOUND coverage/test run (bridge get_coverage / run_tests with a `story`) -> Testing
 # (The tool-owned transitions live in the `story` tool.)
 #
@@ -54,14 +56,15 @@ cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null |
 # Resolve the lifecycle event, the story NUMBER it applies to, and the REPO the event happened in (_cwd). The event
 # repo is needed up front: its .claude/standards.env carries the story backend config, and it is the project the
 # phase advance must target.
-_phase=""; _num=""; _cwd=""; _pa_on_story_branch=""
+_phase=""; _num=""; _cwd=""; _pa_on_story_branch=""; _pa_pushed=""; _pa_branch_said=""
 # A real commit appends to the branch's HEAD reflog, and a real push records "update by push" on the remote-tracking
 # ref it moved; a dry run or a no-op writes neither. The age is the file's own modification time on this machine (a
 # commit date the committer sets plays no part), and a window covers commit hooks that run after the write.
 _PA_RECORD_WINDOW_SECONDS=600
-# _pa_recorded <commit|push>: rc 0 when the repository _cwd shows the operation just recorded work.
+# _pa_recorded <commit|push>: rc 0 when the repository _cwd shows the operation just recorded work; for a push, _pa_pushed
+# is then the branch of story _num that was pushed (empty when the push moved no branch of that story).
 _pa_recorded() {
-  local now f age; now="$(date +%s)"
+  local now f age; now="$(date +%s)"; _pa_pushed=""
   if [ "$1" = commit ]; then
     f="$(git -C "$_cwd" rev-parse --path-format=absolute --git-path logs/HEAD 2>/dev/null)" || return 1
     [ -f "$f" ] || return 1
@@ -69,17 +72,23 @@ _pa_recorded() {
     [ "$age" -le "$_PA_RECORD_WINDOW_SECONDS" ] && tail -n 1 "$f" | cut -f2- | grep -cE '^commit' >/dev/null
     return
   fi
-  local common refs ref; common="$(git -C "$_cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  local common refs ref name newest="" found=1; common="$(git -C "$_cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
   refs="$(git -C "$_cwd" for-each-ref --format='%(refname)' refs/remotes 2>/dev/null)" || return 1
   while IFS= read -r ref; do
     f="$common/logs/$ref"
     [ -n "$ref" ] && [ -f "$f" ] || continue
     age=$(( now - $(stat -c %Y "$f" 2>/dev/null || echo 0) ))
-    [ "$age" -le "$_PA_RECORD_WINDOW_SECONDS" ] && tail -n 1 "$f" | grep -c 'update by push' >/dev/null && return 0
+    [ "$age" -le "$_PA_RECORD_WINDOW_SECONDS" ] && tail -n 1 "$f" | grep -c 'update by push' >/dev/null || continue
+    found=0
+    # The story's pushed branch, by its name on the remote: the one checked out, else the newest push of this story.
+    name="${ref#refs/remotes/}"; name="${name#*/}"
+    [ "$(story_num_from_branch "$name" | sed 's/^0*//')" = "$_num" ] || continue
+    if [ "$name" = "$_branch" ]; then _pa_pushed="$name"; newest=-1
+    elif [ -z "$newest" ] || [ "$age" -lt "$newest" ]; then _pa_pushed="$name"; newest="$age"; fi
   done <<REFS
 $refs
 REFS
-  return 1
+  return "$found"
 }
 case "$_tool" in
   mcp__KyklosBridge__get_coverage|mcp__KyklosBridge__run_tests)
@@ -155,14 +164,14 @@ esac
 # way: the tool call already happened.
 # _phase_advance_notice: informational (a deliberate situation the agent cannot fix from here).
 _phase_advance_notice() {
-  local msg; msg="[phase-advance] could not advance story ${_num} to ${_phase}: $1"
+  local msg; msg="${_pa_branch_said:+$_pa_branch_said }[phase-advance] could not advance story ${_num} to ${_phase}: $1"
   jq -cn --arg m "$msg" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null || true
   printf '%s\n' "$msg" >&2
 }
 # _phase_advance_fail: the story is drifting out of its phases. `decision: block` makes the agent read the reason and
 # act before it continues (POKA-YOKE: a silent mis-configuration becomes a stop the agent cannot scroll past).
 _phase_advance_fail() {
-  local msg; msg="[phase-advance] could not advance story ${_num} to ${_phase}: $1 The story's phase did NOT move. Advance it now with: story phase ${_num} ${_phase} --advance (with the story settings the story tool uses for this repository)."
+  local msg; msg="${_pa_branch_said:+$_pa_branch_said }[phase-advance] could not advance story ${_num} to ${_phase}: $1 The story's phase did NOT move. Advance it now with: story phase ${_num} ${_phase} --advance (with the story settings the story tool uses for this repository)."
   jq -cn --arg m "$msg" '{decision:"block",reason:$m,hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null || true
   printf '%s\n' "$msg" >&2
 }
@@ -315,6 +324,20 @@ _pa_cause() {
   [ -n "$lines" ] || lines="the story tool printed no cause"
   printf '%s' "$lines" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/ $//' | cut -c1-600
 }
+# The branch half of a push: the bridge decides whether the story's Branch field follows the pushed branch (it keeps a
+# field that cites what was delivered) and records a change in one note. Whatever it answers, the push and the phase go
+# on; a change or a failure is told to the agent together with the phase answer, "unchanged" is quiet. Costs one story
+# tool call per push.
+# [CySec] Prevents CWE-367: the review and the arm read the slice being worked, never a merged earlier one.
+# [RiskMitigation RA-01]
+if [ -n "$_pa_pushed" ]; then
+  if _pa_follow="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" set "$_num" "pushed-branch=$_pa_pushed" 2>&1)"; then
+    _pa_follow="$(printf '%s\n' "$_pa_follow" | grep -E '^(Branch |journaled)' | tail -n 1)"
+    [ -z "$_pa_follow" ] || _pa_branch_said="[branch-follow] story ${_num}: $_pa_follow"
+  else
+    _pa_branch_said="[branch-follow] story ${_num}: its Branch field does not follow $_pa_pushed: $(_pa_cause "$_pa_follow") The push is done; set the field with: story set ${_num} branch=$_pa_pushed"
+  fi
+fi
 # MONOTONIC advance (forward-only; a backward target is a no-op). A FAILURE of the advance itself stops the agent
 # with the reason (the git command already happened and stays). Target the EVENT repo so a cross-project session advances the right project.
 _pa_out="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" phase "$_num" "$_phase" --advance 2>&1)"; _pa_rc=$?
@@ -336,7 +359,7 @@ case "$_pa_state" in
     fi
     _pa_out="$(CLAUDE_PROJECT_DIR="$_cwd" bash "$_story" phase "$_num" "$_phase" --advance 2>&1)"; _pa_rc=$?
     if [ "$_pa_rc" -eq 0 ]; then
-      _pa_msg="[phase-advance] story ${_num} was not started; this work on its branch started it (status In-progress) and moved it to ${_phase}."
+      _pa_msg="[phase-advance] story ${_num} was not started; this work on its branch started it (status In-progress) and moved it to ${_phase}.${_pa_branch_said:+ $_pa_branch_said}"; _pa_branch_said=""
       jq -cn --arg m "$_pa_msg" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null || true
     fi ;;
   ?*)
@@ -345,5 +368,7 @@ case "$_pa_state" in
 esac
 if [ "$_pa_rc" -ne 0 ]; then
   _phase_advance_fail "the 'story phase --advance' call failed: $(_pa_cause "$_pa_out")"
+elif [ -n "$_pa_branch_said" ]; then
+  jq -cn --arg m "$_pa_branch_said" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null || true
 fi
 exit 0

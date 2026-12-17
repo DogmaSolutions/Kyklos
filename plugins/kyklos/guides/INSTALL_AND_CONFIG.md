@@ -662,7 +662,7 @@ What else a push needs:
 
 When a push is refused, the refusal explains itself in three parts:
 
-- **Why:** the kind of push, one of a trunk (`main`, `master` or `develop`), a `feature/*` or `hotfix/*` branch, a `release/*` or `support/*` branch, a tag, a force push, a detached HEAD, or another branch name.
+- **Why:** the kind of push, one of a trunk (`main`, `master` or `develop`), a `feature/*` or `hotfix/*` branch, a `release/*` or `support/*` branch, a tag, a force push, every branch at once (`--all`, `--branches`, `--mirror` or `--prune`), a detached HEAD, or another branch name. An option is recognised in every shortened form git accepts, such as `--force-w`.
 - **What it read:** the topology (with the repository's role, such as companion, source or standalone, and its branch model, trunk-based or GitFlow), and the values of `KYKLOS_CI_MONITOR` and `KYKLOS_ALLOW_PUSH` as the session sees them (`not set` when they are absent).
 - **What would allow it:** `KYKLOS_CI_MONITOR=1` for the session's own `feature/*` or `hotfix/*` branch, or for the trunk of a trunk-based repository such as the companion; only `KYKLOS_ALLOW_PUSH=1` (the push-authorised session) for any other trunk, a `release/*` or `support/*` branch or a tag; no setting for a force push by a project session, a detached HEAD or another branch name, where the refusal says what to do instead.
 

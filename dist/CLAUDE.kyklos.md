@@ -302,6 +302,14 @@ Concise. No filler, no flattery. Answer first; elaborate only if it earns its le
 understood on first read by someone who was not there: what and why first, full sentences, terms and ids explained,
 conclusion before evidence. A writing rule, not a gate.
 
+<!-- kyklos:rule response.english-by-default -->
+**English by default.** Talk and write in English unless the person explicitly asks for another language, for the
+conversation or for a document. Two things stay in English even then: adversarial review reports, and the fixed words the
+tools read (section headings, item codes such as `R1` or `AC2`, verdicts and labels). When the person uses another language
+or asks for one, explain once, in a sentence or two: Kyklos supports other languages only partially for now; its hooks
+recognise wording, so some phrases in another language may go unnoticed, and the workflow rules are then enforced less
+reliably.
+
 <!-- kyklos:rule response.surface-deliverable -->
 **Surface the deliverable — never "it's in the file".** The user may have no filesystem access: show the result (a
 proof, a table, a change summary, the decisive output) in the reply.

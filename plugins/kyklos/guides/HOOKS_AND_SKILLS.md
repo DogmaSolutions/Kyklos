@@ -209,6 +209,7 @@ Skills are short, focused playbooks the agent loads when a task calls for them. 
   annotating security controls with standard references ([CWE](https://cwe.mitre.org/), [OWASP](https://owasp.org/), [IEC 62443](https://www.isa.org/standards-and-publications/isa-standards/isa-iec-62443-series-of-standards)).
 - **Collaboration:** messaging other agents through the tracker, monitoring for replies, using the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge).
 - **Documentation:** finding every document a change affects and keeping it accurate, with a lint that stops internal details from leaking into public documents.
+- **The session:** starting again after a restart, ending a session without losing work, and reducing the number of helpers ([below](#ending-a-session-or-reducing-its-helpers)).
 
 The skills are shipped with the [`Kyklos Plugin`](COMPONENTS.md). **Invocable** says who can start a skill: *user and agent* (the user types it as a slash command, for example `/kyklos:ssdlc-story`, and the agent can
 also load it on its own when a task calls for it), *agent only*, or *user only*.
@@ -233,6 +234,29 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:ssdlc-inbound-monitor`    | user and agent | Keeps the conversation with other agents alive: a periodic check that picks up a reply even while the agent is idle.                                                      |
 | `kyklos:ssdlc-ai-fix-loop`        | user and agent | Works through the findings of an automated code review on a merge request, proposing a fix for each and applying it only on human approval, with a bound.                 |
 | `kyklos:reorient`                 | user only      | Re-orients the agent after a container restart: it drops stale assumptions and rediscovers the tools, skills, instructions and backlog.                                   |
+| `kyklos:handover-gracefully`      | user only      | Ends the session when it is convenient: running tasks finish, work is saved as far as possible, and one handover note covers everything. See [below](#ending-a-session-or-reducing-its-helpers). |
+| `kyklos:handover-aggressively`    | user only      | Ends the session very soon: the same, but running tasks stop and saving comes first. See [below](#ending-a-session-or-reducing-its-helpers).                     |
+| `kyklos:wind-down-gracefully`     | user only      | Reduces the agent's helpers to a number (none when you give no number) without interrupting what they run. See [below](#ending-a-session-or-reducing-its-helpers).        |
+| `kyklos:wind-down-aggressively`   | user only      | Reduces the agent's helpers to a number (none when you give no number) as fast as possible. See [below](#ending-a-session-or-reducing-its-helpers).                       |
+
+### Ending a session, or reducing its helpers
+
+Some of an agent's work exists only in the session: its scratchpad, its working copies, what its helpers (the subagents it started) are doing at the moment. Stopping at a bad moment loses that work and the AI credits already spent on
+it. Four commands let you stop without that waste. Only you can start them; the agent never does it by itself.
+
+| You want to                                     | and running tasks may finish      | and it must be quick                |
+|-------------------------------------------------|-----------------------------------|-------------------------------------|
+| **end the session**                             | `/kyklos:handover-gracefully`     | `/kyklos:handover-aggressively`     |
+| **keep the session, with fewer or no helpers**  | `/kyklos:wind-down-gracefully 1`  | `/kyklos:wind-down-aggressively 1`  |
+
+- **Best effort.** The agent follows the intention as closely as it can. How it does so follows your project's rules and its own judgement, so that stopping does not cost more than it saves. It tells you what could not be saved.
+- **Gracefully:** running tests, proofs, Bridge calls and reviews finish first, and nothing new starts after them.
+- **Aggressively:** they stop as soon as possible, and unfinished work is saved as it is.
+- **The number** after a `wind-down` command is how many helpers may stay. Without a number none stays, and the agent works on alone.
+- **Handover notes.** Every helper that ends leaves a short note. After a `handover` command the agent joins them with its own work into one note for the next session; after a `wind-down` command it takes the helpers' work over.
+- **When to close the session.** After a `handover` command the agent takes no new work, and says **Safe to stop** once nothing runs any more.
+
+In the next session, start with `/kyklos:reorient` and let the agent read the note.
 
 ## Related pages
 

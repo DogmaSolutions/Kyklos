@@ -676,6 +676,12 @@ _ssdlc_route_run() {
     if [ "$verb" = proof_draft ] && [ "$mode" != on ]; then
         die "proof --draft: the bridge assembles the proof from the evidence it holds (proof_draft), and this project's bridge story stack is '$mode'. Write the table with 'proof <id> --write' and '--set' instead." 2
     fi
+    # The Branch field follows a push by a rule only the bridge holds: outside mode 'on' there is nothing to follow with.
+    if [ "$verb" = story_field_set ] && [ "$mode" != on ] \
+       && printf '%s' "$args" | json_test '.fields | fromjson | has("pushed-branch")'; then
+        printf '%s\n' "unchanged: the Branch field follows a push only where the bridge's story stack is on."
+        return 0
+    fi
     # A request the bridge's verbs cannot take as one write: refused in 'on' mode, left to bash otherwise.
     if [ "$verb" = refuse ]; then
         [ "$mode" = on ] && die "$args" 2

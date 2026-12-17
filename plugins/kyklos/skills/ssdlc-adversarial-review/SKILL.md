@@ -92,19 +92,21 @@ the story branch, or the reviewer branch is deleted; a throwaway probe carries n
    (optional, confirming round) a new minor or hygiene observation, free text, not a finding
 
    ### Checked, no finding
-   (optional) what was checked and found sound
-   Not checked: <ids> — why (optional, one line for what you did not check)
+   Checked: <ids> — what was checked and found sound (one line per group of items)
+   Not checked: <ids> — why
    ```
    - **`### Mechanisms considered` is required.** Per changed check, name the platform mechanism that could do the job
      (an analyzer rule, the tool's own parser, the real interface) and the verdict; `hand-written kept` must name, after
      `captured:`, a test over the real tool's captured output, or the bridge refuses the report.
    - **Reviewed head.** Write the line once, with the full 40-character id. A later commit that this head contains
      counts as reviewed; without the line (or with a short id) only the review's time counts.
-   - **Cover is decided item by item.** Name each spec item you checked (`R1`, `AC1`, `FAIL-HARD`, `RA-01`, ...) in
-     `### Checked, no finding` (on a documentation, analysis or ops story `UC` and `FM` too). A finding removes cover
+   - **Cover is decided item by item, by two fixed labels.** Name each spec item you checked (`R1`, `AC1`, `FAIL-HARD`,
+     `RA-01`, ...) in `### Checked, no finding` directly after `Checked:` (on a documentation, analysis or ops story `UC` and
+     `FM` too), and each you did not directly after `Not checked:`, on that same line, the explanation after a dash. The mint
+     refuses an item named there in neither list, or named again in the explanation ("R1 to R5 — except R3"). Write the whole report in English, whatever language the conversation is in. A finding removes cover
      from the items its bullet names, outside a path; one that names no item removes it from every item until a note
-     settles it, so name the items. Write what you did not check as `Not checked: <ids> — why`. A bullet or paragraph
-     that names an id with words such as `not checked`, `not verified`, `skipped`, `deferred` or `out of scope` removes
+     settles it, so name the items. A bullet or paragraph
+     that names an id with English words such as `not checked`, `not verified`, `skipped`, `deferred` or `out of scope` removes
      cover from every id in it, so keep such words away from ids you did check.
    - **Severity:** `blocker` (must be fixed before the merge), `major` (a real defect or gap), `minor` (small, low
      impact). Findings are listed blocker first, then major, then minor, numbered F1, F2, ... in that order.
@@ -127,7 +129,7 @@ the story branch, or the reviewer branch is deleted; a throwaway probe carries n
    - **Items the owner set aside are information only.** For an item whose box an owner unticked (listed in the brief),
      a finding is at most `minor`, names only that item, and never makes the round unclean.
    - **No clean claim with open items.** A report with no finding is refused at mint while it leaves a coverable spec
-     item on a `Not checked` line, unless the spec marks that item `(real environment: person)` on its own list entry,
+     item on a `Not checked` line, unless the spec marks that item `(real environment: <where>)` on its own list entry,
      or the PREVIOUS verified round covered it and no later finding names it. Check the item, report a finding, or mark
      it in the spec.
 2. **Mint the token + post the report** — do NOT hand-craft either, and never hand the report text to the author or the

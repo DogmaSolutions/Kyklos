@@ -22,7 +22,7 @@ this row NOT_PERTINENT.
   tests (each *expected to FAIL* when it reproduces a finding, or *expected to PASS*), and optionally what was checked
   without a finding.
 - **No risk item is left unchecked.** A declared risk item the newest review lists as not checked, which no earlier
-  verified round covered and the spec does not mark `(real environment: person)`, keeps the row open by name; the close
+  verified round covered and the spec does not mark `(real environment: <where>)`, keeps the row open by name; the close
   refuses with `review-unchecked-risk`. Past four review rounds the row ends with a warning and the findings per round
   (the verdict does not change).
 - **No finding is left open.** Every finding, minor included, is fixed or rebutted with evidence, and the next round reviews it, for at most
@@ -68,7 +68,7 @@ In words:
    (`PROJECT-REQUIRED`, listing them) and one for a project it does not serve (`PROJECT-NOT-SERVED`); the review verbs
    below follow the same rule. It refuses too when it has no signing key: it never answers with a hash anyone
    could compute. It then asks the **review gate**, which reads the story's spec and notes and refuses a report with no
-   finding that leaves a spec item on a `Not checked` line (unless the spec marks it `(real environment: person)` or an
+   finding that leaves a spec item on a `Not checked` line (unless the spec marks it `(real environment: <where>)` or an
    previous round, the only one that still verifies, covered it), a round 2 or later without the author's class matrix after the previous round,
    and a round after a repeat in the same mechanism without its design note and design review (see
    [the review gate](ADVERSARIAL_REVIEW.md#the-review-gate-what-a-round-needs-before-it-is-signed)); a story it cannot

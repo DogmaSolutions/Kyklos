@@ -244,7 +244,9 @@ of a Todo story also starts it (In-progress); a Parked or Blocked story is never
 
 **Status, phase and branch stay in step.** A story nobody started (`todo`, `parked`, no status) may be in
 Requirements or Design only; a later phase is refused until `story set <id> status=In-progress` (or `story adopt`).
-Starting or adopting a story on its own `feature|hotfix/story-<id>-*` branch records the Branch field. Status and
+Starting or adopting a story on its own `feature|hotfix/story-<id>-*` branch records the Branch field, and pushing or
+arming a later slice's branch moves the field to it (a field that cites merge requests, commits or a trunk stays); the
+story gets one note. Status and
 phase labels are written only by the story tool: a raw label edit is blocked. `story audit` lists every open story
 that contradicts itself (one `#<id> <rule> <detail>` line each, exit 1); repair each with the story tool.
 

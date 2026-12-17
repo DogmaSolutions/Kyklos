@@ -19,7 +19,8 @@
 # itself and never an option-like word of another command. The options are read the way git parses them: `-o X`,
 # `-oX`, bundled short flags ending in `o` (`-uo X`, `-qoX`), `--push-option X`/`=X` and every unique abbreviation of
 # it (`--pu X`, `--push-opt=X`), and git's own `-c push.pushOption=X` before the subcommand. A source of options the
-# text cannot show prints one line starting with `?unknown ` naming it: a GIT_CONFIG_* variable, `-c include.path`,
+# text cannot show prints one line starting with `?unknown ` naming it: a GIT_CONFIG_* variable (but
+# one that only switches settings off, see only_isolates), `-c include.path`,
 # `-c includeIf.*`, `-c alias.*` (an alias may push with any option) or `--config-env`. [CySec] One parser for every
 # push-option decision, so no guard reads a spelling git accepts as "no option" (CWE-184, CWE-693).
 
@@ -82,6 +83,13 @@ function git_config(kv,  k) {
     else if (k ~ /^push\.pushoption=/) { sub(/^[^=]*=/, "", kv); cfgemit(kv) }
     else if (k ~ /^(include\.|includeif\.|alias\.)/) unknown("git -c " k)
 }
+# only_isolates(word): the whole word sets a variable that can only switch git's settings off (the global or the system
+# file named as /dev/null, or no system file at all), so it can bring no push option.
+# [CySec] An allow-list of whole words: every other GIT_CONFIG_* word stays unknown (CWE-184).
+function only_isolates(w) {
+    sub(/;$/, "", w)
+    return w == "GIT_CONFIG_GLOBAL=/dev/null" || w == "GIT_CONFIG_SYSTEM=/dev/null" || w ~ /^GIT_CONFIG_NOSYSTEM=[A-Za-z0-9]*$/
+}
 # `printers` (passed with -v) lists the commands that can only print their words (" echo printf ... "): the words of
 # such a command are text, so a `git push` among them (`echo git push -o x`) is not a push.
 BEGIN { cmdstart = 1 }
@@ -90,7 +98,7 @@ BEGIN { cmdstart = 1 }
         tok = $i
         u = unq(tok)                                           # the word as the shell passes it on
         if (!seen) {                                           # find `git [git-options] push`
-            if (tok ~ /(^|[^A-Za-z0-9_])GIT_CONFIG[A-Z0-9_]*=/) unknown("GIT_CONFIG variable " tok)
+            if (tok ~ /(^|[^A-Za-z0-9_])GIT_CONFIG[A-Z0-9_]*=/ && !only_isolates(u)) unknown("GIT_CONFIG variable " tok)
             # `git config push.pushOption x;`: the value is read before the `;` ends the command.
             if (cfgmode && cfgkey != "" && tok ~ /[^;];+$/) { u = tok; sub(/;+$/, "", u); cfgvalue(unq(u)) }
             if (tok ~ /^(&&|\|\||\||\|&|;|;;|&)$/ || tok ~ /;$/) { sawgit = 0; cmdstart = 1; printing = 0; cfgmode = 0; continue }
