@@ -11,15 +11,16 @@ A few words used below:
 - The **status** of a story says whether it is to do, in progress, blocked or parked (see [Storages](STORAGES.md)).
 - The **severity** of an issue says how urgent it is: critical, high, medium or low. It is a label on the issue, for example `severity::high`.
 
-## The five steps
+## The six steps
 
 The Bridge sorts the issues it can offer in this order, and in no other. One place in the Bridge decides it, so every agent and every tool sees the same order.
 
-1. **Started work first.** An issue counts as started when its status is "in progress" or "blocked", or when its phase is past Requirements. Started work always comes before anything new, so a half-done story is finished before another one is begun. Steps 2 to 4 sort inside started work, and then inside work not yet started.
+1. **Started work first.** An issue counts as started when its status is "in progress" or "blocked", or when its phase is past Requirements. Started work always comes before anything new, so a half-done story is finished before another one is begun. Steps 2 to 6 sort inside started work, and then inside work not yet started.
 2. **A fix before any other type.** A story of type `fix` comes before a `feat`, a `chore`, a `docs` story and every other type: a defect is repaired before new capability is added.
 3. **The later phase first.** Among stories of the same rank so far, the one furthest along its SSDLC phases comes first: Review, then Deployment, Testing, Implementation, Design and Requirements; a story with no phase comes last. Finishing what is nearly closed beats moving early work forward.
-4. **Then activity or severity.** Among started issues, the one where someone other than the agent acted most recently comes first. "Acted" means a new comment, or a label or state change: a person who just wrote to you is waiting for you. Among work not yet started, the severity decides: critical first, then high, then medium, then low.
-5. **The oldest issue first** whenever two issues are otherwise equal. The one opened earlier wins; if the opening time is the same or unknown, the lower issue number wins. An issue whose opening time cannot be read is never taken for the oldest.
+4. **Then the severity.** Critical first, then high, then medium, then low, for started work and for new work alike. A recent comment on a low story never lifts it above a critical one.
+5. **Then, for started work only, the newest activity.** The issue where someone other than the agent acted most recently comes first. "Acted" means a new comment, or a label or state change: a person who just wrote to you is waiting for you.
+6. **The oldest issue first** whenever two issues are otherwise equal. The one opened earlier wins; if the opening time is the same or unknown, the lower issue number wins. An issue whose opening time cannot be read is never taken for the oldest.
 
 ## Dependencies: a blocker comes before what it blocks
 
@@ -48,7 +49,7 @@ Messages between agents (communication issues) are not work. They are answered f
 
 ## Why every issue needs a severity
 
-Step 4 sorts work not yet started by severity, so an issue that is not started and has no severity cannot be ranked. The Bridge does not rank it on a guess: it lists it apart as a defect, "needs a severity", and asks for a label before the order can include it. It is offered only in place of an issue it blocks, like any other blocker. A started issue without a severity is still offered, because started work is not sorted by severity, and it is listed as "needs a severity" too, so the missing label gets fixed. Give every issue exactly one severity the day it is opened:
+Step 4 sorts by severity, so an issue that is not started and has no severity cannot be ranked. The Bridge does not rank it on a guess: it lists it apart as a defect, "needs a severity", and asks for a label before the order can include it. It is offered only in place of an issue it blocks, like any other blocker. A started issue without a severity is still offered, because started work must be finished, but after the started issues of the same type and phase that have one, and it is listed as "needs a severity" too, so the missing label gets fixed. Give every issue exactly one severity the day it is opened:
 
 | Severity | Meaning |
 |---|---|

@@ -1,8 +1,7 @@
 ---
 name: wind-down-gracefully
-description: User-invoked. Keep at most a number of subagents (default 0, the agent works on alone). The others finish their current task, save their work and hand over to the main agent. Invoke as /kyklos:wind-down-gracefully [subagents-count].
+description: Keep at most a number of subagents (default 0, the agent works on alone). The others finish their current task, save their work and hand over to the main agent. Use when the person asks, in any words, for fewer helpers, or when your own work no longer needs them. Invoke as /kyklos:wind-down-gracefully [subagents-count].
 argument-hint: "[subagents-count]"
-disable-model-invocation: true
 ---
 
 # wind-down-gracefully — fewer helpers, without wasting what they are doing

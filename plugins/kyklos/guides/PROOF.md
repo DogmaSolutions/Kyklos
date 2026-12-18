@@ -112,10 +112,10 @@ values in force:
 * [x] **Documentation**
 ```
 
-Test Discipline has two coverage lines, each judging one figure:
+Test Discipline has two coverage lines, but only one floor applies to a story:
 
-- **`Min Coverage`** is the floor of the Test Discipline row's own figure (the story-line figure of its coverage
-  measurement).
+- **`Min Coverage`** sets no floor on a story that has a `Min Changed-Line Coverage` line: changing it there
+  never changes how many changed lines must run. It is a floor only on an older story without that line, as described below.
 - **`Min Changed-Line Coverage`** is the floor of the story's changed executable lines: the share of them that a passing
   test ran, as the [content ledger](PROOF_DIMENSION_TEST_DISCIPLINE.md#the-content-ledger-what-the-bridge-records-after-every-passing-run)
   shows it. A new story is written with the project's default, the Bridge setting `Agile:Proof:ChangedLineCoveragePercent`

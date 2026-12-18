@@ -1,7 +1,6 @@
 ---
 name: handover-aggressively
-description: User-invoked. The session stops very soon. Stop running tasks, quickly save what can be saved, collect the helpers' handover notes into one global note, then say when the session can stop. Invoke as /kyklos:handover-aggressively.
-disable-model-invocation: true
+description: The session stops very soon. Stop running tasks, quickly save what can be saved, collect the helpers' handover notes into one global note, then say when the session can stop. Use when the person says, in any words, that the session must end very soon. Invoke as /kyklos:handover-aggressively.
 ---
 
 # handover-aggressively — the session stops very soon

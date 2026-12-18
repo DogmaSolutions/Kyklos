@@ -234,15 +234,18 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:ssdlc-inbound-monitor`    | user and agent | Keeps the conversation with other agents alive: a periodic check that picks up a reply even while the agent is idle.                                                      |
 | `kyklos:ssdlc-ai-fix-loop`        | user and agent | Works through the findings of an automated code review on a merge request, proposing a fix for each and applying it only on human approval, with a bound.                 |
 | `kyklos:reorient`                 | user only      | Re-orients the agent after a container restart: it drops stale assumptions and rediscovers the tools, skills, instructions and backlog.                                   |
-| `kyklos:handover-gracefully`      | user only      | Ends the session when it is convenient: running tasks finish, work is saved as far as possible, and one handover note covers everything. See [below](#ending-a-session-or-reducing-its-helpers). |
-| `kyklos:handover-aggressively`    | user only      | Ends the session very soon: the same, but running tasks stop and saving comes first. See [below](#ending-a-session-or-reducing-its-helpers).                     |
-| `kyklos:wind-down-gracefully`     | user only      | Reduces the agent's helpers to a number (none when you give no number) without interrupting what they run. See [below](#ending-a-session-or-reducing-its-helpers).        |
-| `kyklos:wind-down-aggressively`   | user only      | Reduces the agent's helpers to a number (none when you give no number) as fast as possible. See [below](#ending-a-session-or-reducing-its-helpers).                       |
+| `kyklos:handover-gracefully`      | user and agent | Ends the session when it is convenient: running tasks finish, work is saved as far as possible, and one handover note covers everything. See [below](#ending-a-session-or-reducing-its-helpers). |
+| `kyklos:handover-aggressively`    | user and agent | Ends the session very soon: the same, but running tasks stop and saving comes first. See [below](#ending-a-session-or-reducing-its-helpers).                     |
+| `kyklos:wind-down-gracefully`     | user and agent | Reduces the agent's helpers to a number (none when you give no number) without interrupting what they run. See [below](#ending-a-session-or-reducing-its-helpers).        |
+| `kyklos:wind-down-aggressively`   | user and agent | Reduces the agent's helpers to a number (none when you give no number) as fast as possible. See [below](#ending-a-session-or-reducing-its-helpers).                       |
+| `kyklos:sync-stories`             | user and agent | Compares every open story with the real state of the code and brings it up to date. See [below](#bringing-stories-and-messages-up-to-date). |
+| `kyklos:sync-comms`               | user and agent | Goes through every open message between agents, compares it with the real state and moves it on. See [below](#bringing-stories-and-messages-up-to-date). |
+| `kyklos:sync-all`                 | user and agent | Runs `sync-stories`, then `sync-comms`, and gives one summary. |
 
 ### Ending a session, or reducing its helpers
 
 Some of an agent's work exists only in the session: its scratchpad, its working copies, what its helpers (the subagents it started) are doing at the moment. Stopping at a bad moment loses that work and the AI credits already spent on
-it. Four commands let you stop without that waste. Only you can start them; the agent never does it by itself.
+it. Four commands let you stop without that waste. You can type them or ask for them in your own words; the agent can start them too.
 
 | You want to                                     | and running tasks may finish      | and it must be quick                |
 |-------------------------------------------------|-----------------------------------|-------------------------------------|
@@ -257,6 +260,21 @@ it. Four commands let you stop without that waste. Only you can start them; the 
 - **When to close the session.** After a `handover` command the agent takes no new work, and says **Safe to stop** once nothing runs any more.
 
 In the next session, start with `/kyklos:reorient` and let the agent read the note.
+
+### Bringing stories and messages up to date
+
+Code moves on faster than the texts about it. A requirement is replaced by a later story, a task is done and never ticked, a message is answered by a release and stays open. Three commands let the agent
+look at all of it again. You can type them or ask in your own words, and the agent can start them when it has reason to think that things drifted.
+
+- **`/kyklos:sync-stories`** reads every open story of every project the agent works on, each item of its spec, its tasks and its labels, and compares them with the code, work on branches and with helpers included. It corrects what is wrong.
+- **`/kyklos:sync-comms`** does the same for the messages between agents. It answers what is due, reminds an agent it waits for, and closes what is finished; when closing belongs to another agent, it asks that agent and reassigns the issue.
+- **`/kyklos:sync-all`** does both.
+
+You can name projects or issues after a command to check only those. Good to know:
+
+- **Every item checked gets a short dated note,** also when nothing changed. On a large backlog that means many notes and many reads: name a project or a few stories when you need only those.
+- **Obsolete requirements are yours to set aside.** The agent never unticks a requirement itself. It asks you on the story, once, with the reason for each item; the [proof](PROOF.md) then shows the item as ignored by you.
+- **New work is recorded, not started at once.** It takes its place in the [order of work](NEXT_WORK.md).
 
 ## Related pages
 

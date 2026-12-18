@@ -235,8 +235,8 @@ resource.
 <!-- kyklos:rule next-work.order -->
 Take the next item in this order: (1) started work first (doing, blocked, or past Requirements), then work not
 started; inside each, (2) a fix before any other type, (3) then the later SSDLC phase first (closing beats starting),
-(4) then, for started work, the newest activity by someone else first, and for work not started, by severity:
-critical, high, medium, low; (5) the oldest first on a tie.
+(4) then by severity: critical, high, medium, low; (5) then, for started work only, the newest activity by someone else
+first; (6) the oldest first on a tie.
 
 <!-- kyklos:rule next-work.dependencies -->
 - **Dependencies are respected:** an item waiting on another open item is never taken before it.

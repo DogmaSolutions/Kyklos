@@ -1,7 +1,6 @@
 ---
 name: handover-gracefully
-description: User-invoked. The session stops as soon as it is convenient. Let running tasks finish, save what can be saved, collect the helpers' handover notes into one global note, then say when the session can stop. Invoke as /kyklos:handover-gracefully.
-disable-model-invocation: true
+description: The session stops as soon as it is convenient. Let running tasks finish, save what can be saved, collect the helpers' handover notes into one global note, then say when the session can stop. Use when the person says, in any words, that the session should end when convenient. Invoke as /kyklos:handover-gracefully.
 ---
 
 # handover-gracefully — the session stops when it is convenient

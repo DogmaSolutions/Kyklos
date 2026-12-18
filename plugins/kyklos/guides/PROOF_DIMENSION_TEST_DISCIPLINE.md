@@ -358,7 +358,7 @@ proof row's text and links (the gate reads the signed note alone); the uploaded 
 
 | Metric | Rule |
 |--------|------|
-| `Story lines (ledger)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; the row's own figure must reach `Min Coverage`. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner lowered its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
+| `Story lines (ledger)` | the share of the changed executable lines that ran, written as `covered or limited N of M story lines` (a *limited* line is one the coverage tool cannot record, listed with its reason) or as a percentage. The close requires the share of the changed lines that the story's `Min Changed-Line Coverage` line sets (100 % for a new story) and names that floor and why on the row; no second floor is compared. A story written before the `Min Changed-Line Coverage` line existed requires every changed line unless the owner changed its `Min Coverage` ([Proof Discipline](PROOF.md#the-owners-proof-discipline)). |
 | `CRAP (max)` | required when the change touches C#; the highest [CRAP score](WORKFLOW.md#glossary) of the changed methods, at or under the project's `CRAP_THRESHOLD` (set in [`.claude/standards.env`](WORKFLOW.md#greppable-opt-out-switches) or the [Launcher](COMPONENTS.md#kyklos-launcher) configuration) and under the story's `Max CRAP Score` when the owner set one. A method the project accepted in its `crap-triage.txt` ledger, with a reason, does not fail the run's gate. |
 | `Mutation` | the mutation statement: the score and level of the run when one was required, or `Mutation: not required (no security-sensitive code changed)`. A run is required only when a line the branch changed in production code lies within ten lines of a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) security annotation; `mutation-due.sh check` answers which case applies. A story whose Proof Discipline asks a `Mutation Level` needs an attached report at that level whatever the code says ([The Mutation Level](#the-mutation-level)). A project that suspends mutation testing says so instead. |
 | `Repeat under load (<file>)` | for each changed test file that depends on timing, threads, processes, the network, file locks or a browser: the pass count, for example `5/5`. A failing or near-limit repeat means 20 runs and a fix, never a retry. |
@@ -397,14 +397,11 @@ the [adversarial review](ADVERSARIAL_REVIEW.md).
 | **CI pipeline reports** | The artifacts of the branch's pipelines on the CI server | Yes: every developer's Bridge can read them | Each Bridge folds a pipeline's reports into its own ledger, so evidence measured in CI counts on every computer without a new run. |
 
 **What this means for a team.** The ledger is not shared; the evidence behind it can be. A pipeline's reports count on
-every developer's Bridge, because each Bridge reads and checks them itself. A coverage receipt archive already posted on a
-story (a comment with the compressed reports and the signed ledger lines of one run) can be imported on another computer
-when every developer's Bridge reads the **same** signing key from a shared secrets manager
-(`KYKLOS_PROOF_KEY_SOURCE=secrets-manager`): the agent calls `coverage_receipt_import` with the story and the receipt
-comment's note id, the Bridge checks the archive against the fingerprint the comment records and every line against the
-key (or the previous key), refuses anything else whole, and adds the facts to its own ledger. Without either, that
-developer runs the covering tests once, which costs time but loses nothing, because facts are keyed by content and only
-the tests that cover the changed lines need to run.
+every developer's Bridge, because each Bridge reads and checks them itself. Without a pipeline, the other developer runs
+the covering tests once, which costs time but loses nothing, because facts are keyed by content and only the tests that
+cover the changed lines need to run. Kyklos no longer posts coverage receipts; one that an earlier version posted on the
+story can still be imported with `coverage_receipt_import`, when every developer's Bridge reads the **same** signing key
+from a shared secrets manager (`KYKLOS_PROOF_KEY_SOURCE=secrets-manager`).
 
 A shared key keeps the guarantee that matters (the agent never sees the key) and adds an organisational one: everyone
 who can read the shared entry can sign. Committing ledger files to a repository is not how evidence travels: it would
@@ -424,7 +421,8 @@ on each computer: [Working as a team](TEAMS.md).
 ```
 
 `Min Changed-Line Coverage` judges the changed executable lines (the content ledger's verdict, which names it:
-`floor 100 % (the story's Min Changed-Line Coverage line)`); `Min Coverage` judges the row's own figure. Only the owner's
+`floor 100 % (the story's Min Changed-Line Coverage line)`). It is the only coverage floor of such a story: `Min Coverage`
+sets none beside it, and is a floor only on an older story without that line, when the owner changed it. Only the owner's
 edit changes either line.
 
 **PROVEN (C#, [content ledger](#the-content-ledger-what-the-bridge-records-after-every-passing-run)).**
@@ -468,7 +466,7 @@ close (`tool-not-pertinent`), except on an ops story. Documentation and analysis
 Only people can relax this row, and every relaxation is shown in the row with who decided it and when (see
 [Overrides](WORKFLOW.md#overrides) for the full list):
 
-- **The owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline)** for this one story: lower `Min Changed-Line Coverage` (the changed lines) or `Min Coverage` (the row's own figure), set a `Max CRAP Score`, or untick Test
+- **The owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline)** for this one story: lower `Min Changed-Line Coverage` (or `Min Coverage`, on an older story without that line), set a `Max CRAP Score`, or untick Test
   Discipline. A floor lowered below the last measured figure satisfies the row at once, as long as the code is still the
   code that was measured. See [The Proof Table](PROOF.md#the-owners-proof-discipline).
 - **The owner's [`proof-override`](WORKFLOW.md#the-owners-proof-override-label) label** on the story waives the proof gates of the close; it must name the open item that

@@ -14,6 +14,8 @@
 #     rc 0 : the label's LATEST resource_label_event is an `add` by a user whose username != this agent's identity.
 #     rc 1 : NOT proven user-applied — FAIL-CLOSED on every uncertainty: empty label, jq missing, this agent's
 #            identity unresolvable, events unfetchable, latest action is `remove`, or the add was by this agent.
+#            When the bridge could not read the events, coordination_read_reason says why; a guard that refuses
+#            because of it prints that reason.
 #
 # Reads: the bridge verb coordination_label_events (the bridge's own token); KYKLOS_ISSUES_API + the token named
 # by KYKLOS_ISSUES_TOKEN_ENV only as the logged fallback for a bridge without the verb (dereferenced in-place —

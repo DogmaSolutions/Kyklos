@@ -193,7 +193,10 @@ _owner_block_judge() {
         # An unqualified number is read in the session's own project only; the bridge says whether item N there is a story.
         kind="$(coordination_read story_get "$(jq -cn --arg i "$iid" --arg p "$proj" '{id:$i, project:$p}')" 2>/dev/null)"; rc=$?
         kind="$(printf '%s' "$kind" | tr -d '\r' | head -n 1)"
-        if [ "$rc" != 0 ] || [ "${kind##*|}" != story ]; then
+        if [ "$rc" != 0 ]; then
+            printf 'refuse\t%s\t%s\t\tthe bridge could not say whether item %s of project %s (the session'"'"'s own) is a story (%s); if you mean an item of another project, name it with its project path or link its note\n' "$iid" "$proj" "$iid" "$proj" "$(coordination_read_reason | tr '\t\n' '  ')"; return 0
+        fi
+        if [ "${kind##*|}" != story ]; then
             printf 'refuse\t%s\t%s\t\tthe bridge does not confirm that item %s of project %s (the session'"'"'s own) is a story; if you mean an item of another project, name it with its project path or link its note\n' "$iid" "$proj" "$iid" "$proj"; return 0
         fi
     fi

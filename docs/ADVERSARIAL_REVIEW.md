@@ -112,8 +112,10 @@ and the next step, when:
   *Mechanisms considered* section named that the commits since its reviewed head changed: a check counts as changed
   when a line one of those commits added or removed, outside test folders, names it, and the refusal names that commit
   and line. Only the story's own code lines count: a comment does not, and neither does a line that a merge merely took over
-  from the trunk. When either review report has no `Reviewed head:` line, or the commits cannot be read in full, every check
-  the round named must appear. The note keeps the template's shape: each input class line names one test, `failed by:`
+  from the trunk. That also holds when the story's earlier work was merged and the next part started on a new branch from
+  the trunk: the story's own commits count, those already on the trunk too, told by their `Refs:` footer, and other
+  stories' commits do not. When either review report has no `Reviewed head:` line, the commits cannot be read in full, or
+  a commit on the trunk cannot be told apart because it has no footer, every check the round named must appear. The note keeps the template's shape: each input class line names one test, `failed by:`
   holds only the id or link, a remark goes on an indented line under its line, and `### Fixes` holds only `F<n>` lines
   (or `- none`). The Bridge checks the shape when the note is posted with `story_note` and refuses a note that breaks
   it, naming every line to fix at once; the mint's refusal lists every such line too.

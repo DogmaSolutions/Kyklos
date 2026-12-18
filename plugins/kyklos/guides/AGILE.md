@@ -43,7 +43,7 @@ Requirements → Design → Implementation → Testing → Deployment → Review
 
 ## General criteria
 
-- **Choosing work.** The agent does not pick what it likes. Started work comes first, then new work by severity, oldest first; blocked work is listed with what it waits on. The [`Kyklos Bridge`](COMPONENTS.md)
+- **Choosing work.** The agent does not pick what it likes. Started work comes before new work; inside each, fixes come first, then the work nearest to closing, then the higher severity; blocked work is listed with what it waits on. The [`Kyklos Bridge`](COMPONENTS.md)
   computes this order (see [How the process is enforced](HOOKS_AND_SKILLS.md#forced-productivity)).
 - **Branching.** Every task starts on its own branch ([GitFlow](https://nvie.com/posts/a-successful-git-branching-model/)); trunks are never edited directly. Commits follow [Conventional Commits](https://www.conventionalcommits.org/) and carry a reference to their story (see [Git](GIT.md)).
 - **Building and testing.** Builds, tests and coverage run on the real host through the `Kyklos Bridge`, not in the agent's imagination. A failure the agent introduced is the agent's to fix; a failure

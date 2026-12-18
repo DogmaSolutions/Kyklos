@@ -203,16 +203,21 @@ and proof before work counts as done (mechanisms only; project specifics live in
   to — `ssdlc-deduplicate` (Non-Duplication), `ssdlc-i18n` (i18n — promote user-facing strings into the project's i18n resources, with the reusable `scan-strings.sh` candidate scanner), `update-docs` (Documentation), `ssdlc-cysec` +
   `ssdlc-cysec-comments` (the `[CySec]` annotation convention — SOFT by design), `ssdlc-risk-assessment` (the
   RA register), `ssdlc-adversarial-review` (the review the Adversarial Review dimension requires, through the
-  `advreview` command), and `ssdlc-ai-fix-loop` (act on an AI-review failure). Five skills are **user-only**
-  (`disable-model-invocation: true`), because only a person decides that a session restarts, ends or gets smaller:
-  - `reorient`: after a container restart, the agent drops cached assumptions and re-discovers the current tools, skills,
-    MCP servers and backlog before resuming.
+  `advreview` command), and `ssdlc-ai-fix-loop` (act on an AI-review failure). One skill is **user-only**
+  (`disable-model-invocation: true`): `reorient`, with which a person makes the agent drop its cached assumptions after a
+  container restart and re-discover the current tools, skills, MCP servers and backlog. These commands are for the person
+  and the agent alike:
+  - `sync-stories`: every open story is compared with the real state of the code and corrected; obsolete items are put to
+    the person to untick, and every story checked gets a dated note.
+  - `sync-comms`: every open communication issue is compared with the real state and moved on (answered, reminded, closed
+    or handed over to be closed), with a dated note on each.
+  - `sync-all`: both, one after the other.
   - `handover-gracefully` and `handover-aggressively`: the session ends, when convenient or very soon. Work in flight
     is saved as far as possible, one global note covers the agent and its helpers, and the agent says when it can stop.
   - `wind-down-gracefully [count]` and `wind-down-aggressively [count]`: at most `count` helpers stay (default 0, the
     agent works on alone), with or without letting their current task finish.
 
-  All four state an intention, best effort: waste neither work in flight nor AI credits. The mechanics are left to the
+  The handovers and wind-downs state an intention, best effort: waste neither work in flight nor AI credits. The mechanics are left to the
   project's rules, the hooks that enforce them, and the agent's judgement.
 
   The handovers close with a question ("May I consider this session closed?"), because the continue-guard lets a turn with

@@ -157,7 +157,7 @@ if [ "$_BRIDGE_READ" = 1 ]; then
   _get() {
     case "$1" in
       '') printf '%s' "$_bridge_issue" ;;
-      /notes*) coordination_read coordination_notes "$(jq -cn --arg p "$PROJECT" --arg i "$IID" '{project:$p, iid:$i, sort:"desc"}')" 2>/dev/null || true ;;
+      /notes*) coordination_read coordination_notes "$(jq -cn --arg p "$PROJECT" --arg i "$IID" '{project:$p, iid:$i, sort:"desc"}')" 2>/dev/null ;;   # its exit code says whether the notes were read
     esac
   }
 else
@@ -222,8 +222,12 @@ esac
 # Named Cause: the label admits the close only when the story also names the cause of its gap; the bridge decides it
 # (lib/override-cause.sh). Without its answer the close is judged by the checks below, as without the label.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/override-cause.sh"
-if [ -n "$_PO_LABEL" ] && printf ' %s ' "$_labels" | grep -cF " $_PO_LABEL " >/dev/null \
-   && label_user_applied "$PROJECT" "$IID" "$_PO_LABEL" && override_cause_named "$PROJECT" "$IID"; then exit 0; fi
+_label_unread=""   # why the label's author could not be read: the refusal below prints it, or the label seems ignored
+if [ -n "$_PO_LABEL" ] && printf ' %s ' "$_labels" | grep -cF " $_PO_LABEL " >/dev/null; then
+  if label_user_applied "$PROJECT" "$IID" "$_PO_LABEL"; then
+    override_cause_named "$PROJECT" "$IID" && exit 0
+  elif [ "$_BRIDGE_READ" = 1 ]; then _label_unread="$(coordination_read_reason)"; fi
+fi
 
 # STRUCTURE: the same rule as `story structure` and `story close` (story_min_structure_problem: the 7 required items,
 # plus every 2a-2f spec section the close gate requires once a spec is present) - one list, so the guards cannot drift.
@@ -245,12 +249,14 @@ fi
 # table in a sibling note does NOT count for the gate. Match EXACTLY that so this guard and the Stop-hook proof gate
 # agree: if the last marked note exists AND has no UNPROVEN verdict, the close is legitimate.
 # Every note (the bridge verb pages itself; the direct path reads every page through the shared reader): a proof note
-# older than the newest 100 must still count. An unreadable list reads as no notes, so the close is blocked, never
-# allowed. [RiskMitigation RA-01]
-if [ "$_BRIDGE_READ" = 1 ]; then NOTES="$(_get '/notes')"
+# older than the newest 100 must still count. An unreadable list is never "no proof note": the close is blocked, and the
+# refusal says that the notes were not read and why, so a complete proof is not rebuilt. [RiskMitigation RA-01]
+_notes_unread=""
+if [ "$_BRIDGE_READ" = 1 ]; then
+  NOTES="$(_get '/notes')" || { NOTES='[]'; _notes_unread="$(coordination_read_reason)"; _notes_unread="${_notes_unread:-the bridge did not answer}"; }
 else
   . "$(dirname "${BASH_SOURCE[0]}")/lib/gitlab-paged.sh"   # gitlab_paged_walk: the one rule for reading a whole list
-  NOTES="$(gitlab_paged_walk _scg_page_get '/notes?sort=desc' 2>/dev/null)" || NOTES='[]'
+  NOTES="$(gitlab_paged_walk _scg_page_get '/notes?sort=desc' 2>/dev/null)" || { NOTES='[]'; _notes_unread="GitLab did not answer with the whole list"; }
 fi
 MARKER='<!-- kyklos:story-proof -->'
 FORMER_MARKER='<!-- dogma:story-proof -->'
@@ -264,8 +270,10 @@ if [ -z "$_broken" ] && [ -z "$_miss" ] && [ "$HAS_PROOF" = 1 ] && [ "$HAS_UNPRO
 # BLOCK: name exactly what is missing (structure and/or proof).
 _parts="$_broken"
 [ -n "$_miss" ] && _parts="missing required SSDLC section(s): ${_miss}"
-if [ "$HAS_UNPROVEN" = 1 ]; then _parts="${_parts}${_parts:+ ; }the Proof note has an UNPROVEN Quality Dimension"
+if [ -n "$_notes_unread" ]; then _parts="${_parts}${_parts:+ ; }its notes could not be read (${_notes_unread}), so its Proof note could not be checked: retry once they can be read, before changing the proof"
+elif [ "$HAS_UNPROVEN" = 1 ]; then _parts="${_parts}${_parts:+ ; }the Proof note has an UNPROVEN Quality Dimension"
 elif [ "$HAS_PROOF" = 0 ]; then _parts="${_parts}${_parts:+ ; }no canonical Proof note (a note starting with the kyklos:story-proof marker)"; fi
+[ -z "$_label_unread" ] || _parts="${_parts}${_parts:+ ; }the $_PO_LABEL label did not count, because who applied it could not be read (${_label_unread}): retry"
 why="you are closing issue #$IID (project $PROJECT) as done, but it is NOT a conforming, proven SSDLC story (${_parts}). EVERY dev-work close must be a structured + proven story. RESTRUCTURE it (add the sections \`story structure $IID\` lists, fill every row \`story proof $IID\` generates, render the Proof table) and close via \`story close $IID\`; OR - if this is genuinely NOT development work - close it with its reason through the tool (\`story set $IID status=wontfix|duplicate|invalid\`), or, for a coordination issue, through \`agent-msg close\`; OR for a deliberate override ask the USER to apply the \`$_PO_LABEL\` label to the issue (there is no agent-touchable bypass - a close cannot be self-authorized)."
 why="$(kyklos_json_escape "$why")"
 printf '{"decision":"block","reason":"BLOCKED (story-close-guard): %s%s"}' "$why" "$(kyklos_help_json_suffix story-close-blocked)"

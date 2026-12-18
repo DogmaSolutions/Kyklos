@@ -1,8 +1,7 @@
 ---
 name: wind-down-aggressively
-description: User-invoked. Keep at most a number of subagents (default 0, the agent works on alone). The others stop as soon as possible, save what can be saved and hand over to the main agent. Invoke as /kyklos:wind-down-aggressively [subagents-count].
+description: Keep at most a number of subagents (default 0, the agent works on alone). The others stop as soon as possible, save what can be saved and hand over to the main agent. Use when the person asks, in any words, for fewer helpers at once, or when they must stop quickly (a limit is near, the machine is overloaded). Invoke as /kyklos:wind-down-aggressively [subagents-count].
 argument-hint: "[subagents-count]"
-disable-model-invocation: true
 ---
 
 # wind-down-aggressively — fewer helpers, as soon as possible

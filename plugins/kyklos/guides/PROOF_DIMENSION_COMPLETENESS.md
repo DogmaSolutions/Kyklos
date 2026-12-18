@@ -103,6 +103,20 @@ flowchart TD
    the remote after the review note) and it changes the file of the finding's location (the close still needs the next review round
    for code changed after the review). An open row says why each settle note it did not take settles nothing. A report whose
    findings section cannot be read covers nothing.
+
+   **An item only a person can check.** Some items cannot be proved by a test, for example "no firewall prompt appears". The
+   specification marks such an item `(real environment: person)` on its own line. After the work is delivered, the agent posts
+   a note on the story that says what there is to see, and the owner confirms it by ticking its box:
+
+   ```
+   Owner check UC5: no Windows firewall prompt appears when the application starts
+
+   - [ ] I saw this
+   ```
+
+   Only a tick by one of the owner accounts counts, as GitLab records it; a tick by the agent covers nothing. The note must be
+   newer than the last push of the delivered work, so a later change needs a new check. For each item, the newest ticked
+   note decides. No test and no review can take the place of this check.
 4. **The signed draft record.** Next to the proof, the Bridge stores a record of the rows it proved and of the items no evidence
    covers. It signs that record with the proof signing key: HMAC-SHA256 over `proof-draft:` + story + project + a generation
    number + the record. Each new draft gets the next generation, and only the signed record with the highest generation counts,
