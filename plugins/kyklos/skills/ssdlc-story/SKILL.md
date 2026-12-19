@@ -259,6 +259,12 @@ re-close gate asks for. A story reopened another way records its reason with `st
 last child closes, the parent auto-closes (recursively) with a note naming the children; an unreadable child keeps it
 open.
 
+
+**A story too large to close in one go** keeps what it delivered and moves the rest, word for word, into a new story
+with the skill `story-residuals-split` (bridge verb `story_residuals_split`): the bridge unticks the moved items under a
+signed record, so the old story closes without an override and the new one is blocked on it. Unticking items yourself,
+or writing `moved to #<n>` on a line, leaves them required.
+
 ### The mirror (GitLab backend)
 
 - Every mirror file starts with a `GENERATED MIRROR` banner: it is regenerated from GitLab, so a hand edit is overwritten. `story refresh` (run at

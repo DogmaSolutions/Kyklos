@@ -38,12 +38,13 @@
 #                              story you started (story + status::doing) is open. Narrow; a marker file overrides back to directive.
 #
 # LIVE-WORKER HOLD: while a background command or background agent is live AND a guaranteed wake (a bounded Monitor) is
-# live, status::doing items are owned by it and the agent is blocked only once per NEW actionable item (see the hold
-# section below); with no bounded Monitor the hold never lets a stop through.
+# live, status::doing items are owned by it; any other open item is workable and blocks every stop (see the hold section
+# below); with no bounded Monitor the hold never lets a stop through.
 #
-# QUIET WAIT: a stop with open work passes (one short line) while a GUARANTEED wake the agent started (a Monitor whose
-# timeout is at most WAKE_CAP_MINUTES) is VERIFIABLY alive now; a background command or a helper agent alone never lets
-# a stop through (neither is bound to wake the agent by a deadline). The PostToolUse hook kyklos-wake-sources.sh records each source (a background command, a Monitor, a background
+# QUIET WAIT: a stop passes (one short line) while a GUARANTEED wake the agent started (a Monitor whose timeout is at most
+# WAKE_CAP_MINUTES) is VERIFIABLY alive now AND every open item is the running work (status::doing): a wait is never a
+# stop while other work is open. A background command or a helper agent alone never lets a stop through (neither is
+# bound to wake the agent by a deadline). The PostToolUse hook kyklos-wake-sources.sh records each source (a background command, a Monitor, a background
 # helper agent) from the harness payload; lib/wake-sources.sh judges it at every stop. Fail-safes, all default-on with
 # no switch but CONTINUE_GUARD=off: F1 liveness is checked, never trusted (process alive with the same start time, a
 # Monitor before its timeout, an agent's output changed within WAKE_AGENT_WINDOW_MINUTES); F2 ceilings (end plus
@@ -1345,12 +1346,11 @@ fi
 # moment any of them finishes, so forcing extra turns only burns tokens. Two evidence-gated relaxations:
 #   (a) a status::doing story is owned by a live worker, so it is subtracted from the ACTIONABLE set; when nothing
 #       actionable remains (everything open is owned, parked or blocked) the stop is allowed;
-#   (b) otherwise the agent is told about the actionable set ONCE (a full block), and later stops are allowed while
-#       no NEW actionable item appears (the set is a subset of the one it was last told about). Any new item blocks
-#       again. Without live workers nothing changes: every open item forces work, as before.
+#   (b) otherwise every stop is blocked, naming the actionable set: a wait is never a stop while other work is open
+#       (an earlier "told once, then allowed" pass let an agent idle through workable stories for hours). Without live
+#       workers nothing changes: every open item forces work, as before.
 # There is no agent-touchable hold marker: the evidence is the harness-written transcript + the GitLab labels, and a
 # label-less token is never known-active (fail-strict).
-LAST_TOLD_FILE="$STATE_DIR/continue-guard.told"   # the actionable set the agent was last blocked with (live-worker mode)
 case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
   off) : ;;
   *)
@@ -1374,29 +1374,16 @@ case "$(kyklos_control_off "${CONTINUE_GUARD_WATCH_HOLD:-}" && echo off)" in
         _actionable="$(printf '%s' "$_actionable" | sed 's/^ *//')"
         [ -n "$_owned" ] && log "live worker(s) [$_live] own the status::doing item(s):$_owned - not counted as actionable."
         if [ -z "$_actionable" ]; then
-            rm -f "$LAST_TOLD_FILE" 2>/dev/null || true
             _cg_free_stop_or_block "$_live"
             # Not allow(): that resets the free-stop budget, which every let-through stop on a wait must count (F4).
             log "WATCH-ARMED HOLD: all open work [$_sig] is owned by live workers ($_live), parked or blocked - a finishing worker re-invokes the agent; allowing this stop. Waiting on the agents: $_live.$(_cg_waiting_note)"
             rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" 2>/dev/null || true
             _cg_end_allowed
         fi
-        _told="$(cat "$LAST_TOLD_FILE" 2>/dev/null || true)"
-        _new=""
-        for _iss in $_actionable; do
-            case " $_told " in *" $_iss "*) : ;; *) _new="$_new $_iss" ;; esac
-        done
-        if [ -n "$_told" ] && [ -z "$_new" ]; then
-            _cg_free_stop_or_block "$_live"
-            log "LIVE-WORKER HOLD: no new actionable work since the last block (actionable [$_actionable]); live workers ($_live) re-invoke the agent - allowing this stop. Waiting on the agents: $_live.$(_cg_waiting_note)"
-            _cg_end_allowed
-        fi
-        printf '%s' "$_actionable" > "$LAST_TOLD_FILE" 2>/dev/null || true
+        # Work no live worker owns is workable now: a wait is never a stop while it is open (no "told once" pass).
         _open="$_actionable"
         _count="$(printf '%s\n' $_open | grep -c .)"
         _sig="$(printf '%s\n' $_open | sort | tr '\n' ' ' | sed 's/ *$//')"
-    else
-        rm -f "$LAST_TOLD_FILE" 2>/dev/null || true
     fi
     ;;
 esac
@@ -1404,7 +1391,16 @@ esac
 # QUIET WAIT: open work, but at least one GUARANTEED wake the agent started is verifiably alive NOW (F1, F2): a bounded
 # Monitor, whose event, end or expiry notice the harness delivers by the cap at the latest, so the stop passes with one
 # short line, within the free-stop budget (F4).
-if [ -n "$_QW_WAKE" ]; then
+_qw_workable=""
+for _iss in $_open; do
+    case " ${_CG_ACTIVE:-} " in *" $_iss "*) : ;; *) _qw_workable="$_qw_workable $_iss" ;; esac
+done
+_qw_workable="$(printf '%s' "$_qw_workable" | sed 's/^ *//')"
+if [ -n "$_QW_WAKE" ] && [ -n "$_qw_workable" ]; then
+    log "QUIET WAIT: a guaranteed wake is live [${_QW_WAKE}], but open item(s) [${_qw_workable}] are not the running work (status::doing); a wait is never a stop while other work is open - not a quiet stop."
+    _qw_note=" A wait is not a stop: your watch [${_QW_WAKE}] wakes you when it ends, so work the open item(s) [${_qw_workable}] meanwhile (only status::doing items count as the running work)."
+fi
+if [ -n "$_QW_WAKE" ] && [ -z "$_qw_workable" ]; then
     _cg_free_stop_or_block "$_QW_ALIVE"
     log "QUIET WAIT: ${_count} open item(s) [${_sig}], waiting on live wake source(s) [${_QW_ALIVE}] (verified now; guaranteed wake: ${_QW_WAKE}); allowing this stop."
     rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" 2>/dev/null || true

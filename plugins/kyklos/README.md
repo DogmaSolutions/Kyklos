@@ -212,6 +212,8 @@ and proof before work counts as done (mechanisms only; project specifics live in
   - `sync-comms`: every open communication issue is compared with the real state and moved on (answered, reminded, closed
     or handed over to be closed), with a dated note on each.
   - `sync-all`: both, one after the other.
+  - `story-residuals-split <story>`: the unfinished items of a story move, word for word, into a new story; the bridge
+    unticks them in the old story under a signed record, so the old story closes normally and the new one follows it.
   - `handover-gracefully` and `handover-aggressively`: the session ends, when convenient or very soon. Work in flight
     is saved as far as possible, one global note covers the agent and its helpers, and the agent says when it can stop.
   - `wind-down-gracefully [count]` and `wind-down-aggressively [count]`: at most `count` helpers stay (default 0, the

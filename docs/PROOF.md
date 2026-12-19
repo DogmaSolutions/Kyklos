@@ -266,6 +266,24 @@ story's notes: it opens with a short text saying what it is, with a link to this
   untick needs no new review, test run or token. Once a story is past Design, an item is never deleted to drop it: put
   the line back and ask the owner to untick it (`story_spec_set` warns when its text drops a signed item, and still saves).
 
+- **Boxes added on every read:** older stories declare items on lines with no box. Every time the bridge reads a story, a
+  spec item line with no box gets a ticked one, and the bridge stores it with the next write it makes to that story anyway
+  (never with a write of its own). This changes no answer: a box-less item is already required, an unticked box is never
+  touched, and a line that moves or drops its item, a line in fenced code and a line outside the spec sections keep no box.
+  A damaged box that hid its item from the close (`- [ ]R1`, `- [x]R1`, `- [] R1`, `- [ x] R1`) is written as a proper box:
+  a clear tick or untick is kept, and an ambiguous box is ticked, so the item counts as required again. Every other line
+  comes back exactly as it was, its own line end included (Windows and Unix line ends may be mixed). The repair reads only
+  the Markdown, the item identifiers and the section headings, which stay in English whatever language the story is
+  written in; the item text may be in any language.
+
+- **Items moved by a residuals split:** the skill `story-residuals-split` moves the unfinished items of a story, word for
+  word, into a new story, and calls the bridge verb `story_residuals_split`. The bridge unticks those lines in the old
+  story and records the move in a note only it can sign (the agent writes under the same account as the bridge, so the
+  account of an untick could not tell the two apart). The proof and the close of the old story then show each moved item as
+  `moved to #<n> by a residuals split`, require no evidence for it, and never show it as proven. A record that does not
+  verify (another key, another story, an edited id or text) counts for nothing, and a moved line ticked again after the
+  split is required again. The owner's untick works as before.
+
 **How the signature works.**
 
 ```mermaid
