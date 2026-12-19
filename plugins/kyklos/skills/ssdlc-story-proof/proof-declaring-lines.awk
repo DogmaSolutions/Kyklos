@@ -10,7 +10,7 @@
 # it. Shared cases: plugins/kyklos/tests/fixtures/spec-item-declaration-cases.txt.
 BEGIN {
     en_dash = "\342\200\223"; em_dash = "\342\200\224"
-    id = "(UC|FM|AC|RA-|R)[0-9]+"
+    id = "(UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?"
 }
 {
     line = $0
@@ -46,7 +46,8 @@ function marks_length(s) {
     return match(s, /^[*_`]+/) ? RLENGTH : 0
 }
 
-# id_length(s) -> the length of the id s opens with, when no letter or digit follows it; else 0.
+# id_length(s) -> the length of the id s opens with (digits and one optional letter, R7b), when no letter or digit
+# follows it; else 0. awk's match is the longest, so a second letter (R7bc) leaves no id, as the bridge's reading does.
 function id_length(s,    n) {
     if (!match(s, "^" id)) return 0
     n = RLENGTH

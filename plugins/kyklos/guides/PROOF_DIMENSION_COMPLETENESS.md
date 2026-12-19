@@ -81,7 +81,8 @@ flowchart TD
    In C# only a test that runs counts (a method marked `[Test]`, `[TestCase]`, `[Fact]`, `[Theory]`, `[TestMethod]` and similar,
    not skipped): its method name, or a string in `[Category]`, `[Trait]` or `[Property]` on the method or its class. In a shell
    suite, the label of a check it calls. In a Pester file, the name of an `It` block not marked `-Skip` or `-Pending`, or a
-   `-Tag` value on it or on its `Describe` or `Context` block. The item must appear as an exact upper-case token with no letter or digit touching it:
+   `-Tag` value on it or on its `Describe` or `Context` block. The item must appear as an exact upper-case token with no letter or digit touching it
+   (an older story's lettered id such as `R7b` keeps its one letter, read as `R7B`; a new spec cannot add one):
    `AC1_band_starts_at_edge` and `[Property("Spec", "FAIL-OPEN")]` name their items; `SampleAC3Strips`, `ac4` and `AC_1` do
    not. Comments, descriptions and test-case arguments never count. The scanner lives in the Bridge
    (`TestSourceScanner`, `SpecItemCoverage`).

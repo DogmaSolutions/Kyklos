@@ -67,6 +67,10 @@ proof_operative_finding() {  # PROOF_TEXT PROJECT_DIR [STORY_ID] -> print a BLOC
 
 # The canonical verdict tokens. The story-proof gate blocks a Done story iff any row's VERDICT column contains
 # the literal `UNPROVEN`; PROVEN and NOT_PERTINENT both pass.
+# The number part of a spec item id: digits, and one optional letter an older story's lettered id carries (R7b). The
+# same rule as the bridge's SpecItemCoverage.IdNumber (a bridge test holds them equal) and the two awk readers.
+PROOF_ID_NUMBER='[0-9]+[A-Za-z]?'
+
 PROOF_VERDICT_UNPROVEN='❌ UNPROVEN'
 PROOF_VERDICT_NOT_PERTINENT='∅ NOT_PERTINENT'
 PROOF_VERDICT_PROVEN='✅ PROVEN'
@@ -628,11 +632,11 @@ proof_td_crap_problem() {
 # opaque Metrics cell, so the verdict/row validators are unaffected.
 proof_correlation_map() {
   printf '%s\n' \
-    'Feature Availability|## Requirements|R[0-9]+' \
-    'Completeness|## Acceptance criteria|AC[0-9]+' \
-    'Risk Assessment|## Risk assessment|RA-[0-9]+' \
-    'Test Discipline|## Use cases|UC[0-9]+' \
-    'Robustness|## Failure modes|FM[0-9]+' \
+    "Feature Availability|## Requirements|R$PROOF_ID_NUMBER" \
+    "Completeness|## Acceptance criteria|AC$PROOF_ID_NUMBER" \
+    "Risk Assessment|## Risk assessment|RA-$PROOF_ID_NUMBER" \
+    "Test Discipline|## Use cases|UC$PROOF_ID_NUMBER" \
+    "Robustness|## Failure modes|FM$PROOF_ID_NUMBER" \
     'Resilience|## Fail-open|FAIL-OPEN|FAIL-HARD'
 }
 

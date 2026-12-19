@@ -386,6 +386,11 @@ The order of steps is the managed policy's "How a story is worked, step by step"
    state, never a timing race). A design reviewer checks this (skill `ssdlc-adversarial-review`, "Design reviews").
    **Write the story for a person.** Open the description with two or three plain sentences: the problem, who has it,
    what changes when it is done. See the managed policy, "Write for people".
+   **When the product is bound by a contract.** If the project declares a contract graph file (the Launcher's
+   `KYKLOS_CONTRACT_GRAPH_FILE`; the bridge's answer to a move into Requirements or Design then reminds you), check the
+   change against it with the skill `kyklos:contract-impact-check` during Requirements and Design: query the
+   `contract_` verbs, put the obligations the change touches into the spec, and cite the node ids you relied on. It is
+   a nudge, not a gate: no check refuses the story for leaving it out.
 2. **Activate** — `story set <id> status=In-progress`. Keep exactly one actively worked In-progress story, except that
    a story only **awaiting CI** (phase Testing or Deployment, branch pushed) frees the slot: start the next story while
    the pipeline runs (`story check` prints the permission), and come back to close it. Opt-out:

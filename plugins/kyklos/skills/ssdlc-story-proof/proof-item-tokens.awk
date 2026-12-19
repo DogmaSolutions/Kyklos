@@ -1,7 +1,8 @@
 # proof-item-tokens.awk -- the one spec-item token rule of the shell proof code, the same as the bridge's
-# (SpecItemCoverage.ItemForms): an exact upper-case R<n>, UC<n>, FM<n>, AC<n>, RA-<n>, FAIL-OPEN or FAIL-HARD with no
-# letter or digit touching it on either side ('_', '-' and punctuation do not touch). Prints each token found, one per
-# line, in order. A hash or an advisory id (9fp8-r4x6, abcR4, R4x) names nothing.
+# (SpecItemCoverage.ItemForms): an exact upper-case R<n>, UC<n>, FM<n>, AC<n>, RA-<n>, FAIL-OPEN or FAIL-HARD, the number
+# optionally followed by one letter of an older story's lettered id (R7b, printed upper-cased as R7B), with no letter or
+# digit touching it on either side ('_', '-' and punctuation do not touch). Prints each token found, one per line, in
+# order. A hash or an advisory id (9fp8-r4x6, abcR4, R4xy) names nothing. A lettered id is never a range end.
 # With -v ranges=1 (evidence: what a proof cites) a range also names every item inside it, as the bridge's SpecItemRange
 # reads it: two tokens of the same prefix on one line joined by a hyphen, an en dash or an em dash (spaces or tabs around
 # it allowed) or by the word "to" or "through" between spaces, ascending, at most 50 items (R1 to R4, UC5-UC8, RA-01 to
@@ -14,15 +15,15 @@ BEGIN { max_span = 50; max_end = "2147483647"; en_dash = "\342\200\223"; em_dash
 {
     rest = $0
     before = ""
-    while (match(rest, /(UC|FM|AC|RA-|R)[0-9]+|FAIL-(OPEN|HARD)/)) {
+    while (match(rest, /(UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?|FAIL-(OPEN|HARD)/)) {
         start = RSTART; len = RLENGTH
         token = substr(rest, start, len)
         prev = start > 1 ? substr(rest, start - 1, 1) : substr(before, length(before), 1)
         next_char = substr(rest, start + len, 1)
         if (prev !~ /[A-Za-z0-9]/ && next_char !~ /[A-Za-z0-9]/) {
-            print token
+            print toupper(token)
             consumed = start + len - 1
-            if (ranges == 1 && token !~ /^FAIL-/) {
+            if (ranges == 1 && token !~ /^FAIL-/ && token !~ /[A-Za-z]$/) {
                 consumed += range_tail(token, substr(rest, start + len))
             }
             before = before substr(rest, 1, consumed)

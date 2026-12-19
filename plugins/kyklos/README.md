@@ -193,7 +193,7 @@ and proof before work counts as done (mechanisms only; project specifics live in
   Two shared pieces are not hooks of their own: the close and merge gates read the pipeline's `ai-review` job through
   `hooks/lib/ai-review-verdict.sh`, and every CI read goes through `hooks/lib/ci-access.sh`. The C.R.A.P. score and its
   triage ledger are the bridge's (`bridge/README.md`).
-- **Skills** — `poka-yoke`, `running-tests`, `measuring-test-coverage`, `using-the-bridge`, `ssdlc-agent-msg`
+- **Skills** — `poka-yoke`, `performance`, `running-tests`, `measuring-test-coverage`, `using-the-bridge`, `ssdlc-agent-msg`
   (the mechanized cross-agent coordination-via-GitLab-issues workflow),
   `ssdlc-repo-model` (declare the repository model once, then every model-aware guard reads it),
   `ssdlc-inbound-monitor` (arm the ~hourly idle monitor that re-runs the inbound-issues check so a late reply
@@ -212,6 +212,9 @@ and proof before work counts as done (mechanisms only; project specifics live in
   - `sync-comms`: every open communication issue is compared with the real state and moved on (answered, reminded, closed
     or handed over to be closed), with a dated note on each.
   - `sync-all`: both, one after the other.
+  - `contract-impact-check`: when the project declares a contract graph file, the change a story proposes is checked
+    against the contract's requirements through the bridge's `contract_` verbs, and the verdict cites every obligation
+    it relied on. Guidance only: no gate reads it.
   - `story-residuals-split <story>`: the unfinished items of a story move, word for word, into a new story; the bridge
     unticks them in the old story under a signed record, so the old story closes normally and the new one follows it.
   - `handover-gracefully` and `handover-aggressively`: the session ends, when convenient or very soon. Work in flight

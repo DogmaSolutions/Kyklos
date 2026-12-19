@@ -54,7 +54,9 @@ issue's link, and `project` as usual). The bridge:
 4. starts the new story if it was To-do and blocks it on the old one (`status::blocked-on-issue`); the block lifts when
    the old story closes.
 
-The answer names the link of the signed record and of each note; give those links in your report.
+The answer names the link of the signed record and of each note; give those links in your report. On a long story the
+split can answer `pending` with a `jobId`: collect its answer with `get_job_result`, and do not call the split again
+meanwhile (the same call only joins the running one).
 
 A refusal changes nothing and says why: fix the copy or the title and call it again. An answer that names steps
 **NOT done** (a note or the block could not be written) is completed by calling the verb again with the same stories.

@@ -105,7 +105,7 @@ proof_ra_untraced() {
     [ -n "$(printf '%s' "$reg" | tr -d '[:space:]')" ] || return 0
     command -v git >/dev/null 2>&1 || return 0
     # Enumerate the RA-## identifiers the register declares.
-    for item in $(printf '%s' "$reg" | grep -oE 'RA-[0-9]+' | sort -u); do
+    for item in $(printf '%s' "$reg" | grep -oE 'RA-[0-9]+[A-Za-z]?' | sort -u); do
         # Consider only items whose register line hints at a CODE mitigation (mentions code/mitigat/[RiskMitigation]).
         line="$(printf '%s' "$reg" | grep -E "$item")"
         printf '%s' "$line" | grep -ciE 'mitigat|in.?code|\[RiskMitigation' >/dev/null || continue

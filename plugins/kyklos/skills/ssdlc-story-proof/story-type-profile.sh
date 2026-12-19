@@ -11,7 +11,8 @@
 #   types: library | service | ci (alias: ci-template) | infra | plugin | docs | test | analysis
 #   unknown/empty -> the full set (no profile narrowing).
 #
-# Note: Documentation, Poka-Yoke, Non-Duplication and i18n are pertinent in EVERY profile. Risk Assessment is pertinent
+# Note: Documentation, Poka-Yoke, Non-Duplication and i18n are pertinent in EVERY profile. Performance is pertinent in every
+# profile that writes code, so not in `docs` or `test` (no runtime code to make faster). Risk Assessment is pertinent
 # in every profile EXCEPT the no-risk-surface types `docs` and `test`: a pure documentation or
 # test-only change has no risk DELTA, so RA lands in LIKELY_N/A and may be marked NOT_PERTINENT with the stock
 # profile reason — WITHOUT a user waiver — while every OTHER type still requires the always-assess register/waiver.
@@ -19,22 +20,22 @@
 # differ. bash + grep only; runs in any ephemeral container.
 set +e -uo pipefail
 
-ALL="Completeness|Feature Availability|Input Validation|Robustness|Resilience|Security Posture|Defense in Depth|Observability|Thread Safety|Configurability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Risk Assessment|i18n"
+ALL="Completeness|Feature Availability|Input Validation|Robustness|Resilience|Security Posture|Defense in Depth|Observability|Thread Safety|Configurability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment|i18n"
 
 type="$(printf '%s' "${1:-}" | tr 'A-Z' 'a-z')"
 case "$type" in ci-template|ci-templates) type=ci ;; doc) type=docs ;; app) type=service ;; package) type=library ;; tooling) type=plugin ;; tests|test-only) type=test ;; esac
 
 case "$type" in
   library)
-    PERT="Completeness|Feature Availability|Input Validation|Robustness|Security Posture|Observability|Thread Safety|Configurability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Risk Assessment" ;;
+    PERT="Completeness|Feature Availability|Input Validation|Robustness|Security Posture|Observability|Thread Safety|Configurability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment" ;;
   service)
     PERT="$ALL" ;;
   ci)
-    PERT="Completeness|Robustness|Resilience|Security Posture|Observability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Risk Assessment" ;;
+    PERT="Completeness|Robustness|Resilience|Security Posture|Observability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment" ;;
   infra)
-    PERT="Completeness|Robustness|Resilience|Security Posture|Observability|Non-Duplication|Documentation|Poka-Yoke|Risk Assessment" ;;
+    PERT="Completeness|Robustness|Resilience|Security Posture|Observability|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment" ;;
   plugin)
-    PERT="Completeness|Robustness|Observability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Risk Assessment" ;;
+    PERT="Completeness|Robustness|Observability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment" ;;
   docs)
     # a pure docs change has no risk surface -> Risk Assessment is LIKELY_N/A (no waiver required).
     PERT="Non-Duplication|Documentation|Poka-Yoke" ;;

@@ -1784,6 +1784,7 @@ test-discipline-proof-override|#8e44ad|User-applied: waive the Test Discipline d
 non-duplication-proof-override|#8e44ad|User-applied: waive the Non-Duplication dimension of the story proof (authenticated override)
 documentation-proof-override|#8e44ad|User-applied: waive the Documentation dimension of the story proof (authenticated override)
 poka-yoke-proof-override|#8e44ad|User-applied: waive the Poka-Yoke dimension of the story proof (authenticated override)
+performance-proof-override|#8e44ad|User-applied: waive the Performance dimension of the story proof (authenticated override)
 risk-assessment-proof-override|#8e44ad|User-applied: waive the Risk Assessment dimension of the story proof (authenticated override)
 i18n-proof-override|#8e44ad|User-applied: waive the i18n dimension of the story proof (authenticated override)
 adversarial-review-proof-override|#8e44ad|User-applied: waive the Adversarial Review dimension of the story proof (authenticated override)

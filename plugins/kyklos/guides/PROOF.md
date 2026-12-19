@@ -12,7 +12,8 @@ The dimensions, one page each: [Completeness](PROOF_DIMENSION_COMPLETENESS.md) �
 [Observability](PROOF_DIMENSION_OBSERVABILITY.md) · [Thread Safety](PROOF_DIMENSION_THREAD_SAFETY.md) ·
 [Configurability](PROOF_DIMENSION_CONFIGURABILITY.md) · [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) ·
 [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md) · [Documentation](PROOF_DIMENSION_DOCUMENTATION.md) ·
-[Poka-Yoke](PROOF_DIMENSION_POKA_YOKE.md) · [Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md) ·
+[Poka-Yoke](PROOF_DIMENSION_POKA_YOKE.md) · [Performance](PROOF_DIMENSION_PERFORMANCE.md) ·
+[Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md) ·
 [i18n](PROOF_DIMENSION_I18N.md) · [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)
 
 What the checks assume about the agent, and the optional hardening against a **deliberately hostile** one:
@@ -61,6 +62,7 @@ The table below lists, for every dimension, the **metrics** its row must carry, 
 | [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md)             | clones found and duplicated share, **the attached duplication report**                                                    |     ✅      |                                                       ✅                                                        |    –     |       –       |
 | [Documentation](PROOF_DIMENSION_DOCUMENTATION.md)                 | the documents updated, the audience-lint findings                                                                         |     ✅      |                                                       ✅                                                        |    –     |      ✅       |
 | [Poka-Yoke](PROOF_DIMENSION_POKA_YOKE.md)                         | each footgun introduced and the rung of its guard                                                                         |     ✅      |                                                       ✅                                                        |    –     |       –       |
+| [Performance](PROOF_DIMENSION_PERFORMANCE.md)                     | what was reviewed for speed and memory, each optimisation and the test that keeps it correct, each cache and its determinism and concurrency tests (no fixed metric) |     ✅      |                                                       ✅                                                        |    –     |       –       |
 | [Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md)             | the register items (at least one for every story type except `docs` and `test`; a waiver line alone does not satisfy the close), and the mitigations marked in code against those claimed (a missing `[RiskMitigation RA-nn]` marker is reported as a warning) |     ✅      |                                                       ✅                                                        |    –     |       –       |
 | [i18n](PROOF_DIMENSION_I18N.md)                                   | candidates, promoted and ignored texts (promoted + ignored = candidates)                                                  |     ✅      |                                                        –                                                        |    –     |       –       |
 | [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)       | the rounds run, the open findings of any severity (must be 0), the review note; the review is the control relied on against a deliberately hostile change ([what Kyklos assumes about the agent](PROOF_AGENT_ASSUMPTIONS.md)) |     ✅      |                                                       ✅                                                        |    ✅    |      ✅       |
@@ -111,6 +113,10 @@ values in force:
   * Min Changed-Line Coverage: 100%
 * [x] **Documentation**
 ```
+
+A dimension added after the section existed, today **Performance**, is written only when it is required. A story whose
+section has no line for it was written before it and does not owe its row (no open row is added to its proof); the owner
+can still require it by adding `* [x] **Performance**` to the section. Every story created or adopted later carries it ticked.
 
 Test Discipline has two coverage lines, but only one floor applies to a story:
 

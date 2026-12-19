@@ -1,6 +1,6 @@
 ---
 name: ssdlc-story-proof
-description: The FINAL gate for a ssdlc-story. Before a story may be marked Done / merged, evaluate the Quality Dimensions of its kind (17 for a development story) and record a verdict for each in the story's `## Proof` table. Distinct from per-story Acceptance Criteria (which define WHAT to deliver); this defines HOW WELL. A story with any UNPROVEN dimension cannot be auto-closed — only the user may override. Invoke at Finish, and whenever asked to prove/close a story.
+description: The FINAL gate for a ssdlc-story. Before a story may be marked Done / merged, evaluate every Quality Dimension of its kind and record a verdict for each in the story's `## Proof` table. Distinct from per-story Acceptance Criteria (which define WHAT to deliver); this defines HOW WELL. A story with any UNPROVEN dimension cannot be auto-closed — only the user may override. Invoke at Finish, and whenever asked to prove/close a story.
 ---
 
 # ssdlc-story-proof — the story's final quality gate
@@ -60,7 +60,8 @@ in `[Category]`, `[Trait]` or `[Property]` on the method or an enclosing class. 
 it calls. In Pester, an `It` block not marked `-Skip` or `-Pending`, or a `-Tag` on it or its `Describe` / `Context`.
 The item is an exact upper-case token with no letter or digit touching it (an underscore is fine): `UC<n>`, `FM<n>`,
 `AC<n>`, `R<n>`, `RA-<n>`, `FAIL-OPEN`, `FAIL-HARD` (`AC1_band_starts_at_edge` counts; `SampleAC3Strips`, `ac4` and
-`AC_1` do not). Doc comments, `//` comments, `[Description]`, `[TestCase]` arguments and helper methods never count. A
+`AC_1` do not). An older story's lettered id (`R7b`, read as `R7B`) is an item too; a spec write refuses a new one, so
+number new items plainly. Doc comments, `//` comments, `[Description]`, `[TestCase]` arguments and helper methods never count. A
 range in a proof citation or spec section (`R1 to R4`, `UC5-UC8`; same prefix, ascending, at most 50) names every item
 in it; a test name never does. A verified adversarial review covers the `AC`, `R`, `FAIL-` and `RA-` items its
 `Checked, no finding` section names; use cases and failure modes need a test, except in a kind with no tests.
@@ -80,7 +81,7 @@ evidence and flip verdicts only, never remove, rename or merge a row. The four c
 missing or duplicated required dimension** (a merged row blocks too); an **extra row is accepted**, noted, and never
 counts toward the required set.
 
-## The Quality Dimensions (17 for a development story)
+## The Quality Dimensions (every dimension of the canonical list for a development story)
 
 1. **Completeness** — every behaviour/feature in the story has *at least* one POSITIVE and one NEGATIVE
    *named* automated test (NUnit/xUnit/JUnit/Playwright/bUnit/…) asserting it.
@@ -141,20 +142,28 @@ counts toward the required set.
     (2) **fail-closed at the boundary** > (3) **fail loudly at runtime** > (4) **documented convention**. The
     [`poka-yoke`] skill is the **doer**. **Tool-signal**: cite the guard and rung; `NOT_PERTINENT` **with a reason**
     when there is no footgun.
-15. **Risk Assessment** — the change is measured against the story's **`risk-assessment.md`** register (`RA-##`
+15. **Performance** — the code the story writes, above all its hot paths and public surface, got a **proportionate**
+    effort on speed and memory use, and no optimisation cost stability, robustness, determinism or reliability. A cache
+    is added only when risk-free, with dedicated tests for determinism, fragility and concurrency; measurement tests are
+    optional and run only when invoked explicitly, never in CI. No metric and no benchmark framework is required. The
+    [`performance`] skill is the **doer**. **Reasoning-signal**: what was reviewed, what was optimised (and the test that
+    keeps it correct) or why nothing was; `NOT_PERTINENT` **with a reason** when no code path's speed matters. A story
+    whose Proof Discipline was written before this dimension existed (its section has no `Performance` line) does not
+    owe the row.
+16. **Risk Assessment** — the change is measured against the story's **`risk-assessment.md`** register (`RA-##`
     items, from the [`ssdlc-risk-assessment`] doer): **(a)** it adds no risk the register does not list (else add a
     new `RA-##`, or stop the story); **(b)** each listed security risk is **mitigated** and the code carries
     **`[RiskMitigation RA-##]`**. `UNPROVEN` until the register exists and both hold; the doer states when it may be
     `NOT_PERTINENT`. **Review-signal**: cite the `RA-##` items and annotation locations.
 
-16. **i18n** — *development stories only.* Every user-facing string the story **added or changed** (GUI text,
+17. **i18n** — *development stories only.* Every user-facing string the story **added or changed** (GUI text,
     validation, exception and API messages) is promoted into the project's **existing, centralized** i18n resources,
     **deduplicated** in the project's scope. Excluded: log messages, strings that drive business logic, script files,
     agent-facing messages. The [`ssdlc-i18n`] skill is the **doer**. PROVEN requires three whole-number metrics —
     `<kbd>Candidates ({tool}):</kbd> N<br><kbd>Promoted ({tool}):</kbd> P<br><kbd>Ignored ({tool}):</kbd> I` — with
     `P + I = N`, and the Evidence naming why each ignored candidate was ignored. Never `NOT_PERTINENT` on a development
     story: with no user-facing strings, prove it with all three at 0, citing the scanner.
-17. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row). The row stays open while
+18. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row). The row stays open while
     the newest verified review leaves a declared `RA-NN` item on a `Not checked` line that no earlier verified round
     covered and the spec does not mark `(real environment: person)`; `proof_set` refuses a hand-written PROVEN row and
     the close refuses with `review-unchecked-risk`. Past 4 review rounds the row ends with a warning (verdict unchanged).
@@ -227,7 +236,7 @@ style).
    - **Tool-signal**: Test Discipline, Non-Duplication, Documentation (with the audience lint on every
      consumer-facing file), Poka-Yoke, Risk Assessment. PROVEN = the tool or review ran over the scope with a passing
      result and the follow-through is documented.
-   - **Reasoning-signal**: Security Posture, Defense in Depth, Observability / Diagnosability. PROVEN =
+   - **Reasoning-signal**: Security Posture, Defense in Depth, Observability / Diagnosability, Performance. PROVEN =
      change-anchored findings, written **findings first, then the verdict**; each links an anchor to what it handles
      (`file:line` control → threat); "searched `<scope>`, found none, here is why" is a first-class result; never
      invent findings. Defense in Depth is shaped per control (bypass → fallback?), not a flat checklist.

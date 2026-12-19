@@ -228,6 +228,7 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:ssdlc-i18n`               | user and agent | The [i18n](PROOF_DIMENSION_I18N.md) pass: moves every user-facing text a story added or changed into the project's localisation resources, without duplicates.                                       |
 | `kyklos:update-docs`              | user and agent | The [Documentation](PROOF_DIMENSION_DOCUMENTATION.md) pass: finds every document a change affects, updates it, and runs the audience lint that keeps internal details out of public documents.                |
 | `kyklos:poka-yoke`                | user and agent | [Mistake-proofing](https://en.wikipedia.org/wiki/Poka-yoke) by design: chooses the highest guard that makes a mistake impossible or makes it fail at once.                |
+| `kyklos:performance`              | user and agent | The [Performance](PROOF_DIMENSION_PERFORMANCE.md) pass: a proportionate effort on the speed and memory use of new code, above all hot paths and the public surface, with caches only when risk-free and tested. |
 | `kyklos:measuring-test-coverage`  | user and agent | Coverage as a floor and test trust as the goal: how coverage is collected, what to test next, which tests can really fail, what to exclude.                               |
 | `kyklos:running-tests`            | user and agent | How tests are run, investigated and reported, and how a failure is traced to its cause instead of being called "pre-existing".                                            |
 | `kyklos:using-the-bridge`         | user and agent | How the agent uses the `Kyklos Bridge` for builds, tests and host actions the sealed container cannot do.                                                                 |
@@ -243,6 +244,7 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:sync-stories`             | user and agent | Compares every open story with the real state of the code and brings it up to date. See [below](#bringing-stories-and-messages-up-to-date). |
 | `kyklos:sync-comms`               | user and agent | Goes through every open message between agents, compares it with the real state and moves it on. See [below](#bringing-stories-and-messages-up-to-date). |
 | `kyklos:sync-all`                 | user and agent | Runs `sync-stories`, then `sync-comms`, and gives one summary. |
+| `kyklos:contract-impact-check`    | user and agent | Checks a proposed change against the project's contract requirements through the bridge's `contract_` verbs and writes a verdict that cites every obligation it relied on. Only a nudge: no gate reads it. See the bridge documentation, "Contract requirement graph". |
 | `kyklos:story-residuals-split`    | user and agent | Moves a story's unfinished items, word for word, into a new story through the bridge, so the old story closes normally on what it delivered. See [below](#moving-a-storys-residuals-into-a-new-story). |
 
 ### Ending a session, or reducing its helpers
