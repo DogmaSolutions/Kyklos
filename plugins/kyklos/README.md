@@ -215,6 +215,9 @@ and proof before work counts as done (mechanisms only; project specifics live in
   - `contract-impact-check`: when the project declares a contract graph file, the change a story proposes is checked
     against the contract's requirements through the bridge's `contract_` verbs, and the verdict cites every obligation
     it relied on. Guidance only: no gate reads it.
+  - `contract-graph-author [documents]`: the contract graph file is created, updated or verified from source documents
+    the person names: the agent extracts the obligations and their links, writes the YAML by the reader's rules, and
+    checks it through the doctor and the `contract_` verbs until every fact of the documents is in the graph.
   - `story-residuals-split <story>`: the unfinished items of a story move, word for word, into a new story; the bridge
     unticks them in the old story under a signed record, so the old story closes normally and the new one follows it.
   - `handover-gracefully` and `handover-aggressively`: the session ends, when convenient or very soon. Work in flight

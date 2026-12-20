@@ -15,6 +15,8 @@ they said.
 It is guidance, not a gate: no check refuses a phase move, a proof or a close because this skill did not run. Its value
 is that the story's requirements and design cite the obligations they rest on instead of guessing them.
 
+The file itself is written and kept up to date with the skill `contract-graph-author`, from the contract's documents.
+
 ## When there is no contract graph
 
 Every verb answers `not declared` when the project names no file. Then say so in one line ("no contract graph is

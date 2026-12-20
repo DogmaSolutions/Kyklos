@@ -245,6 +245,7 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:sync-comms`               | user and agent | Goes through every open message between agents, compares it with the real state and moves it on. See [below](#bringing-stories-and-messages-up-to-date). |
 | `kyklos:sync-all`                 | user and agent | Runs `sync-stories`, then `sync-comms`, and gives one summary. |
 | `kyklos:contract-impact-check`    | user and agent | Checks a proposed change against the project's contract requirements through the bridge's `contract_` verbs and writes a verdict that cites every obligation it relied on. Only a nudge: no gate reads it. See the bridge documentation, "Contract requirement graph". |
+| `kyklos:contract-graph-author`    | user and agent | Creates, updates or verifies the project's contract graph file from source documents you name, and checks it through the Bridge until every fact of the documents is in it. See [below](#writing-the-contract-graph-from-its-documents). |
 | `kyklos:story-residuals-split`    | user and agent | Moves a story's unfinished items, word for word, into a new story through the bridge, so the old story closes normally on what it delivered. See [below](#moving-a-storys-residuals-into-a-new-story). |
 
 ### Ending a session, or reducing its helpers
@@ -297,6 +298,30 @@ item: an untick by the agent leaves the item required. **`/kyklos:story-residual
 
 The old story then closes normally on what it delivered; its proof shows the moved items as moved, never as proven. The
 new story comes back as started work once the old one has closed.
+
+### Writing the contract graph from its documents
+
+The Bridge's `contract_` verbs answer questions about a product's contract from one YAML file, the contract graph
+(the Bridge documentation, "Contract requirement graph", shows its format). **`/kyklos:contract-graph-author`**
+writes that file for you, or brings it up to date, from the documents it comes from:
+
+1. The agent asks which documents to use: give it a list of paths it can read (the contract, its schedules,
+   amendments and waivers, and the feature list if the graph should name features), and whether to create, update or
+   only verify the graph. You can also type the paths after the command.
+2. It reads every document and extracts the obligations (requirements, clauses, amendments, features) and the links
+   between them, each with the section it comes from. A link it only suspects is not written: it becomes a question
+   for you.
+3. It writes the file by the reader's rules. When updating, it keeps the existing ids and never deletes a node: one
+   that no longer applies gets the status the documents give it.
+4. It verifies the file through the Bridge, which reads the file again whenever it changes: the doctor's
+   `configuration.contract-graph-file` line must say `YES`, the node and edge counts must match what it extracted, and
+   each node, override and loop must read back as the documents state it.
+5. It reports the documents read, what changed, the doctor's answer, and the open questions with the sentence each
+   comes from.
+
+If no graph file is declared yet, the agent writes it where you say and tells you how to declare it in the Launcher
+(`KYKLOS_CONTRACT_GRAPH_FILE`, Check, relaunch). A contract may be confidential: keep the file out of any repository
+that is or may become public.
 
 ## Related pages
 
