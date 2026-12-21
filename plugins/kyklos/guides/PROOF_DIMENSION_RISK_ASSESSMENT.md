@@ -81,7 +81,7 @@ In words:
 - **Where the register lives.** It is written only through the story tool, `story ra <id> --apply <file>`, which calls the
   [Bridge](COMPONENTS.md#kyklos-bridge) verb `ra_set`. On an issue-tracker storage the register is a note on the story that starts with the marker line
   `<!-- kyklos:risk-assessment -->`; on the [file-system storage](STORAGES.md#file-system-storage-for-standalone-and-offline-use) it is the story's `risk-assessment.md` (see
-  [Storages](STORAGES.md)). A hand-edited mirror of the note is ignored by the gate, and a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) forbids editing it.
+  [Storages](STORAGES.md)). A hand-edited mirror of the note is ignored by the gate, and a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides) forbids editing it.
 - **What `ra_set` accepts.** A text with at least one numbered item (a bullet or a table row starting with `RA-nn`), or a
   `Risk-Assessment-Waived: <who/why>` line recording a person's waiver. Anything else is refused, so an empty or
   malformed register is never stored as if it were one.

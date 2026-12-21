@@ -45,7 +45,7 @@ When it is `on`:
 With the [Launcher](COMPONENTS.md#kyklos-launcher), set the project's launch parameter `KYKLOS_BRIDGE_ADVERSARIAL_AGENT_HARDENING` to `on` in its configuration (the
 default is `off`); the Launcher passes it to the Bridge it starts, when the project has the story tools switched on (without them there is nothing to harden, and the parameter does nothing). The Bridge itself reads it as the setting
 `Agile:Proof:AdversarialAgentHardening`, which a Bridge you start by hand takes from the environment variable
-`Agile__Proof__AdversarialAgentHardening=on`. A value placed in the project's Bridge settings file or in the launch environment is
+`Agile__Proof__AdversarialAgentHardening=on`. A value placed in the launch environment is
 dropped, because the Launcher builds that section itself.
 
 Any value other than `off` or `on` stops the Bridge at start-up and names the setting. The owner's exception label on a story

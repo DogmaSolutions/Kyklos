@@ -13,7 +13,7 @@
 
 ## Scenario 1 - High-level workflow
 
-This is the ideal scenario; and complete and autonomous CI-driven workflow:
+This is the ideal scenario; a complete and autonomous CI-driven workflow:
 
 1. The agent commits on `feature/story-<id>-<slug>`, builds and tests on the host through the [Bridge](COMPONENTS.md#kyklos-bridge), and records the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) evidence in the content ledger (the branch's pipeline adds its own), the duplication report and the
    documentation pass.

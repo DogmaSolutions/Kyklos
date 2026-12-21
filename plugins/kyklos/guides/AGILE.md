@@ -114,8 +114,8 @@ them through the bridge, because its container holds no GitLab token:
 `<file>` is the file's name, its upload path or its link. Paths outside the workspace, and file names that are paths, are
 refused before anything is sent, a story assigned to
 another person stays theirs (Own Lane), every change is recorded in the bridge's log, and the largest file and the memory
-the bridge holds for files in transit are settings (`Agile:ItemFiles:MaxFileBytes`, default 25 MiB;
-`Agile:ItemFiles:MaxHeldBytes`, default 100 MiB).
+the bridge holds for files in transit are limited (25 MiB and 100 MiB). A bridge you start by hand can change both limits
+(`Agile:ItemFiles:MaxFileBytes` and `Agile:ItemFiles:MaxHeldBytes`); the Launcher's configuration has no field for them.
 
 ## Related pages
 

@@ -33,7 +33,7 @@ The Agile SSDLC is the result of a growing understanding within the security and
 2. **Mistake-proof by design.** When a mistake is possible, Kyklos first tries to make it impossible, then to make it fail at once, then to block it at the point of action. A written rule is the last
    resort, never the first. Every defect that gets through earns a new guard before its fix is closed.
 3. **On by default.** Every guard and check ships enabled. Turning one off takes an explicit, visible, auditable decision. A control that is off by default looks like it is there, and isn't.
-4. **Fail closed.** A check that cannot run (no network, a missing tool, an unreadable answer) refuses. It never passes quietly.
+4. **Fail closed.** A gate that decides a proof, a merge or a close refuses when it cannot run (no network, a missing tool, an unreadable answer). Hooks that only steer the agent may let it go on; [How a hook decides](docs/HOOKS_AND_SKILLS.md#how-a-hook-decides) says which.
 5. **Proven where it runs.** A change is proven in the environment it will live in (the real operating system, the real CI, the real service), and under load when timing matters. Every source of
    evidence (runs on the developer's machine, CI pipelines) adds up, and evidence stays valid while the code it measured
    stays the same: a moving trunk never throws it away.
@@ -100,7 +100,8 @@ The following sections illustrate how *Kyklos* works and how it helps to keep th
 18. [Troubleshooting: find your problem by the message you see](docs/TROUBLESHOOTING.md)
 19. [Versions and releases: what each release publishes, and which Bridge the Launcher runs](docs/RELEASES.md)
 20. [Knowledge base](docs/KB.md)
-21. [How Kyklos chooses the next work: started work, severity, age, dependencies](docs/NEXT_WORK.md)
+21. [How Kyklos chooses the next work: started work, fixes, phase, severity, age, dependencies](docs/NEXT_WORK.md)
+22. [Contracts: checking a change against what you promised (Beta)](docs/CONTRACTS.md)
 
 ---  
 
@@ -117,7 +118,7 @@ Do you want to discover all nooks and crannies of the [Kyklos Launcher](docs/COM
 Follow [Installing and configuring Kyklos on Windows](docs/INSTALL_AND_CONFIG.md).
 
 ## Running the Bridge without the Launcher
-To run the [Kyklos Bridge](docs/COMPONENTS.md) without the [Kyklos Launcher](docs/COMPONENTS.md#kyklos-launcher), install the [Plugin](docs/COMPONENTS.md#kyklos-plugin) in Claude Code and connect the two yourself), see [Wiring a project by hand](docs/INSTALL_AND_CONFIG.md#wiring-a-project-by-hand-without-the-launcher); the Plugin itself installs with:
+To run the [Kyklos Bridge](docs/COMPONENTS.md) without the [Kyklos Launcher](docs/COMPONENTS.md#kyklos-launcher), install the [Plugin](docs/COMPONENTS.md#kyklos-plugin) in Claude Code and connect the two yourself: see [Wiring a project by hand](docs/INSTALL_AND_CONFIG.md#wiring-a-project-by-hand-without-the-launcher); the Plugin itself installs with:
 
 ```bash
 claude plugin marketplace add https://github.com/DogmaSolutions/Kyklos.git

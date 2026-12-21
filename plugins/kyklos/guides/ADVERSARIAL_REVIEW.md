@@ -103,8 +103,8 @@ and the next step, when:
   `(real environment: <where>)` on the item's own line (`person` for a check only a person can make, or the environment
   its test must pass in: no review covers either; the mark counts only on the list entry that declares the item, never in
   prose) or an earlier verified round covered it and no later finding names it.
-  The Bridge keeps only the newest signed report of a story, so at mint only the previous round verifies: a round 3
-  clean claim can lean on round 2's cover, not on round 1's.
+  Every earlier round whose token verifies can give that cover, so a round 3 clean claim can lean on round 1 as well as
+  on round 2.
 - **The previous round's fixes have no class matrix.** From round 2 on, the author must first post a note
   `Class matrix after review round <r>`: per finding of that round the class of the mistake and the sweep that covered
   its siblings, and per changed check each input class, the test that covers it and the run that made that test fail

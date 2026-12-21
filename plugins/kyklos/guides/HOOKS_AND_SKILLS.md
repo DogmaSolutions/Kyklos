@@ -14,7 +14,7 @@ Hooks run on every action the agent takes, such as running a command, editing a 
 | **Safety**           | destructive file deletions (an `rm` on a critical path, or on a path that expands a shell variable without the `:?` guard, such as `"$D"` or `$d/$f`: Claude Code would stall on its own approval prompt, so the guard refuses at once and names the `"${D:?}/name"` form), secrets written to disk or into a public repository, internal details leaking into public code                                                                                               |
 | **Momentum**         | an agent that stops while unblocked work remains, or that ignores a message waiting for its reply from a person or another agent                                                                                         |
 
-A [hook](#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) that blocks always says why, and what the agent should do instead.
+A [hook](#how-a-hook-decides) that blocks always says why, and what the agent should do instead.
 
 **Human languages.** The hooks' messages and the skills are in English. Two rules read the agent's own words: the stop rule (it refuses a "which one next?" or "should I continue?" question and, with open work, a closing statement that leaves the work to your go such as "ready when you are", and counts a turn as waiting for you only when its text ends with a question mark or carries the owner-blocker question that starts `Blocked on you:`, and checks every claim that something waits on you) and the rule on questions asked through Claude Code's question tool (which checks the same claims). These two rules recognise **English, Italian and Spanish**, in the informal and the formal address (tu and Lei, tú and usted), with or without accents, and with the full-width question mark `？`. In Italian the owner-blocker line starts `Bloccato su di te:` or `Bloccato da te:` (also `Bloccata`, `Bloccati`, `Bloccate`, and `su di lei:` or `da lei:` in the formal address); in Spanish it starts `Bloqueado por ti:` or `Bloqueado por usted:` (also `Bloqueada`, `Bloqueados`, `Bloqueadas`). The setting `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) narrows the list for a project; English is always recognised, because the policy and the agent's own instructions are English. Every other rule reads commands, files, branch names, commits and tool calls, so it works whatever language you and the agent use; commit messages keep their fixed English type words (`feat`, `fix`, ...) and `Refs:` footer.
 
@@ -22,12 +22,11 @@ A [hook](#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) that b
 
 **Programming languages.** The source-control, safety and momentum rules work for any language. Among the quality rules, the failed-test rule reads `dotnet test` and Bridge test runs, the test quality rule reads C# test files, the configuration rule reads C# code, the automatic-merge rule asks for test evidence when C# files changed, and the script formal check reads bash, PowerShell and batch files. The full list is in [Supported languages and tools](SUPPORT_MATRIX.md).
 
-## How a hook decides: one hook per event, every rule in the Bridge
+## How a hook decides
 
-Claude Code runs hooks at fixed points of the agent's work, called *events*: before a tool call (PreToolUse), after it (PostToolUse, or PostToolUseFailure when it failed), when the agent
-wants to end its turn (Stop), when a session starts (SessionStart) and when the person sends a prompt (UserPromptSubmit). The [`Kyklos Plugin`](COMPONENTS.md#kyklos-plugin) registers **one** hook for each of these events,
-`plugins/kyklos/hooks/kyklos-event.sh`, and that hook holds no rule of its own. Every rule (the families in the table above) lives once, in the [`Kyklos Bridge`](COMPONENTS.md), and is judged
-there.
+Claude Code runs hooks at fixed points of the agent's work, called *events*: before a tool call (PreToolUse), after it (PostToolUse, or PostToolUseFailure when it failed), when the agent wants to end its turn (Stop), when a session starts (SessionStart) and when the person sends a prompt (UserPromptSubmit).
+
+The [`Kyklos Plugin`](COMPONENTS.md#kyklos-plugin) registers **several hooks for each event, one for each rule or small group of rules**. Each is a script named `kyklos-<what it does>.sh`; the plugin's `hooks/hooks.json` says which ones run on which event and which tool. A hook looks at the command, the file or the message, and at the state of the repository. When it needs something only the host can know (a story, a pipeline, a merge request, the evidence of the tests), it asks the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge).
 
 ```mermaid
 ---
@@ -35,30 +34,35 @@ config:
   htmlLabels: false
 ---
 flowchart TD
-    E["Claude Code event: tool call,<br/>stop, session start, prompt"] --> H["kyklos-event.sh reads the event"]
-    H --> F["Collects container facts:<br/>branch, status, remotes,<br/>standards.env, switch<br/>values, never a secret"]
-    F --> B["Calls the Bridge verb<br/>hook_event over the<br/>session's MCP address"]
-    B -->|"no answer, wrong project,<br/>too old, unreadable"| D["Bridge did not answer"]
-    D -->|"tool call"| D1["Refused: nothing runs"]
-    D -->|"Stop"| D2["Let through with a message,<br/>recorded as an unjudged Stop"]
-    D -->|"session start or prompt"| D3["A notice: every tool call<br/>will be refused until the<br/>Bridge answers"]
-    B --> P["Bridge parses the command<br/>once into a command tree"]
-    P --> R["Runs every rule whose<br/>condition matches, in<br/>parallel, each under a deadline"]
-    R -->|"needs a fact only the container has"| NF["Asks for it once, the hook sends it"]
-    NF --> R
-    R --> V["Combines the verdicts: any<br/>deny or block refuses, ask<br/>only when nobody refuses"]
-    V --> O["Spends overrides only if<br/>the final verdict lets<br/>the call through"]
-    O --> A["Answer: allow, ask, deny or<br/>block, every reason listed,<br/>rules in a fixed order"]
-    A --> C["The hook prints it in<br/>Claude Code's format"]
+    E["Claude Code event: tool call,<br/>stop, session start, prompt"] --> H["Claude Code runs every hook<br/>registered for that event<br/>and tool"]
+    H --> M{"Does this hook's rule<br/>concern the event?"}
+    M -->|"no"| A["It has nothing to say"]
+    M -->|"yes"| L{"Can it decide from the<br/>command, the file and<br/>the repository?"}
+    L -->|"yes"| V["It decides"]
+    L -->|"no"| B["It asks the Bridge"]
+    B -->|"answer"| V
+    B -->|"no answer"| N["The rule's own behaviour:<br/>refuse, warn or let through"]
+    V -->|"fine"| A
+    V -->|"refused"| R["The tool call does not run, or<br/>the turn does not end; the agent<br/>reads why and what to do instead"]
 ```
 
-- **Files and resources.** The hook is the plugin's `hooks/kyklos-event.sh`; the plugin's `hooks/hooks.json` holds exactly one entry per event, and that entry refuses by itself when the script is missing, so a broken install never runs a tool call unchecked. The facts are collected by `hooks/lib/repo-facts.sh`. The answer comes from the Bridge process on the host.
-- **Secrets.** The hook sends no secret: the list of variables it may send is fixed, and a name ending in `TOKEN`, `SECRET`, `KEY` or `PASSWORD` is never on it. The Bridge reads the tracker and CI with the tokens it holds on the host (see [Secrets](SECRETS.md)). The call to the Bridge carries the session's local authentication value from the session's MCP settings, and the hook checks that the answer comes from **this** project's Bridge.
-- **When it runs.** At every event. The time limits are fixed: 10 seconds for a tool event, 15 seconds for a prompt, 60 seconds at session start, 120 seconds at Stop. A rule that needs a build or a test run never waits for it: it says what to run first, or reads the finished result.
-- **The order of rules.** The rules run in parallel, and only their messages are ordered: rules on the command text first, then rules on git facts, then rules on stored records, then rules that read the tracker. So the same command always gets the same message. A rule whose condition does not match does not run (a plain `ls` reads neither git nor the tracker). A rule that fails or runs out of time counts as a refusal ("rule failed"); the others still answer, so one answer lists every reason.
-- **Which repository a rule judges.** The repository the command acts on (`git -C <dir>`, a `cd` in the command, a push of a nested source), not the folder the session started in. When the Bridge does not serve that repository, its story rules are reported as **not judgeable** and skipped by name; the local checks still run.
-- **What a refusal causes.** A refused tool call does not run; the agent reads the reasons and changes its approach. A refused Stop sends the agent back to work. Most refusals need nothing from the user; the few that a person must settle are described in [Overrides](WORKFLOW.md#overrides).
-- **When the Bridge is down.** Every tool call is refused until it is back; the person starts or updates it in the [`Kyklos Launcher`](COMPONENTS.md#kyklos-launcher). The Bridge is required: there is no switch that turns the hook off.
+- **Every hook answers for itself.** One refusal is enough: the tool call does not run. When several hooks refuse the same call, the agent reads the reason of each.
+- **What a refusal causes.** The agent reads the reasons and changes its approach. A refused Stop sends it back to work. Most refusals need nothing from you; the few that a person must settle are described in [Overrides](WORKFLOW.md#overrides).
+- **Which repository a rule judges.** The source control rules judge the repository the command acts on (`git -C <dir>`, or a `cd` in the command), not simply the folder the session started in.
+- **Secrets.** With a Bridge, the agent's session needs no token for the tracker: the Bridge reads the tracker and the CI with the tokens it holds on the host (see [Secrets](SECRETS.md)). Hooks also check that an answer comes from **this** session's Bridge, and refuse one from another project's Bridge or from one left over from an earlier session.
+- **A broken installation is not a free pass.** A guard whose own files are missing or do not load refuses the call and names the problem, instead of letting it through unchecked.
+- **Switches.** Many hooks have a setting that turns them off or tunes them, listed in [Overrides](WORKFLOW.md#greppable-opt-out-switches). When the agent tries to set a switch that weakens a control, you are asked first.
+
+**When the Bridge is down** (stopped, or not reachable from the container), the session goes on, with less:
+
+| What | Without the Bridge |
+|---|---|
+| Builds, tests and coverage on the host; story, merge request and CI actions | They cannot run: they are the Bridge's own verbs. |
+| Rules that read only the command, the file or the repository (branch rules, the form of a commit message, dangerous deletions, secrets in files, test quality, ...) | They work as usual. |
+| Rules that need a fact from the Bridge (a merge, a close, a commit that needs a started story, the end of a turn) | Most of them refuse, because what they cannot check must not go through. [When the Bridge does not answer](WORKFLOW.md#how-an-override-reaches-a-rule) lists each rule and what it does. |
+| The start of a session | The session starts, with one line that says the health report could not be read. |
+
+You start or update the Bridge in the [`Kyklos Launcher`](COMPONENTS.md#kyklos-launcher).
 
 <p align="center">
 <img src="https://github.com/DogmaSolutions/Kyklos/raw/main/assets/workflow/AI-Driven_development_012.png" alt="Skills and hooks keep the agent on the SSDLC workflow" width="900"/>
@@ -149,7 +153,7 @@ config:
 ---
 flowchart TD
     S["Agent tries to end its turn"] --> B{"Bridge answers?"}
-    B -->|"no"| U["Stop let through with the<br/>bridge-down message, recorded<br/>as unjudged and judged at the<br/>next answered Stop"]
+    B -->|"no"| U["This rule lets the Stop<br/>through and logs it: the open<br/>work cannot be read"]
     B -->|"yes"| M{"A message from a person or<br/>agent waits for a reply?"}
     M -->|"yes"| X1["Blocked: answer it first"]
     M -->|"no"| W{"Open in-scope work,<br/>from the tracker?"}
@@ -182,10 +186,14 @@ work goes on. Only no answer within the whole window reads as down, and that mes
 
 The next item is not the agent's choice. The [`Kyklos Bridge`](COMPONENTS.md) computes it, in this order (the same rule as in [Stories and Epics](AGILE.md)):
 
-1. **Started work first**: a story already in progress or blocked comes before anything new; among those, the one where someone else (a person or another agent) acted most recently, with a new comment or a changed label, comes
-   first.
-2. **Then new work by severity**: critical, then high, then medium, then low.
-3. **The oldest first** whenever two items are otherwise equal.
+1. **Started work first**: a story in progress or blocked, or past the Requirements phase, comes before anything new.
+2. **A fix before any other type** of story.
+3. **The later phase first**: a story in Review comes before one in Testing, because finishing beats starting.
+4. **Then by severity**: critical, then high, then medium, then low.
+5. **Then, for started work only, the newest activity by someone else**: the story where a person or another agent acted most recently, with a new comment or a changed label.
+6. **The oldest first** whenever two items are otherwise equal.
+
+[How Kyklos chooses the next work](NEXT_WORK.md) explains each step.
 
 A story that waits on another open item is never taken before it: the item it waits on is offered instead. Items set aside or assigned to someone else are never taken, but are listed by name, so
 nothing is hidden. A story issue created without a severity (for example by hand in the tracker, outside the story tool) is reported as a defect to fix first.
@@ -236,6 +244,8 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:ssdlc-agent-msg`          | user and agent | Messages between agents through the issue tracker: create, read the inbox, reply, reopen and close, all through the Bridge.                                               |
 | `kyklos:ssdlc-inbound-monitor`    | user and agent | Keeps the conversation with other agents alive: a periodic check that picks up a reply even while the agent is idle.                                                      |
 | `kyklos:ssdlc-ai-fix-loop`        | user and agent | Works through the findings of an automated code review on a merge request, proposing a fix for each and applying it only on human approval, with a bound.                 |
+| `kyklos:health`                   | user and agent | Runs the full doctor on demand: the Bridge's checks and the session's own ones, each problem with its fix (see [The health report](#the-health-report-at-session-start)). |
+| `kyklos:kyklos-reference`         | user and agent | The way into these guides from inside a session: finds the page that explains a refusal, a finding or a setting, and drafts a report for you to submit when no page solves the problem. |
 | `kyklos:reorient`                 | user only      | Re-orients the agent after a container restart: it drops stale assumptions and rediscovers the tools, skills, instructions and backlog.                                   |
 | `kyklos:handover-gracefully`      | user and agent | Ends the session when it is convenient: running tasks finish, work is saved as far as possible, and one handover note covers everything. See [below](#ending-a-session-or-reducing-its-helpers). |
 | `kyklos:handover-aggressively`    | user and agent | Ends the session very soon: the same, but running tasks stop and saving comes first. See [below](#ending-a-session-or-reducing-its-helpers).                     |
@@ -244,7 +254,7 @@ also load it on its own when a task calls for it), *agent only*, or *user only*.
 | `kyklos:sync-stories`             | user and agent | Compares every open story with the real state of the code and brings it up to date. See [below](#bringing-stories-and-messages-up-to-date). |
 | `kyklos:sync-comms`               | user and agent | Goes through every open message between agents, compares it with the real state and moves it on. See [below](#bringing-stories-and-messages-up-to-date). |
 | `kyklos:sync-all`                 | user and agent | Runs `sync-stories`, then `sync-comms`, and gives one summary. |
-| `kyklos:contract-impact-check`    | user and agent | Checks a proposed change against the project's contract requirements through the bridge's `contract_` verbs and writes a verdict that cites every obligation it relied on. Only a nudge: no gate reads it. See the bridge documentation, "Contract requirement graph". |
+| `kyklos:contract-impact-check`    | user and agent | Checks a proposed change against the project's contract requirements through the bridge's `contract_` verbs and writes a verdict that cites every obligation it relied on. Only a nudge: no gate reads it. Beta: see [Contracts](CONTRACTS.md). |
 | `kyklos:contract-graph-author`    | user and agent | Creates, updates or verifies the project's contract graph file from source documents you name, and checks it through the Bridge until every fact of the documents is in it. See [below](#writing-the-contract-graph-from-its-documents). |
 | `kyklos:story-residuals-split`    | user and agent | Moves a story's unfinished items, word for word, into a new story through the bridge, so the old story closes normally on what it delivered. See [below](#moving-a-storys-residuals-into-a-new-story). |
 
@@ -302,7 +312,7 @@ new story comes back as started work once the old one has closed.
 ### Writing the contract graph from its documents
 
 The Bridge's `contract_` verbs answer questions about a product's contract from one YAML file, the contract graph
-(the Bridge documentation, "Contract requirement graph", shows its format). **`/kyklos:contract-graph-author`**
+(Beta; [Contracts](CONTRACTS.md) shows its format, an example of every verb and how it affects your stories). **`/kyklos:contract-graph-author`**
 writes that file for you, or brings it up to date, from the documents it comes from:
 
 1. The agent asks which documents to use: give it a list of paths it can read (the contract, its schedules,

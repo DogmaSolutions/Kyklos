@@ -21,7 +21,7 @@ For every footgun the story's change introduces or touches, the guard sits on th
 2. **Fails loudly at build or start-up.** An analyzer error, a constructor that throws, settings that fail validation unless
    real values are set, a `default:` branch over a closed set that throws instead of dropping the case.
 3. **Fails loudly in a test.** A guard or architecture test that stays green only while the invariant holds.
-4. **Blocked by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge).** A hook refuses the mistake in the agent's actions or changed files.
+4. **Blocked by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides).** A hook refuses the mistake in the agent's actions or changed files.
 5. **Documented convention** (weakest). Only when rungs 1 to 4 are genuinely not feasible, and then with a note a reviewer
    will see. A guard on rung 5 when rung 1 or 2 was reachable is a latent bug.
 
@@ -79,7 +79,7 @@ In words:
 | Metric | Meaning |
 |--------|---------|
 | `Footguns introduced` | how many easy, damaging mistakes the change created |
-| `Guard rung` (one per footgun) | the rung of its guard: impossible by construction, fails at build or start-up, fails in a test, blocked by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge), documented |
+| `Guard rung` (one per footgun) | the rung of its guard: impossible by construction, fails at build or start-up, fails in a test, blocked by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides), documented |
 | one metric per specification item the row proves | as for every row; the items of the *Poka-yoke* section often land here |
 
 ## Why it exists
@@ -99,7 +99,7 @@ mounted share) is emptied. The Poka-Yoke row forces the guard up the ladder:
 **How Kyklos applies it to itself.** Many of its own controls are poka-yoke guards: the story tool is the only writer of
 the story header, so a hand edit cannot drift from the tracker; an unknown value of a [Bridge](COMPONENTS.md#kyklos-bridge) setting stops the Bridge at
 start-up; a proof row cannot be filled by typing where a token is required; the destructive `rm` patterns that would stall
-an agent are refused by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) before they run.
+an agent are refused by a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides) before they run.
 
 ## Practical examples
 

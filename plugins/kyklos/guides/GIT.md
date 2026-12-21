@@ -9,7 +9,7 @@ the agent:
 - [**Trunk-based**](https://trunkbaseddevelopment.com/): for repositories declared that way (for example a tooling or bookkeeping repository), committing on the trunk is the intended workflow.
 
 ## Where the Git token comes from
-Each project's launch configuration names its push credential; the value lives in the [Windows Credential Manager](https://support.microsoft.com/windows/accessing-credential-manager-1b5c916a-6a16-889f-8581-fc16e8165ac0). At every launch the [`Kyklos Launcher`](COMPONENTS.md#kyklos-launcher) reads it,
+Each project's launch configuration names its push credential; the value lives in the host's credential store (the [Windows Credential Manager](https://support.microsoft.com/windows/accessing-credential-manager-1b5c916a-6a16-889f-8581-fc16e8165ac0), or a secrets server or the encrypted vault on Linux). At every launch the [`Kyklos Launcher`](COMPONENTS.md#kyklos-launcher) reads it,
 asks [GitLab](https://about.gitlab.com/) what the token is allowed to do, and only then hands it to the container: a token that could also call the GitLab API, or an expired one, stops the launch (see [Secrets](SECRETS.md)). Inside the container the push
 credential is the only Git secret, and the guards decide what it may be used for: the agent pushes only its own `feature/` and `hotfix/` branches, plus the trunk of a repository declared
 trunk-based (such as a companion), and only where the project lets the agent watch its own pipelines, through a dedicated token (see the [least-privilege tokens](SECRETS.md)); never a GitFlow trunk, a tag or a forced update. Where the agent may not push, a person,
@@ -51,7 +51,7 @@ A repository that declares no integration trunk is not checked by this rule at a
 
 ## How a push and an arm are checked
 
-Every `git push`, every merge request the agent creates and every arm ("merge when the pipeline succeeds") passes through the rules of the [Kyklos hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge)
+Every `git push`, every merge request the agent creates and every arm ("merge when the pipeline succeeds") passes through the rules of the [Kyklos hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides)
 before it runs. The rules read the command once (one command parser, so `git -C <dir> push`, a `cd` before the push, a refspec or a push option are all understood the same way) and judge the
 repository the push goes to, not the folder the session started in.
 
@@ -81,7 +81,7 @@ flowchart TD
     M -->|"no"| OK["Push runs"]
     M -->|"yes"| AR{"Created armed?"}
     AR -->|"no, and the repository<br/>has a pipeline"| X6["Refused: the same<br/>command, armed, is shown"]
-    AR -->|"yes"| G{"Arm admitted: branch holds the<br/>trunk's head or no overlap,<br/>and the C Sharp change covered<br/>by test evidence?"}
+    AR -->|"yes"| G{"Arm admitted: branch holds the<br/>trunk's head or no overlap,<br/>and the C Sharp or shell change<br/>covered by test evidence?"}
     G -->|"yes"| OK2["Push runs, GitLab merges on green"]
     G -->|"no"| UN["Created unarmed, with the<br/>reason, armed once it is fixed"]
 ```

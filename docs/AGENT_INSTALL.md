@@ -77,8 +77,7 @@ In the same message, ask: **"Will other people work on this project with Kyklos,
 | From the team | Used in |
 |---|---|
 | the GitLab address, the story project ID, the source project ID, the clone and push addresses, the layout, the source folder name and the story store | steps 6 and 8. If the team gives an exported configuration file, the person imports it on the Launcher's configurations page (**Import…**) instead of step 8's create; then change only the personal values below, and run step 8's `validate` command on the result before going on |
-| the Bridge settings repository, if the team keeps one | step 4 (`Projects` → `SettingsRoot` names the person's clone of it) and step 10; use exactly the team's project name |
-| whether the team shares the proof signing key | step 11: the person presses **Import from the secrets manager** instead of **Set a new key** |
+| whether the team shares the proof signing key | step 11: the person presses **Import from the secrets manager** before the first launch |
 
 Set these **personally**, never copied from a teammate: the workspace folder, the agent's own GitLab user with its own two tokens and credential names (step 5: one user per person's agent, because an agent works only on stories assigned to its own user or to nobody), the commit author, and how the agent is started. The repository already holds the team's project files: the first launch writes only what is missing, so step 14's commit holds only what the launch added, possibly nothing.
 
@@ -170,7 +169,7 @@ Test-Path C:\Tools\Kyklos\DogmaSolutions.Kyklos.Launcher.exe
 - **A download answers 404.** Open `https://github.com/DogmaSolutions/Kyklos/releases` and tell the person what you see. When the person's own browser shows the release but your download answers 404, the repository is not public to you: GitHub answers 404 for a repository a visitor may not see. Ask the person to sign in to GitHub in their browser and download `kyklos-launcher-win-x64.zip` and `SHA256SUMS.txt` from the release page into `C:\Tools\Kyklos` themselves, then run the Check above on those files. Never ask for their GitHub password or token.
 - **`Test-Path` answers `False`.** The zip did not unpack where expected: list `C:\Tools\Kyklos` and unpack it there again.
 - **The signature is not `Valid`.** Stop and tell the person. Do not run the program.
-- **Keep the folder whole.** The program needs the files beside it (`appsettings.json`, `engine`, `Parameters`); never move the program out of its folder. An update unzips a new release over this folder and replaces `appsettings.json`; the person's own settings live in `appsettings.Production.json` (step 4), which no release carries, so an update keeps them.
+- **Keep the folder whole.** The program needs the files beside it (`appsettings.json`, `engine`, `Parameters`); never move the program out of its folder. An update puts a new release in this folder and replaces `appsettings.json`; the person's own settings live in `appsettings.Production.json` (step 4), which no release carries, so an update keeps them.
 
 From here on, the Launcher downloads the Kyklos Bridge itself, at every launch, from the same releases page, and refuses a file whose checksum does not match. Nothing else is installed by hand.
 
@@ -181,7 +180,7 @@ From here on, the Launcher downloads the Kyklos Bridge itself, at every launch, 
 `C:\Tools\Kyklos\appsettings.json` ships with the Launcher and holds the defaults; every update replaces it, so **never edit it**. The person's own settings go in `C:\Tools\Kyklos\appsettings.Production.json` beside it, which holds only the keys that change, in the same layout, and wins over the defaults (the .NET convention `appsettings.<environment>.json`; the environment is `Production` unless the .NET variable DOTNET_ENVIRONMENT or ASPNETCORE_ENVIRONMENT names another; ASPNETCORE_ENVIRONMENT wins when both are set). **A new project with the public Kyklos marketplace needs no such file.** The defaults are:
 
 - `Marketplace` → `RepositoryUrl` empty: the Kyklos Plugin is installed from the public Kyklos marketplace (`https://github.com/DogmaSolutions/Kyklos.git`), which needs no token. Leave `Marketplace` → `TokenName` empty too: a token name without a marketplace address of its own is ignored, and the Check warns about it.
-- `Projects` → `SettingsRoot` empty: the Launcher looks for a project's optional Bridge settings file in its own folder (`C:\Tools\Kyklos\projects\<project>\appsettings.Production.json`), see step 10.
+- `Projects` → `SettingsRoot` empty: only an organisation that keeps its policy layer in a settings folder names one (a relative `Projects` → `PolicyOrganisationLayer` is taken from it).
 - The configurations are kept in `%APPDATA%\KyklosLauncher\configs`, one file per project.
 - The Launcher listens on `http://127.0.0.1:8787`, or on the next free port up to 8796.
 
@@ -189,7 +188,7 @@ Change something only for a reason the person gave:
 
 | Reason | Key (inside `"Launcher"`) | Value |
 |---|---|---|
-| The person keeps Bridge settings files in a folder of their own (for example a Git repository) | `Projects` → `SettingsRoot` | that folder's absolute path, outside every workspace, with every `\` written as `\\` |
+| The person's organisation keeps its policy layer in a settings folder | `Projects` → `SettingsRoot` and `Projects` → `PolicyOrganisationLayer` | the folder's absolute path, outside every workspace, with every `\` written as `\\`; and the layer file's path |
 | Docker Desktop's data or the person's tools are on a BitLocker drive other than the workspace's | `Launch` → `AlwaysUnlockDrives` | the drive letter, for example `D` (the Launcher unlocks the workspace's own drive by itself) |
 
 Write only those keys into `C:\Tools\Kyklos\appsettings.Production.json` with your file-editing tool, inside `{ "Launcher": { ... } }`, creating the file if it does not exist; keep any key already in it.
@@ -211,11 +210,11 @@ Tell the person this when they ask where a setting goes, and follow it yourself.
 - **`C:\Tools\Kyklos\appsettings.json`**: ships with every release, holds the defaults, read at every Launcher start and never written. An update replaces it. Never put a setting there.
 - **`C:\Tools\Kyklos\appsettings.Production.json`**: no release carries it. You create it in step 4 only when the person needs a Launcher setting; the Launcher also writes it at its own start, once per change it has to carry over (values the person had changed in `appsettings.json`, a setting moved to a new name), and never replaces a value already there. A project launch never writes it, a change takes effect at the next Launcher start, and an update keeps it. Every Launcher setting goes here.
 - **The project configurations** (`%APPDATA%\KyklosLauncher\configs`, one file per project): the Launcher creates one in step 8 and rewrites it only when a configuration is saved through its page or API (the previous version kept as `.bak`). A launch only reads it, and an update keeps it.
-- **`projects\<project name>\appsettings.Production.json`** in the settings folder (step 10): being retired. Nobody creates a new one, and you never do: every Bridge setting is a setting of the project's configuration. An existing file is read as an override until Launcher version 0.31 and not read from then on; the Launcher never writes it, and an update keeps it (no release carries it). A file under the former name `bridge.appsettings.json` is still read: the Bridge renames it once to `appsettings.Production.json` in the same folder at its next start and says so; when both are there, the standard file is used and the former one is named in a warning and not read.
+- **`projects\<project name>\appsettings.Production.json`** in the settings folder (step 10): retired. Nobody creates one, and you never do: every Bridge setting is a setting of the project's configuration. A file left from an earlier version (or one under the former name `bridge.appsettings.json`) is no longer applied, and it stops the project's launch while it holds entries the configuration lacks.
 - A list setting never has a non-empty default in the shipped `appsettings.json`: its default lives in the code that reads it and applies when the setting is missing or empty, so a list written in `appsettings.Production.json` replaces the default whole.
 - Not to be edited: the Bridge's own `appsettings.json` in the downloaded Bridge (replaced with every Bridge version) and the dev-container definition the Launcher renders again from the configuration at every launch.
 
-Over time: at the first launch only `appsettings.json` exists; a later Launcher setting creates `appsettings.Production.json` with only that key; an update replaces `appsettings.json` and leaves the other files as they are.
+Over time: at the first launch only `appsettings.json` exists; a later Launcher setting creates `appsettings.Production.json` with only that key; an update replaces `appsettings.json` and leaves the other files as they are. The person updates the Launcher with **Update now** in the notice its page shows when a newer release exists, or by closing it and running `update-kyklos-launcher.bat` in its folder. The updater checks the download against `SHA256SUMS.txt`, keeps a copy of every file it replaces under `.update-backup`, and closes the Launcher without starting it again: start it as in step 7.
 
 ---
 
@@ -576,13 +575,13 @@ try {
 
 **The role is the person's step.** `KYKLOS_BRIDGE_ROLE` (`Project`, the default, or `Infrastructure`): only a person changes it, on the configuration page. The Launcher's API refuses any change of a configuration's role from you (403, naming the setting), in either direction and by any write, including a copy, an import, a restore, a rename or a delete of a configuration with a raised role. When a project needs another role, tell the person which configuration and why, and ask them to choose it on the page and save.
 
-**An existing file is being retired.** A settings file a person made earlier, which still looks like this:
+**An old file is retired.** A settings file a person made for an earlier version, which looks like this:
 
 ```json kyklos-bridge-settings
 { "Bridge": { "Role": "Project" } }
 ```
 
-is read as an override until Launcher version 0.31: what the configuration does not set still comes from it, with a launch warning per entry naming the setting to move it to. From version 0.31 on the file is not read, and a file that still holds entries the configuration lacks stops that project's launch until they are moved. Ask the person to press **Import from the Bridge settings file** on the configuration page (the role moves only when they press it), then to delete the file. The Check reports what is left (`configuration.bridge-settings-file`) and the role in force (`configuration.bridge-role`).
+is no longer applied (since Launcher version 0.31). While it still holds entries the configuration lacks, that project's launch stops. Ask the person to press **Import from the Bridge settings file** on the configuration page (the role moves only when they press it), then to delete the file. The Check reports what is left (`configuration.bridge-settings-file`) and the role in force (`configuration.bridge-role`).
 
 **The change history.** Every change of a configuration is recorded with who made it (the person's login name, or "machine client" for you) and each changed setting; you may read it with `GET /api/audit/config-changes?config=<name>`. Values of secret settings never appear in it.
 
@@ -594,11 +593,11 @@ is read as an override until Launcher version 0.31: what the configuration does 
 
 ## Step 11: the proof signing key
 
-The proof signing key is a secret the Bridge uses to sign the evidence that a story's tests really ran; a story can close only when that evidence is verified with the same key. The agent never gets it. On a computer that has none yet, the Check answers **no** on `keys.proof-signing-key` until a key exists. Only a person logged in on the Launcher's page can create it: the API refuses the request when it carries the per-run key.
+The proof signing key is a secret the Bridge uses to sign the evidence that a story's tests really ran; a story can close only when that evidence is verified with the same key. The agent never gets it. On a computer that has none yet, the first launch creates one, and until then the Check answers a **warning** on `keys.proof-signing-key`, which does not stop the launch. Only a person logged in on the Launcher's page can set, import or export a key: the API refuses the request when it carries the per-run key.
 
-**Ask the person:** open the configuration `hello-world`, find the panel **Proof signing key**, press **Set a new key** and confirm. If their organisation shares one key between computers through a secrets manager, they press **Import from the secrets manager** instead.
+**Ask the person** whether their organisation shares one key between computers through a secrets manager. If it does, they open the configuration `hello-world` before the first launch, find the panel **Proof signing key** and press **Import from the secrets manager** (section 4.5 of [Installing and configuring Kyklos](INSTALL_AND_CONFIG.md#45-the-proof-signing-key-and-sharing-it-between-workstations) says how the Launcher reaches that manager). If it does not, nothing is needed; they may press **Set a new key** now to clear the warning.
 
-**Check:** in step 12, `keys.proof-signing-key` answers yes, with a fingerprint (`sha256:` and 16 letters and digits). The key itself is never shown.
+**Check:** in step 12, `keys.proof-signing-key` answers yes, with a fingerprint (`sha256:` and 16 letters and digits), or the warning above when no key was set. The key itself is never shown.
 
 ---
 
@@ -636,7 +635,7 @@ The person can do the same with **Check** on the configuration, then **Copy repo
 | `host.disk-unlocked` | no: the workspace's drive is locked | unlock the drive (BitLocker) | person |
 | `policy.corporate-template` | no, and it cannot be forced: a Corporate policy file still holds the sample's blanks | fill in the blanks, or remove the Corporate policy from the configuration's **Policy** tab | person |
 | `tokens.api-in-container` | no or warning: `KYKLOS_API_TOKEN_IN_CONTAINER` is set | remove that setting (the examples never set it) | agent |
-| `configuration.bridge-settings` | warning: the built-in default, or a file that is not versioned | nothing for a new project (step 10). A "no" means a file inside the workspace or with a wrong content: move or correct it | agent |
+| `configuration.bridge-settings` | warning: the built-in default, or an old settings file that is not versioned | nothing for a new project (step 10). A "no" means a file inside the workspace or with a wrong content: move or correct it | agent |
 | `configuration.agent-arguments` | always shows the arguments the agent starts with and what each flag means; warning when `KYKLOS_AGENT_ARGUMENTS` (or the host-wide default) switches the permission checks off | nothing for a new project (the field stays empty, free text). To keep some checks, enter `--permission-mode acceptEdits`; keep `--dangerously-skip-permissions` only when the person accepts that the agent then acts without any confirmation | person decides |
 | `configuration.session-settings` | no: settings do not reach the session | update the Launcher; the finding names the settings | agent |
 | `configuration.standards-drift` | warning: the workspace's `.claude/standards.env` disagrees with the configuration, or declares an unknown or contradicting model, `KYKLOS_REPO_SHAPE=companion` without a topology, or nothing while the workspace holds a nested source | decide which value is right and make the two agree; for a missing topology, run the repository-model interview, commit the file and push it to the default branch, where a story close reads it ([troubleshooting](TROUBLESHOOTING.md#story-close-blocked-a-companion-that-declares-no-topology)) | person decides, agent |
@@ -653,7 +652,7 @@ The person can do the same with **Check** on the configuration, then **Copy repo
 | `projects.resolves.kyklos_push_repo_url`, `projects.resolves.kyklos_companion_push_repo_url` | no: not a repository address | use the clone address exactly as GitLab shows it (ending in `.git`) | agent |
 | `push.dry-run.kyklos_push_repo_url`, `push.dry-run.kyklos_companion_push_repo_url` | no: GitLab refuses the push | add the agent's user to that project with the Developer role; check the token's scopes | person |
 | `repositories.marketplace` | no: the marketplace cannot be read | leave `Marketplace` → `RepositoryUrl` and `KYKLOS_MARKETPLACE_URL` empty for the public one; check the network | agent |
-| `keys.proof-signing-key` | no: this computer holds no key | step 11 | person |
+| `keys.proof-signing-key` | warning: this computer holds no key yet, and the first launch creates one; no: the key cannot be created, or differs from the shared one | step 11 | person |
 | `configuration.continue-guard-scope` | warning: neither a continue-guard scope nor `STORY_GITLAB_PROJECT` is set, so the stop rule derives its scope at run time from the one story project the Bridge serves, and stops the agent once per session if the Bridge serves none or several (yes with a note when the story project is the scope by default) | set `STORY_GITLAB_PROJECT` (step 8), or a `CONTINUE_GUARD_*` scope | agent |
 | `capability.stories` | no: `STORY_BACKEND` is not chosen | set it (step 8) | agent |
 | `capability.bridge-tests` | warning: builds run inside the container | set `BUILD_EXECUTION` to `bridge` | agent |
@@ -752,11 +751,11 @@ Every refusal and warning a new project can meet, from the Launcher's configurat
 | `<setting> is set but has no effect because <controller> is <value>.` (warning) | a setting of another layout (for example `KYKLOS_SOURCE_DIR` in the internal layout) | remove it |
 | `KYKLOS_ENV lists names the configuration does not hold` (warning) | an old forwarding list | remove those names, or the whole `KYKLOS_ENV` (not needed) |
 | `Project <name> runs on the built-in default bridge settings` (warning) | no Bridge settings file, which is normal | nothing (step 10) |
-| `The bridge settings file <path> is not under version control` or `The bridge settings file <path> has changes that are not yet recorded` (warning) | an old Bridge settings file outside Git, changed, or not pushed | ask the person to import its entries and delete it (step 10) |
+| `The bridge settings file <path> is not under version control` or `The bridge settings file <path> has changes that are not yet recorded` (warning) | an old Bridge settings file is still there | ask the person to import its entries and delete it (step 10) |
 | `The bridge settings file <path> is no longer read ... but it still holds entries the configuration lacks` (launch refused) | a retired Bridge settings file with entries the configuration lacks | ask the person to press Import from the Bridge settings file, or to delete the file (step 10) |
 | `The bridge settings file <path> is inside <folder>, which the agent's container can write` | the file or the settings folder lies inside the workspace or an extra folder | move it, or set `Projects` → `SettingsRoot` to a folder outside (step 4) |
 | `the built-in default cannot be used: the place <path> ... is inside <folder>` | the Launcher's settings folder lies inside the workspace | install the Launcher outside the workspace, or set `Projects` → `SettingsRoot` |
-| `The bridge settings file <path> has an unknown section` or `The bridge settings file <path>: <key> holds what looks like a secret value` | a mistake in the file | correct the file (step 10) |
+| `The bridge settings file <path> has an unknown section` or `The bridge settings file <path>: <key> holds what looks like a secret value` | a mistake in an old Bridge settings file | ask the person to correct or delete the file (step 10) |
 | `Launch refused: the bridge port of project '<a>' ... is also the bridge port of project '<b>'` | two project names lead to the same port | rename one of the two projects |
 | `The read token name <name> is ignored: no plugin marketplace address is set` (warning) | a marketplace token without a marketplace of its own | empty `Marketplace` → `TokenName` and `KYKLOS_MARKETPLACE_TOKEN_NAME` |
 | `The workspace still uses names from before the rename` | a workspace copied from an older Kyklos project | press **Convert** on the configuration, commit the change, launch again |

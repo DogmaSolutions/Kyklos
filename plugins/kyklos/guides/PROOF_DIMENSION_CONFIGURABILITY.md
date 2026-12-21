@@ -86,7 +86,7 @@ In words:
   Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) is where a second agent checks that those tests really prove what the
   row claims.
 
-Two [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) of the [Kyklos Plugin](HOOKS_AND_SKILLS.md) push the code itself toward good configuration before the proof is
+Two [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides) of the [Kyklos Plugin](HOOKS_AND_SKILLS.md) push the code itself toward good configuration before the proof is
 ever written:
 
 - **The standard-configuration guard** (`kyklos-standard-config-guard`) refuses an edit that writes a whole,

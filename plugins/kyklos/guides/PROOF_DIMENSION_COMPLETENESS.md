@@ -129,8 +129,8 @@ flowchart TD
    as a metric key is written, with a warning: the close counts only metric keys, so the warning names each key to add and
    the evidence the draft holds for it (for example `R1 (review): <link to the review round that checked it>`), or says the
    draft holds none.
-6. **The close.** [`story close <id>`](WORKFLOW.md#how-the-close-checks-the-rules) (the Bridge verb `story_close`) and the plugin's [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) (which reaches the Bridge's
-   `proof_validate` through the [`hook_event`](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) verb) run the same gates: every required row present exactly once and none
+6. **The close.** [`story close <id>`](WORKFLOW.md#how-the-close-checks-the-rules) (the Bridge verb `story_close`) and the plugin's [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) (which asks the
+   Bridge's `proof_validate`, see [How a hook decides](HOOKS_AND_SKILLS.md#how-a-hook-decides)) run the same gates: every required row present exactly once and none
    UNPROVEN; real evidence text in every row; every `AC` item cited inside a formal `<kbd>AC1 (tool):</kbd>` label of the
    Completeness row, prose not counting; every declared item cited as a metric key in some PROVEN row; the specification
    complete, with no template placeholder left; the cited deliverable merged on the remote ([Remote Truth](WORKFLOW.md#rule-1-the-deliverable-is-on-the-remote-and-merged)). Every finding is
@@ -144,8 +144,8 @@ uses to read the remote and to write the proof note stays on the host; the agent
 **What a failure causes.** A record or review token that does not verify counts as absent: its items are uncovered, and the row
 stays UNPROVEN until a new draft is made from real evidence. Without a signing key, the record is stored unsigned, and every
 unsigned record counts together, so a planted record can only add refusals, never remove one. When the Bridge does not answer at
-a Stop, the Stop goes through with a message, a trace of the unjudged Stop is kept in the container, and the Stop rules run on
-the next Stop the Bridge answers; a raw close of the issue or a raw write of a [proof table](PROOF.md#the-proof-table-1) is refused before it runs.
+a Stop and this session closed a story, the Stop is refused: the message names the story whose proof cannot be judged and asks to
+start the Bridge, and the next Stop asks again. Stories closed earlier do not hold the session; a raw close of the issue or a raw write of a [proof table](PROOF.md#the-proof-table-1) is refused before it runs.
 
 **Impact on the user.** None in the normal case: the agent fills the missing evidence and drafts again. A person is needed only
 to waive a gap on purpose (see [When it is not pertinent](#when-it-is-not-pertinent)).

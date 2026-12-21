@@ -8,11 +8,10 @@ Kyklos is installed **per computer**: each person runs their own [Kyklos Launche
 
 Most prominent first. Each one is a property of the product today; the way to live with it is given beside it.
 
-1. **The proof signing key is per computer by default.** The tool tokens, the adversarial-review tokens and the content ledger lines a Bridge signs verify only with the key that signed them, so evidence made on one computer does not verify on a teammate's. **Handle it:** set up one shared key in a secrets manager from day one: one person presses **Export to the secrets manager**, every computer switches its key source to `secrets-manager` (or presses **Import from the secrets manager**), and everyone checks that the panels show the same fingerprint (see [below](#a-story-that-moves-between-computers)).
+1. **The proof signing key is per computer by default.** The tool tokens, the adversarial-review tokens and the content ledger lines a Bridge signs verify only with the key that signed them, so evidence made on one computer does not verify on a teammate's. **Handle it:** set up one shared key in a secrets manager from day one: one person presses **Export to the secrets manager**, everyone else presses **Import from the secrets manager**, and everyone checks that the panels show the same fingerprint (see [below](#a-story-that-moves-between-computers)).
 2. **Proof evidence stays on the computer that made it.** The content ledger lives in each Bridge's state folder and is never shared. **Handle it:** let the branch's CI pipeline measure the change (every Bridge folds a pipeline's reports into its own ledger); otherwise closing a teammate's story means running once the tests that cover its changed lines (only those, not the whole suite); with a shared key, a coverage receipt already posted on the story can be imported instead.
 3. **The project values are entered per Launcher.** Each computer keeps its own configuration, and a change on one does not reach the others. **Handle it:** keep the team's exported configuration file in one shared private place (for example the companion repository or a private team repository; not a public source repository, because it names folders and settings of a person's setup), import it, and hand over a new export after every change (see [below](#handing-over-the-configuration)).
-4. **The Bridge settings file lives on each computer.** **Handle it:** keep it in a Git repository, commit and push every change, and have each person pull their clone; the Launcher warns while a clone differs from its upstream copy.
-5. **Own Lane keeps agents off each other's stories.** A teammate's agent cannot change a story assigned to you. **Handle it:** reassign the story in GitLab before a teammate's agent takes it over (see [below](#who-works-on-what-own-lane)).
+4. **Own Lane keeps agents off each other's stories.** A teammate's agent cannot change a story assigned to you. **Handle it:** reassign the story in GitLab before a teammate's agent takes it over (see [below](#who-works-on-what-own-lane)).
 
 ## What the team shares
 
@@ -22,8 +21,7 @@ Most prominent first. Each one is a property of the product today; the way to li
 | **Stories, epics, proofs, reviews and risk registers** | the GitLab story project ([GitLab storage](STORAGES.md#gitlab-storage-the-ssot-for-team-projects)) | GitLab is the single source of truth: everyone sees the same backlog, and the evidence a close needs is posted where every team member can read it. The `Stories/` folder in the workspace is only a copy generated from GitLab |
 | **Pipelines and merge requests** | the GitLab projects of the source (and the companion) | every agent follows the same pipelines and merges only through them (see [CI](CI.md) and [Git](GIT.md)) |
 | **The Corporate policy** (Level 1) | a Git repository named by `KYKLOS_CORPORATE_POLICY_URL` (with its branch, path and token name, see [Policy levels](POLICY_LEVELS.md#settings)) | each Launcher reads it on its own computer at every launch, so a change pushed once reaches every person's next launch. The alternative, a local file (`Launcher:Projects:PolicyOrganisationLayer`), exists on one computer only |
-| **The Bridge settings file**, when the project needs one | a Git repository that each person clones on their computer and names as the Launcher's settings folder (`Launcher:Projects:SettingsRoot`), holding `projects/<project name>/appsettings.Production.json` (formerly `bridge.appsettings.json`, which the Bridge renames) (see section 6.1 of [Installing and configuring Kyklos](INSTALL_AND_CONFIG.md)) | the file decides what the agent may reach, so a change to it should be recorded and reviewed. The Launcher warns (never refuses) when the file is not committed, has local changes or differs from its upstream copy |
-| **The proof signing key** (optional) | one entry in a secrets manager every team member's Bridge can read (`KYKLOS_PROOF_KEY_SOURCE=secrets-manager`) | evidence signed by one Bridge verifies only with the same key. With one shared key, a story proven on one computer can close on another (see [below](#a-story-that-moves-between-computers)) |
+| **The proof signing key** (optional) | one entry in a secrets manager that every team member's Launcher can read (`Launcher:Secrets` in its settings), imported into each computer | evidence signed by one Bridge verifies only with the same key. With one shared key, a story proven on one computer can close on another (see [below](#a-story-that-moves-between-computers)) |
 | **The project values of the configuration** | agreed by the team, handed over as an exported configuration file (see [below](#handing-over-the-configuration)) | the GitLab address, story project, CI project, push addresses, topology, source folder, story store, secrets mode and build channel describe the project, not the person, so they are the same for everyone |
 
 ## What stays personal
@@ -69,8 +67,7 @@ The coverage evidence a close needs is signed by the Bridge that ran the tests, 
 |---|---|
 | Project files (`CLAUDE.md`, `.claude/standards.env`) | when they pull the repository. If the configuration's values disagree with the committed `.claude/standards.env`, the **Check** warns (`configuration.standards-drift`) |
 | Corporate policy | at each person's next launch; when the repository cannot be read, the Launcher uses its last good copy and says so ([details](POLICY_LEVELS.md#when-the-repository-cannot-be-read)) |
-| Bridge settings file | when each person pulls their clone of the settings repository; until then their Launcher warns that the file differs from its upstream copy |
-| Shared proof signing key | at each Bridge's next start |
+| Shared proof signing key | when each person presses **Import from the secrets manager** again, at the next start of their Bridge |
 | Stories and proofs | at once: they are read from GitLab |
 
 ## Set up a project for a team
@@ -78,9 +75,8 @@ The coverage evidence a close needs is signed by the Bridge that ran the tests, 
 1. Use the **GitLab story store**, and add each team member's agent user to the story project (and in a companion topology to the source project) with the Developer role.
 2. Choose the [topology](TOPOLOGIES.md) and launch once, then commit and push the project files the first launch wrote (`CLAUDE.md`, `.claude/standards.env` and the others it lists).
 3. If your organisation has a Corporate policy, keep it in a Git repository and set `KYKLOS_CORPORATE_POLICY_URL` (see [Policy levels](POLICY_LEVELS.md)).
-4. If the project needs a Bridge settings file, keep it in a shared place outside every workspace (for example a Git repository every member pulls), and use the same project name everywhere: the folder name under `projects/` must equal it.
-5. If stories should close from any team member's computer, share the proof signing key through a secrets manager (**Export to the secrets manager**).
-6. **Export** the configuration and give the file to the team, with the list of personal values each person must set.
+4. If stories should close from any team member's computer, share the proof signing key through a secrets manager (**Export to the secrets manager**).
+5. **Export** the configuration and give the file to the team, with the list of personal values each person must set.
 
 ## Join a team project
 
@@ -88,9 +84,8 @@ The coverage evidence a close needs is signed by the Bridge that ran the tests, 
 2. Get your own agent user on GitLab, added to the project by the team, and create its tokens (story token, push token).
 3. Clone the project's repositories into your workspace folder; the team's project files come with the clone.
 4. **Import…** the team's exported configuration, then set your own values: workspace folder, extra folders, agent arguments, the agent's name, the commit author and the names of your credentials. Store your tokens under those names.
-5. If the team keeps a Bridge settings repository, clone it and name your clone in `Launcher:Projects:SettingsRoot`.
-6. If the team shares the proof signing key, set the key source to `secrets-manager` (or press **Import from the secrets manager**) **before the first launch**.
-7. Press **Check**, fix what it names, and launch.
+5. If the team shares the proof signing key, name the team's secrets manager in the Launcher's settings and press **Import from the secrets manager** **before the first launch**.
+6. Press **Check**, fix what it names, and launch.
 
 ## Related pages
 

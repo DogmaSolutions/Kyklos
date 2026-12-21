@@ -7,7 +7,7 @@ From an idea to a merged, proven change, every step below is either done by a to
 > **[✨ Start]** → (1) Requirements & (2) Design → (3) Implementation → (4) Testing → (5) Deployment & (6) Review → **[🎉 Close]**
 
 
-**Kyklos behaviour and underlying rules change to fit the needs of the story kind, the project topolology, and many other parameters**.
+**Kyklos behaviour and underlying rules change to fit the needs of the story kind, the project topology, and many other parameters**.
 
 While the phases *(1) Requirements*, *(2) Design* and *(3) Implementation* are almost identical for all scenarios, the phases *(4) Testing*, *(5) Deployment* and *(6) Review* are handled differently to
 guarantee the maximum level of trust in the final result for that specific scenario.
@@ -22,9 +22,8 @@ guarantee the maximum level of trust in the final result for that specific scena
 
 Before we start, let's clarify some terms used in the diagrams below:
 
-- [**Code coverage**](https://en.wikipedia.org/wiki/Code_coverage) counts which lines the tests executed. Kyklos judges the lines the story itself changed, measured on the real host, and also refuses
-  a change that lowers the coverage of a file it
-  touches. Coverage is treated as a floor; whether the tests can actually fail is checked separately.
+- [**Code coverage**](https://en.wikipedia.org/wiki/Code_coverage) counts which lines the tests executed. Kyklos judges the lines the story itself changed, measured on the real host or in CI:
+  the share of them a passing test ran must reach the story's floor. Coverage is treated as a floor; whether the tests can actually fail is checked separately.
 - [**CRAP score**](https://testing.googleblog.com/2011/02/this-code-is-crap.html) (Change Risk Anti-Patterns) combines a method's complexity with how well it is tested:
   `CRAP = complexity² × (1 − coverage)³ + complexity`, with coverage expressed as a fraction between 0 and 1. A simple, well-tested method scores low; a
   complex, untested one scores very high. Any method above the project's ceiling (for example 35) fails the gate, so complex code has to be either simplified or tested.
@@ -76,7 +75,7 @@ This page explains the rules the close applies, which rows of the [Proof Table](
 
 ## The cardinal rules the workflow applies
 
-The workflow is enforced by [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge), [skills](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) and driven through the [`Kyklos Bridge`](COMPONENTS.md), which **checks every rule below mechanically**. A fact the Bridge cannot read (the remote does not answer, a history cannot be read)
+The workflow is enforced by [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides), [skills](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) and driven through the [`Kyklos Bridge`](COMPONENTS.md), which **checks every rule below mechanically**. A fact the Bridge cannot read (the remote does not answer, a history cannot be read)
 refuses the close: it is never read as "fine". The only way past rules 1 to 4 (below) is an [*override label*](#the-owners-proof-override-label) that a **person** applies on the story (see [Overrides](#overrides) for every kind of override), and that override is recorded; the conditions
 listed under *Other close conditions* cannot be overridden at all.
 
@@ -166,9 +165,9 @@ flowchart TD
 - **What a failure causes.** A refused close changes nothing: the story stays open in its phase, the refusal names every finding, and the [Stop rules](HOOKS_AND_SKILLS.md#forced-productivity) keep the agent working on it (an open story is open work). A token that no longer matches (a file changed after it was measured) needs a new measurement; a deliverable not yet merged needs the merge; a missing review needs a review.
 - **Draft the proof before the final review.** The agent drafts the [Proof Table](PROOF.md) on the pushed branch before it asks for the final [adversarial review](ADVERSARIAL_REVIEW.md). The draft names every use case or other item of the specification that no test names yet, so the missing test is written while the code still moves and goes into the same review round, instead of turning up at the close.
 - **A use case is proved only by a test that names it** (in a story that has tests; a documentation, analysis or data-only story keeps its tool receipt). A test run, a green pipeline or a record of a run on the host never replaces that test, because none of them says which test exercised the use case. A run in the real environment is welcome extra evidence on top of the named test, never instead of it.
-- **What the user does.** Usually nothing: the agent fixes what the findings name. A person is needed for an item only a person can check, which the owner confirms by [ticking a note](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked), and for a genuine exception, through the owner's [override label](#the-owners-proof-override-label), never through a switch the agent sets. The agent offers the user only options the close can read: for a review that still has findings, one more review round or the override label, never "accept the review as it is" or "cite the run instead", which the close would refuse after the user agreed.
+- **What the user does.** Usually nothing: the agent fixes what the findings name. A person is needed for an item only a person can check, which the owner confirms by [ticking a note](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked), and for a genuine exception, through the owner's [override label](#the-owners-proof-override-label), never through a switch the agent sets. The agent offers the user only options the close can read: for a review that still has findings, one more review round, [a note that settles one finding](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) (moved to an open story, fixed in a named commit, or accepted by the owner's tick), or the override label; never "accept the review as it is" or "cite the run instead", which the close would refuse after the user agreed.
 
-The repository the rules judge is always the **item's own** repository: the Bridge maps the repository's origin address to one of the projects it serves (a renamed project's old address is accepted with a warning that names the command to repoint it). A command run in a repository the Bridge does not serve (a scratch clone, another team's repository) is **not judgeable**: the story rules are skipped for it with a named notice ("not judgeable here: story rules not checked"), recorded in the audit log, and never reported as passed.
+The repository the rules judge is always the **item's own** repository: the Bridge maps the repository's origin address to one of the projects it serves (a renamed project's old address is accepted with a warning that names the command to repoint it). A command run in a repository the Bridge does not serve (a scratch clone, another team's repository) is **not judgeable**: the Bridge answers `PROJECT-NOT-JUDGEABLE` or `PROJECT-NOT-SERVED` and never judges it as another project. A rule that needs the Bridge's answer to decide, such as arming a merge request or merging on a green pipeline, then refuses and says why.
 
 ## Design reviews: what they check, when they block
 
@@ -256,12 +255,12 @@ This section lists **every** kind of override the product offers, from the stron
 | [Narrower `<dimension>-proof-override` and `<metric>-proof-override` labels](#narrower-override-labels-one-dimension-or-one-metric) | the findings of one proof dimension, or of one Test Discipline metric, of one story | a person other than the closing agent | a label on the story, plus an `Override cause:` line | while the label stays on the story | the tracker's label history, the cause line, the close's answer, `override_audit` |
 | [`push-override` and `merge-override` labels](#the-push-override-and-merge-override-labels) | the push rule, or the merge-on-green rule, for one story's branch | a person other than the agent | a label on the story | while the label stays on the story | the tracker's label history; the answer names it |
 | [`proof-grandfather` label](#the-proof-grandfather-label) | the format rules of a migrated, historical close | a person other than the agent | a label on the story | permanent for that story | the tracker's label history |
-| [The owner's tick on a tool-limit note](#the-owners-tick-on-a-tool-limit-note) | the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) evidence of one story, when the host cannot measure the trunk base | an owner account | ticking the note's accept box | while the story's files stay as measured | the note, its edit record, the named cause |
-| [One-shot override markers](#one-shot-override-markers) | one refusal of one rule, for one command | the agent itself | `override-marker.sh set <name> <scope>` | one use, at most 10 minutes | the answer that spent it, the [Bridge](COMPONENTS.md#kyklos-bridge)'s override record |
+| [The owner's tick on a note](#the-owners-tick-on-a-note) | one finding of an [adversarial review](ADVERSARIAL_REVIEW.md) the owner accepts, or one item only a person can check | an owner account | ticking the note's box | that finding of that review round; for an item, until the delivered work is pushed again | the note and the tracker's record of who ticked it |
+| [One-shot override markers](#one-shot-override-markers) | one refusal of one rule, for one command | the agent itself | `override-marker.sh set <name> <scope>` | one use, at most 10 minutes (`automerge-coverage-ok` holds longer, see below) | the message of the hook that spent it, in the session transcript |
 | [Inline escapes](#inline-escapes-for-raw-api-writes) | the raw-write rules for an existing issue or a proof note | the agent itself | `AGENT_MSG_RAW_OK=1` or `PROOF_RAW_OK=1` on the command | one command | the escape audit log |
 | [Greppable opt-out switches](#greppable-opt-out-switches) | a whole check, for one project | the person (the agent only after the person confirms) | a line in `.claude/standards.env`, or the [launcher](COMPONENTS.md#kyklos-launcher) configuration | until the line is changed back | Claude Code's confirmation dialog, an audit note on the story |
 | [The owner's Proof Discipline](#the-owners-proof-discipline) | a dimension or a threshold of one story | the project owner | editing the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline) section | that story | the Bridge's signed copy; the row shows the change |
-| [Bridge owner settings](#bridge-owner-settings) | proof rules for every story the Bridge serves | the person who owns the host | the Bridge settings file, or the launcher configuration | until changed back | the settings file, and its history where the organisation keeps one |
+| [Bridge owner settings](#bridge-owner-settings) | proof rules for every story the Bridge serves | the person who owns the host | the project's configuration in the Launcher, or the environment of a Bridge started by hand | until changed back | the configuration's change history |
 | [Launcher opt-outs](#launcher-opt-outs) | a launch or Bridge start check | the person at the launcher | the launcher configuration or its `appsettings.Production.json` | until changed back | the launch output, the Bridge or launcher log |
 
 ```mermaid
@@ -280,19 +279,22 @@ flowchart TD
     Q2 -->|"a threshold of one story"| PD["The owner edits the<br/>story's Proof Discipline"]
     L1 --> T["The trace stays on the story"]
     L2 --> T
-    M --> T2["The answer names the spent<br/>override, the Bridge records it"]
+    M --> T2["The hook's message names<br/>the spent override"]
     S --> T3["An audit note is posted on<br/>the story being worked"]
     PD --> T4["The Proof Table row shows old<br/>value, new value, who and when"]
 ```
 
 ### How an override reaches a rule
 
-Every rule of the plugin runs inside the [Bridge](COMPONENTS.md#kyklos-bridge). Claude Code calls **one** small [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) per event (before a tool call, after it, when the agent wants to stop, when a session starts, when the person
-sends a prompt); that hook, `plugins/kyklos/hooks/kyklos-event.sh`, sends the event and a few facts only the container can see (the repository's branch, status and remotes, the project's
-[`.claude/standards.env`](#greppable-opt-out-switches), a fixed list of switch values, never a secret) to the Bridge's `hook_event` verb, and turns the answer into Claude Code's format. The Bridge reads the command once,
-with one command parser, runs every rule that applies to it, and answers with one verdict that names every refusing rule (see [Hooks and skills](HOOKS_AND_SKILLS.md)).
+The rules are enforced in two places, and an override is read where the rule is:
 
-An override is applied in **two phases**, so it is never wasted:
+- **In the container, by hooks.** The plugin registers many separate [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides) (`plugins/kyklos/hooks/hooks.json`), each with its own rule. Claude Code runs all those that match an
+  event (before a tool call, after it, when the agent wants to stop, when a session starts, when the person sends a prompt). Each hook decides by itself and asks the
+  [Bridge](COMPONENTS.md#kyklos-bridge) only for a fact the Bridge holds: a pipeline's state, a merge request, the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) verdict, a story.
+- **In the Bridge, by the close.** `story close` and the other story verbs apply the [close gates](#how-the-close-checks-the-rules), and read the owner's label on the story at that moment.
+
+A one-shot marker belongs to one hook's rule. The hook looks for it only when it would otherwise refuse, so a marker is not spent by a command its rule accepts anyway. Each hook decides
+alone, though: when **another** rule refuses the same command, the marker of the first one is already spent and must be set again for the next try.
 
 ```mermaid
 ---
@@ -301,24 +303,38 @@ config:
 ---
 sequenceDiagram
     participant Agent
-    participant Hook as kyklos-event.sh
-    participant Bridge as Bridge hook_event
-    Agent->>Hook: tool call, for example git push
-    Hook->>Bridge: event plus container facts
-    Bridge->>Bridge: 1. Judge: every applicable<br/>rule decides, and names the<br/>override that would lift<br/>its own refusal
-    Bridge->>Bridge: 2. Commit: overrides are spent<br/>only if the final verdict lets<br/>the call through
-    alt every refusal lifted by its own override
-        Bridge-->>Hook: allow, naming each override spent
-        Hook-->>Agent: the command runs
-    else another rule still refuses
-        Bridge-->>Hook: deny, every reason, the<br/>overrides kept for the next try
-        Hook-->>Agent: the command does not run,<br/>nothing was spent
+    participant A as Hook of rule A
+    participant B as Hook of rule B
+    participant Bridge
+    Agent->>A: tool call, for example git push
+    Agent->>B: the same tool call
+    A->>A: would refuse, finds its<br/>marker and spends it
+    A-->>Agent: passes, naming the spent marker
+    B->>Bridge: asks for a fact, when<br/>its rule needs one
+    Bridge-->>B: the fact, or no answer
+    alt rule B is satisfied
+        B-->>Agent: passes: the command runs
+    else rule B refuses
+        B-->>Agent: refuses: the command does not run,<br/>and rule A's marker is spent
     end
 ```
 
-If the Bridge does not answer at all (it is stopped, unreachable, too old, or answers for another project), there is no rule to override: every tool call is refused with the message
-"the bridge did not answer (cause)", a Stop is let through so the session can end, and that **unjudged Stop** is recorded and reported on the next answered event, when the [Stop rules](HOOKS_AND_SKILLS.md#forced-productivity) run once
-more. There is no switch that turns the hook off; the only way to run without the Bridge is to uninstall the plugin.
+**When the Bridge does not answer,** each hook behaves in its own way. A rule that reads only the command or the local repository (the [GitFlow](https://nvie.com/posts/a-successful-git-branching-model/) branch rules, the commit message, the critical-path `rm`) works as usual.
+The rules that need a fact do this:
+
+| Rule | Without the Bridge's answer |
+|---|---|
+| Arming or merging a merge request | refused, when the rule needs the merge request, its project or its Test Discipline verdict from the Bridge |
+| Merging a story branch locally on a green pipeline | refused: a pipeline that cannot be read is never read as green |
+| Closing a story issue through the raw API | refused as "cannot verify" |
+| A commit on a story branch, when the check that its story is adopted fails for a passing reason (a network error) | allowed, with a warning; a refused token or an unknown issue refuses the commit |
+| A feature-scale commit, when neither the container nor the Bridge can read the stories | refused; `story-start-ok` lifts it once |
+| The end of a turn, for a story this session closed whose proof the Bridge must judge | refused: start the Bridge and stop again |
+| The end of a turn, when neither the container nor the Bridge can read the stories | refused; `backlog-ok` lifts it once |
+| The end of a turn, when the open work itself cannot be read | the open-work rule lets the agent stop and says so |
+| The end of a turn with work known to be open | refused with the message that the Bridge is down: get it restarted, or stop and tell the person. The hook keeps trying for 10 seconds by default before it calls the Bridge down, and names a slow Bridge apart from a stopped one |
+
+Builds, tests, `story close` and every other Bridge verb are not possible until the Bridge answers again.
 
 ### The owner's `proof-override` label
 
@@ -336,7 +352,7 @@ agent account (for example a privileged [Infrastructure session](INFRASTRUCTURE_
 
 1. **the agent names the cause** of the gap (the Named Cause rule), in a note or in the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) row, with a line that starts with `Override cause:`. Either:
    - `Override cause: <reference>`, naming the **open** story or triage item that removes the cause of the gap. It must not be the story itself and it must be a story or a triage item; a story must mention the overridden story in its description or in a note (a link between the two counts), while an open triage item needs no mention. Who created the item and who wrote the line or the mention play no part, so the agent creates the item and writes both; or
-   - `Override cause: accepted <figure>%`, for a genuine gap that no open item will remove, at a figure no higher than the story measured. The agent writes it too, in a note or in the Test Discipline row: the Bridge checks neither its author nor whether its note was edited, because the label is the authority and the figure is read as it stands at the close and can never exceed what the story measured.
+   - `Override cause: accepted <figure>%`, for a genuine gap that no open item will remove, at a figure no higher than the story measured. The agent writes it too, in a note or in the Test Discipline row: the Bridge checks neither its author nor whether its note was edited, because the label is the authority and the figure is read as it stands at the close and can never exceed what the story measured. A story whose kind measures no coverage (documentation, analysis, operations) writes `Override cause: accepted`, with no figure.
 2. **the owner applies the `proof-override` label.** The label is the authority of the override, so this is the one step the agent asks the owner for, pointing to the cause line and the gap it covers.
 
 A label with no valid cause waives nothing, and the refusal says why ("the owner's proof-override label is on the story, but it waives nothing yet: ..."). The rule lives in
@@ -413,7 +429,7 @@ without a successful pipeline.
 
 **How long.** While the label stays on the story. Remove it once the exceptional push or merge is done.
 
-**Audit.** The label history; the answer says "ALLOWED by a user-applied 'push-override' label".
+**Audit.** The label history; the answer says "ALLOWED by a USER-applied 'push-override' label on the story issue" (or `'merge-override'`).
 
 **Use case.** A project session without push rights must publish a story branch today, the [push-authorised session](INFRASTRUCTURE_SESSION.md) is down, and the owner decides the agent may push this one branch.
 
@@ -429,21 +445,24 @@ push-authorised session, see [Git](GIT.md)).
 table format, no "shown in the reply" check). An UNPROVEN row and a missing proof still refuse. **Who:** a person, with the same authorship check as above. **How:** apply the label. **How long:**
 permanently, for that story. **Audit:** the label history. **Use case:** importing a backlog of finished stories from a previous system. **Do not use it** for new work.
 
-### The owner's tick on a tool-limit note
+### The owner's tick on a note
 
-**What it overrides.** The [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) evidence of one story when the host cannot measure the trunk base the story is judged against (for example because that base no longer builds). A
-green test run of the story is then posted by the [Bridge](COMPONENTS.md#kyklos-bridge) as a **tool-limit note** on the story, with a box to tick.
+**What it settles.** Two things a machine cannot decide, each through a note on the story with one box to tick:
+
+- **One finding of an adversarial review** that the owner accepts as it is. The note's first line is `Finding F<n> of review round <r> accepted`, followed by the box `- [ ] accept this finding`.
+- **One item only a person can check**, which the specification marks `(real environment: person)`. The note starts with `Owner check <item>: <what there is to see>`, followed by the box
+  `- [ ] I saw this`.
 
 **Who.** Only an account listed in [`Agile:Acceptance:OwnerAccounts`](#bridge-owner-settings) (empty by default, which accepts nothing). A tick by an agent account counts for nothing.
 
-**How.** The owner ticks the note's accept box and changes nothing else. The Bridge reads the note back through the tracker's own edit record: the last edit must be by an owner account, after
-the note was posted, with the body unchanged apart from the tick. The story's Test Discipline row then cites the note. Like every override, it also needs an [`Override cause:`](#the-owners-proof-override-label) line.
+**How.** The agent posts the note; the owner ticks its box. The [Bridge](COMPONENTS.md#kyklos-bridge) reads from the tracker's own record who edited the note last, and that must be an owner account.
+[Completeness](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) explains what each note covers.
 
-**How long.** While the story's files stay as the run measured them; a later change needs a new run.
+**How long.** An accepted finding is that finding of that review round. An owner check must be newer than the last push of the delivered work, so a later change needs a new check.
 
-**Audit.** The note, its edit record and the cause line stay on the story. The rule lives in `bridge/src/KyklosBridge/ToolLimitAcceptance.cs`.
+**Audit.** The note and the tracker's record of its edits stay on the story.
 
-**Do not use it** for a story whose tests simply fail or do not cover the change: a retry or a test is the fix, and the Bridge does not offer the note in those cases.
+**Do not use it** to accept a real defect because fixing it takes time: fix it, or move it to an open story.
 
 ### One-shot override markers
 
@@ -459,14 +478,18 @@ lifted this way.
 bash plugins/kyklos/hooks/lib/override-marker.sh set <name> <scope>
 ```
 
-`<scope>` is the repository the override is meant for (its top folder), or `global` for a rule that is not about one repository. The command is a front for the [Bridge](COMPONENTS.md#kyklos-bridge) verb
-`override_set` (name, scope, reason), which binds the marker to **the agent that set it** (taken from the session, never from the command line) and to that scope. Then the agent repeats the
+`<scope>` is the repository the override is meant for (its top folder), or `global` for a rule that is not about one repository. The command writes a small file in
+the container's Kyklos state folder, bound to **the agent that set it** (taken from the session, never from the command line) and to that scope. Then the agent repeats the
 command.
 
-**How long.** One use. It is spent only by the same agent, in the same scope, and only when the final verdict lets the command through (see [two phases](#how-an-override-reaches-a-rule)). An
+**How long.** One use. It is spent only by the same agent, in the same scope, and only by a rule that would otherwise refuse (see [how an override reaches a rule](#how-an-override-reaches-a-rule)). An
 unspent marker expires after `KYKLOS_OVERRIDE_TTL_SECONDS` (600 seconds, 10 minutes, by default). A marker set by another agent (a subagent sharing the container) is left alone and named.
 
-**Audit.** The answer that spent it says so ("OVERRIDDEN once (`<name>` spent)"), it stays in the session transcript, and the Bridge records every spend.
+One marker lasts longer: once `automerge-coverage-ok` is spent, the same agent may arm the same story again without setting it anew while the code it covered is unchanged, for at most
+a day by default.
+
+**Audit.** The hook that spent it says so (for example "OVERRIDDEN once (`<name>` spent)"), and that message stays in the session transcript. Some hooks also write a line to `escape-audit.log` in the state
+folder.
 
 | Marker | Rule it lifts | Realistic use | Not for |
 |---|---|---|---|
@@ -554,6 +577,7 @@ The checks and their switches:
 | `KYKLOS_MR_AUTOMERGE` | the rule that a story merge request is created armed and never merged by hand | on |
 | `KYKLOS_STORY_MR_TARGET` | the [develop-only rule for merge requests](GIT.md#which-trunk-a-merge-request-targets) in a repository that declares its integration trunk (each use is audited) | on |
 | `KYKLOS_MERGE_GREEN` | the refusal of a local merge of a story branch into a trunk without a green pipeline | on |
+| `KYKLOS_MERGED_TREE_RULE` (*launcher*) | the tree rule of [rule 5](#rule-5-a-merge-request-merges-itself-and-only-on-the-merged-result): with it off, a branch behind its trunk is judged only by the files the trunk's new commits touch | on |
 | `KYKLOS_PUSH_QUEUE` | queuing a push while the person declared the remote unavailable | on |
 | `KYKLOS_PUBLIC_PUSH_GUARD` | the refusal of a push that carries agent artifacts into a public source | on |
 | `KYKLOS_SOURCE_READONLY_GUARD` | the refusal of commits in a nested source declared read-only | on |
@@ -577,12 +601,13 @@ The checks and their switches:
 | `PROOF_METRICS_GATE`, `PROOF_METRICS_CORRELATION` | the metrics every row must carry, and their correlation with the specification | on |
 | `PROOF_NOTPERTINENT_VERIFY` | the check that a NOT_PERTINENT Test Discipline or Non-Duplication row really has nothing to measure | on |
 | `PROOF_TD_CRAP_APPLICABLE` | the CRAP figure in the Test Discipline row | on |
+| `KYKLOS_PROOF_TOOL_MINT` | having the Bridge make the signed Non-Duplication and Documentation tokens: with it off, the container writes an unsigned token, which the close still refuses | on |
 | `PROOF_OPERATIVE_GATE` | the pipeline citation a change to the workflow's own controls needs | on |
 | `PROOF_REOPEN_ROOTCAUSE`, `PROOF_FIX_CLASS` | the reopen explanation and the fix-the-class record (the switch exists for a broken check, never for a story) | on |
 | `KYKLOS_AUTOMERGE_COVERAGE`, `KYKLOS_AUTOMERGE_LEDGER` | the coverage evidence needed to arm a merge request, and its content-ledger path | on |
 | **Momentum** | | |
 | `CONTINUE_GUARD`, `CONTINUE_GUARD_DIRECTIVE`, `CONTINUE_GUARD_WATCH_HOLD` | the Stop rule that keeps the agent working while work is open (see [Forced productivity](HOOKS_AND_SKILLS.md#forced-productivity)) | on |
-| `CONTINUE_GUARD_STALE_NUDGE` | at the end of a turn, names each open story (Blocked ones included) whose newest commit or merge request is newer than its newest note, and what to post; it never blocks (see [Forced productivity](HOOKS_AND_SKILLS.md#forced-productivity)) | on |
+| `CONTINUE_GUARD_STALE_NUDGE` | at the end of a turn, names each open story (Blocked ones included) whose newest commit or merge request is newer than its newest note, and what to post; it never blocks (see [Forced productivity](HOOKS_AND_SKILLS.md#forced-productivity)). It reads at most `CONTINUE_GUARD_NUDGE_READ_MAX` stories (default 20) within `CONTINUE_GUARD_NUDGE_TIME_BUDGET` seconds (default 15) per stop | on |
 | `KYKLOS_BLOCKER_CHECK` | the re-check of a blocked story's recorded blocker at every Stop | on |
 | `KYKLOS_ASK_USER_GUARD` | the refusal of a needless question to the user | on |
 | `KYKLOS_STORY_ASK_CHECK` | the refusal of a closing question to the owner about a story or issue with no note posted on it | on |
@@ -606,9 +631,15 @@ be written) and `KYKLOS_TRUNK_REACH_ABANDONED` (commits deliberately abandoned, 
 value is known to hold no secret although the key names one, each use audited. The list of grants is kept in `control-switch.sh`, and the inventory of controls is derived from the code that
 reads them, so a new check is listed the moment it is written.
 
+**Limits** in the same file tune a rule without switching it off:
+
+- `KYKLOS_MAX_IN_PROGRESS` (default 8): the most stories that may be In-progress at once. All but one need a story branch of their own.
+- `KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS` (default 600, from 1 to 3600): how long a gate waits for the Bridge to check a signed token. A large change can take minutes.
+- `KYKLOS_PROOF_VERIFY_BUDGET_SECONDS` (default 3600, from 1 to 3600): the total time one gate waits for all such checks. It can only make a gate refuse sooner, never later.
+
 ### The owner's Proof Discipline
 
-Every story carries a **[Proof Discipline](PROOF.md#the-owners-proof-discipline)** section in its header: which dimensions it must prove and with which thresholds (for example *Max CRAP Score: 50*, *Min Coverage: 85%*). The project
+Every story carries a **[Proof Discipline](PROOF.md#the-owners-proof-discipline)** section in its header: which dimensions it must prove and with which thresholds (for example *Max CRAP Score: 50*, *Min Changed-Line Coverage: 100%*). The project
 owner may untick a dimension, tick one, or change a threshold, for that story only. The [Bridge](COMPONENTS.md#kyklos-bridge) alone reads the section; an edit by the agent's own account is no change, and the section is
 restored. A relaxed threshold that the last measurement already meets satisfies the row at once, as long as the code is still the code that was measured, and the row shows the original value,
 the new value, who decided and when, so nobody mistakes it for a measured pass. The Bridge keeps a signed copy of the section to tell the owner's edit from any other. See
@@ -619,8 +650,10 @@ reaches because tests are missing.
 
 ### Bridge owner settings
 
-These settings decide proof rules for **every** story a [Bridge](COMPONENTS.md#kyklos-bridge) serves. They live in the project's Bridge settings file (in a folder the agent's container cannot
-write; see [Installing and configuring](INSTALL_AND_CONFIG.md)) or are set by the [launcher](COMPONENTS.md#kyklos-launcher), so changing them is an act of the person who owns the host.
+These settings decide proof rules for **every** story a [Bridge](COMPONENTS.md#kyklos-bridge) serves. They are set on the host, out of the agent's reach, so changing them is an act of the person who owns the host.
+With the [Launcher](COMPONENTS.md#kyklos-launcher), the project's configuration has a field for two of them: `KYKLOS_OWNER_ACCOUNTS` (`Agile:Acceptance:OwnerAccounts`) and
+`KYKLOS_BRIDGE_ADVERSARIAL_AGENT_HARDENING` (`Agile:Proof:AdversarialAgentHardening`). The others keep their default there. A Bridge you start by hand takes any of them as an environment
+variable, with `__` in place of `:` (for example `Agile__Proof__CrapApplicable=false`).
 
 | Setting | Default | What changing it does |
 |---|---|---|
@@ -629,8 +662,11 @@ write; see [Installing and configuring](INSTALL_AND_CONFIG.md)) or are set by th
 | `Agile:Proof:AskSearchedRequired` | `true` | `false`: a story may be blocked on the person without a `searched:` line in the reason saying what the agent looked at first |
 | `Agile:Proof:CrapApplicable` | `true` | `false`: the project has no computable [CRAP score](#glossary) (the metric leaves the proof) |
 | [`Agile:Proof:AdversarialAgentHardening`](PROOF_AGENT_ASSUMPTIONS.md#an-optional-hardening-agileproofadversarialagenthardening) | `off` | `on` adds checks against an agent acting deliberately against the process (reserved note markers, citations the last proof draft found no evidence for). Off by default because Kyklos guards against mistakes, and these checks add friction for an honest agent |
-| `Agile:Acceptance:OwnerAccounts` | empty | the accounts whose tick accepts a [tool-limit note](#the-owners-tick-on-a-tool-limit-note); empty accepts nothing. The same accounts make a note an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner); empty lists no ask |
-| `Agile:Asks:StaleAfterDays` | `2` | how many days an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner) may wait with no tick and no reply before it is shown once as "stale: rewrite or retire" instead of as an open ask |
+| `Agile:Proof:ChangedLineCoveragePercent` | `100` | the `Min Changed-Line Coverage` a new story starts with |
+| `Agile:Proof:ContentLedgerCiFacts` | `true` | `false`: the reports of CI pipelines no longer count as test evidence, only the Bridge's own runs do |
+| `Agile:Proof:RefuseUnownedItemRemoval` | `true` | `false`: a signed specification item removed by an account that is not an owner is only reported, and no longer refuses the close |
+| `Agile:Acceptance:OwnerAccounts` | empty | the accounts whose [tick on a note](#the-owners-tick-on-a-note) counts; empty accepts nothing. The same accounts make a note an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner); empty lists no ask |
+| `Agile:Asks:StaleAfterDays` | `2` | how many days an [ask to the owner](NEXT_WORK.md#open-asks-to-the-owner) may wait with no tick and no reply before it is shown once as "stale: rewrite or retire" instead of as an open ask; a whole number from 1 to 365, and any other value is refused by the Bridge's settings check |
 
 ### Launcher opt-outs
 
@@ -651,12 +687,12 @@ agent's reach, and each use is shown at launch or logged.
 
 ### What no override lifts
 
-- The [Bridge](COMPONENTS.md#kyklos-bridge) being absent: every tool call is refused until it answers.
+- The [Bridge](COMPONENTS.md#kyklos-bridge) being absent, for what only the Bridge does: builds and tests on the host, and `story close`. What each hook does meanwhile is listed under [how an override reaches a rule](#how-an-override-reaches-a-rule).
 - Creating an issue by a raw API call.
 - A story still in Requirements or Design, a reopened story without its explanation, a fix story without its fix-the-class record.
 - For the [push-authorised session](INFRASTRUCTURE_SESSION.md) (`KYKLOS_ALLOW_PUSH=1`), a forced update or deletion of a trunk, a `release/*` or `support/*` branch, or a tag.
 - A token that does not verify: the cure is a new measurement. The owner's label waives the *gate*; it never makes a forged token pass.
-- A command in a repository the Bridge does not serve is not overridden either: its story rules are reported as **not judgeable** and skipped by name, which is neither a pass nor an override.
+- A repository the Bridge does not serve: a rule that needs its pipeline or merge request refuses until the project is added to the Bridge's configuration.
 
 ---  
 

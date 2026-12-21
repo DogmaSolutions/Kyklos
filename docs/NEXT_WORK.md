@@ -87,17 +87,21 @@ agent may keep working on the parts that do not depend on your answer. So the an
 waiting for you, on any open issue, blocked or not, each with its issue, a one-line summary and the link to the comment.
 The [Doctor](COMPONENTS.md#kyklos-bridge) shows the same list.
 
-- **What counts as an ask:** a comment that mentions one of the owner accounts (the Bridge setting
-  `Agile:Acceptance:OwnerAccounts`, see [the Bridge settings](WORKFLOW.md#bridge-owner-settings)) and has at least one
+- **What counts as an ask:** a comment that mentions one of the owner accounts (the setting
+  `KYKLOS_OWNER_ACCOUNTS` of the project's configuration) and has at least one
   tick box. Your own comments are never asks. With no owner account set, the list says so instead of showing nothing.
 - **When it stops waiting:** you tick a box; or you reply in words after it, in a comment that names it (its link, or
   "note" and its number) or that comes right after it; or the agent retires it.
 - **Retiring:** when an ask was answered in words, was the wrong question or was replaced by another one, the agent
   retires it with the Bridge verb `story_ask_retire`: the comment gets the first line "Retired: <why>" and the rest stays
   as it was. A retired ask is never listed again.
-- **Stale asks:** an ask with no tick and no reply for longer than the setting `Agile:Asks:StaleAfterDays` (2 days by
-  default) is shown once, apart, as "stale: rewrite or retire", and is not repeated as a reminder. The agent then asks it
-  again in a clearer form or retires it.
+- **Stale asks:** an ask with no tick and no reply for longer than 2 days (only a Bridge you start by hand can
+  change this, with `Agile:Asks:StaleAfterDays`, from 1 to 365) is shown once, apart, as "stale: rewrite or retire", and is not repeated as a
+  reminder. The agent then asks it again in a clearer form or retires it.
+- **Samples never count:** a mention, a box or a tick inside fenced code (between lines of three or more backticks or tildes) is a sample,
+  never an ask or an answer.
+- **When comments cannot all be read:** the list reads the comments of four issues at a time, for two minutes in all. An
+  issue it could not read in time, or at all, is listed under ASKS UNKNOWN, never as having no ask.
 
 ## Where the rule is written
 

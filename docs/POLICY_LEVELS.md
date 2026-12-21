@@ -55,7 +55,7 @@ In the composed policy, a replaced rule keeps its place under a visible line
 `Kyklos rule <id> removed by the Corporate policy: <reason>`; and an "Overrides in force" list opens the file. Only one
 version of a rule ever reaches the agent.
 
-**Hooks stay on.** Several rules are also enforced by a Kyklos [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge). Replacing or removing the text does not switch the
+**Hooks stay on.** Several rules are also enforced by a Kyklos [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides). Replacing or removing the text does not switch the
 hook off: hooks keep their own off-switches. The launch says, per rule, which hook still enforces the original and how
 to switch it off (the table below lists them).
 
@@ -96,7 +96,7 @@ flowchart TD
 ```
 
 The token that reads a private repository is named by [`KYKLOS_CORPORATE_POLICY_TOKEN_NAME`](#settings), read from the credential store on the host, and handed to git through the child process's
-environment only. A refused file starts nothing, and the message names the line, so the person fixes the file and pushes it again. Replacing a rule's text never switches off the rule a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge)
+environment only. A refused file starts nothing, and the message names the line, so the person fixes the file and pushes it again. Replacing a rule's text never switches off the rule a [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides)
 enforces: that takes the hook's own switch, which the person sets (see [Overrides](WORKFLOW.md#greppable-opt-out-switches)).
 
 ## When the repository cannot be read
@@ -115,7 +115,7 @@ container definition's fingerprint, so the image is rebuilt when it changes.
 A configuration's **Policy** tab, beside **Settings**, holds the Corporate settings and two buttons:
 
 - **Check** reads the repository on the host and shows where Level 1 came from (address, commit, date, size), the three
-  levels, and the overrides table (identifier, title, replaced or removed, reason, [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) still active), each row opening
+  levels, and the overrides table (identifier, title, replaced or removed, reason, [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides) still active), each row opening
   the Kyklos original beside its replacement; or the exact error. Beside each level, **Open the Kyklos policy**, **Open
   the Corporate policy** and **Open the project policy** show its file read-only: Level 0 is the policy shipped with the
   launcher, which every launcher upgrade replaces (an organisation's changes belong in the Corporate policy); Level 1 is

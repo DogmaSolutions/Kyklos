@@ -20,7 +20,7 @@ proves the row with all three counts at 0, citing the scanner.
   - strings that drive logic: values compared in a condition, switch labels, configuration or dictionary keys, attribute
     arguments, protocol tokens;
   - script files (shell, PowerShell, batch), which are out of scope;
-  - **agent-facing messages**: text a tool, gate, [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge) or server returns to an AI agent or to developer tooling, never to an
+  - **agent-facing messages**: text a tool, gate, [hook](HOOKS_AND_SKILLS.md#how-a-hook-decides) or server returns to an AI agent or to developer tooling, never to an
     end user. The test is *who reads it*: the same `throw new ArgumentException("...")` is agent-facing in a gate and
     user-facing in an application's dialog;
   - technical literals with no human text (separators, formats, addresses, file names).

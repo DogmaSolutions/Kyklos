@@ -59,13 +59,12 @@ flowchart TD
    did not (an empty value, a huge value, a value with path separators or control characters) is part of its brief; what it finds
    is a finding, and the [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) row cannot be PROVEN with an open blocker or
    major finding.
-5. **The close** ([`story close`](WORKFLOW.md#how-the-close-checks-the-rules), or the [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) that reaches `proof_validate` through [`hook_event`](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge)) refuses the story while
+5. **The close** ([`story close`](WORKFLOW.md#how-the-close-checks-the-rules), or the [Stop rule](HOOKS_AND_SKILLS.md#forced-productivity) that asks the Bridge's `proof_validate`, see [How a hook decides](HOOKS_AND_SKILLS.md#how-a-hook-decides)) refuses the story while
    the row is missing, appears twice, is UNPROVEN, or holds no real evidence text.
 
 **Where things are.** The specification is the story's issue description, and the proof is the note marked
-`<!-- kyklos:story-proof -->` that only the Bridge writes, with the GitLab token it keeps on the host. The test-file rule is one of
-the rules the plugin's single hook sends to the Bridge (the `hook_event` verb) before every file edit, so it runs in the Bridge;
-when the Bridge does not answer, the edit is refused rather than let through unjudged. Validation code that exists to stop an attack carries a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) annotation
+`<!-- kyklos:story-proof -->` that only the Bridge writes, with the GitLab token it keeps on the host. The test-file rule runs
+inside the plugin's own hook, before every edit of a test file, so it holds even when the Bridge does not answer. Validation code that exists to stop an attack carries a [`[CySec]`](PROOF_DIMENSION_SECURITY_POSTURE.md#how-it-is-checked) annotation
 (for example `// [CySec] Prevents CWE-20 "Improper Input Validation": ...`); the annotation is evidence for the reader, not a
 condition of the verdict.
 

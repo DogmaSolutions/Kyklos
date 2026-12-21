@@ -41,7 +41,7 @@ The values are never written to a file in either mode. A value served by the Bri
 
 The proof signing key signs every proof and review token. Two settings of the project's configuration (in its Bridge section) decide where the Bridge takes it from:
 
-- **`KYKLOS_PROOF_KEY_SOURCE`**: `host` (the default) uses the key the Launcher keeps in this computer's credential store, created on the first launch. Evidence signed on this computer is verified only here. `secrets-manager` reads the key from the secrets manager the Bridge is configured with, so every computer that reads the same entry signs and verifies with the same key, and a story proven on one of your computers can close on another. A Bridge set to `secrets-manager` that cannot read the key refuses to start.
+- **`KYKLOS_PROOF_KEY_SOURCE`**: `host` (the default) uses the key the Launcher keeps in this computer's credential store, created on the first launch. Evidence signed on this computer is verified only here. `secrets-manager` reads the key from the secrets manager the Bridge is configured with, so every computer that reads the same entry signs and verifies with the same key. A Bridge set to `secrets-manager` that cannot read the key refuses to start. Use this source only for a Bridge you start yourself: a Bridge started by the Launcher has no access to the shared entry. With the Launcher, keep `host` and press **Import from the secrets manager** on each computer: a story proven on one of them can then close on another (see section 4.5 of [Installing and configuring Kyklos](INSTALL_AND_CONFIG.md#45-the-proof-signing-key-and-sharing-it-between-workstations)).
 - **`KYKLOS_PROOF_KEY_SECRET_NAME`**: the name of the shared entry in the secrets manager (default `PROOF_SIGNING_KEY`). Use the same name on every computer that shares the key.
 
 **The previous key.** When a key is replaced, the old one is kept as the *previous key* (`KYKLOS_PROOF_HMAC_KEY_PREVIOUS` in the credential store, or the shared entry's name followed by `_PREVIOUS` in the secrets manager). Tokens signed with it still verify, so a new key does not invalidate them at once; nothing new is signed with it.
@@ -49,7 +49,7 @@ The proof signing key signs every proof and review token. Two settings of the pr
 **Changing the key.** The Launcher's configuration page has a **Proof signing key** panel. It shows the keys only by their fingerprint (a short code: two computers that show the same fingerprint hold the same key), never the key itself, and each action asks before it changes anything:
 
 - **Set a new key**: a new random key in this computer's credential store; the current key becomes the previous key.
-- **Export to the secrets manager**: copies this computer's key into the shared entry; the key the entry held becomes its previous key. The Bridge's secrets routing must refuse that entry to the agent, or the Bridge refuses to start.
+- **Export to the secrets manager**: copies this computer's key into the shared entry; the key the entry held becomes its previous key.
 - **Import from the secrets manager**: copies the shared entry's key into this computer's credential store; this computer's key becomes the previous key.
 - **Retire the previous key**: deletes the previous key from this computer's credential store, after a key may have leaked (set a new key first, then retire the previous one).
 
@@ -81,8 +81,7 @@ flowchart LR
   never hold it. The value is read at launch, used, and never written to a file, a log or a message.
 - **When it is checked.** At every launch, before anything starts. For each GitLab token the [`Kyklos Launcher`](COMPONENTS.md#kyklos-launcher) asks GitLab what the token can do. A dedicated push credential with the `api` scope,
   or an expired one, stops the launch with the reason; a token about to expire gives a warning. A served token that can call the API, or whose scope GitLab does not confirm, is kept on the host
-  for the Bridge; a served secret the launcher cannot classify as "not a GitLab token" stops the launch. The rules live in the launcher's `PushCredentialPolicy` and
-  `ContainerApiTokenPolicy` (under `launcher/src/KyklosLauncher/`).
+  for the Bridge; a served secret the launcher cannot classify as "not a GitLab token" stops the launch.
 - **The [proof signing key](PROOF_DIMENSION_TEST_DISCIPLINE.md#signatures-the-key-and-when-they-are-checked).** `KYKLOS_PROOF_HMAC_KEY` signs every proof and [review token](ADVERSARIAL_REVIEW.md#how-the-review-token-is-made-and-checked) with HMAC-SHA256 (see [The Proof Table](PROOF.md)). It is created on first use, stored in the credential
   store, and set only in the Bridge process's environment; the builds and tests the Bridge runs start with a clean environment, so the code under test cannot read it. When the credential store
   cannot keep the key, the Bridge refuses to start, unless the person sets [`KYKLOS_ALLOW_UNPERSISTED_HMAC`](WORKFLOW.md#launcher-opt-outs), which runs it with a temporary key whose tokens do not survive a restart.

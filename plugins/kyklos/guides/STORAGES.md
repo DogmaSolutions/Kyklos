@@ -14,9 +14,9 @@ of a status or phase label is refused, because each scope must hold exactly one 
 |---------------|---------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
 | `story`         | –                                                                                       | marks the issue as part of the SSDLC lifecycle (an issue without it is outside every story gate)                             |
 | `kind::`        | `development`, `analysis`, `documentation`, `ops`                                       | which Proof Table rows the story must prove (see the [Proof Table](PROOF.md))                                                |
-| `type::`        | for example `feat`, `fix`, `ci`, `docs`                                                 | what kind of change it is (informational only: it does not steer the workflow)                                               |
+| `type::`        | for example `feat`, `fix`, `ci`, `docs`                                                 | what kind of change it is; a `fix` is offered as next work before the other types (see [How Kyklos chooses the next work](NEXT_WORK.md)), and its specification also needs a *Fix the class* section |
 | `severity::`    | `critical`, `high`, `medium`, `low`                                                     | the order in which work is taken; a story cannot be created without one                                                      |
-| `status::`      | `todo`, `doing`, `blocked-on-issue`, `blocked-on-user`, `blocked-on-external`, `parked` | whether the story is started, waiting (and on what), or set aside                                                            |
+| `status::`      | `todo`, `doing`, `blocked-on-issue`, `blocked-on-user`, `blocked-on-external`, `parked`, `wontfix`, `duplicate`, `invalid`, `archived` | whether the story is started, waiting (and on what), set aside, or closed for another reason than done                                                            |
 | `ssdlc:phase::` | `Requirements`, `Design`, `Implementation`, `Testing`, `Deployment`, `Review`           | where the story is in the SSDLC; moving backwards needs a recorded reason, and a story nobody has started cannot pass Design |
 
 Phases advance on their own, by the Kyklos workflow rules, at lifecycle events: a commit on the story's branch moves the story to Implementation, a push to Testing, the close to Review. Work in a
@@ -75,7 +75,7 @@ Each story is a folder; its `requirements.md` starts with a **header** that play
 | Header field | What it regulates                                                                                                                                                          |
 |------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Status`     | the lifecycle state (`Todo`, `In-progress`, `Blocked`, `Parked`, `Done`): a story that is not started cannot leave Design, and a blocked story is not offered as next work |
-| `Story-Type` | a descriptive hint about the deliverable (library, service, CI, infrastructure, plugin, documentation, test); like [`type::`](#gitlab-storage-the-ssot-for-team-projects) on GitLab, it does not steer the workflow      |
+| `Story-Type` | a descriptive hint about the deliverable (library, service, CI, infrastructure, plugin, documentation, test); unlike [`type::`](#gitlab-storage-the-ssot-for-team-projects) on GitLab, it does not steer the workflow      |
 | `Epic`       | the [epic](AGILE.md) the story belongs to; it groups the story in `BACKLOG.md`                                                                                             |
 | `Branch`     | the story's own branch; the guards use it to tie commits, pushes and the close to the story                                                                                |
 | `Summary`    | the one-line description shown in the backlog                                                                                                                              |
@@ -139,5 +139,5 @@ Stories/
     └── …
 ```
 
-Every story, in either storage (see also [Project topologies](TOPOLOGIES.md)), must contain seven items before it can progress: requirements, use cases to test, failure modes, fail-open versus fail-hard decisions, [poka-yoke](PROOF_DIMENSION_POKA_YOKE.md), acceptance criteria
+Every story, in either storage (see also [Project topologies](TOPOLOGIES.md)), except an analysis story (its [own specification](AGILE.md) differs), must contain seven items before it can progress: requirements, use cases to test, failure modes, fail-open versus fail-hard decisions, [poka-yoke](PROOF_DIMENSION_POKA_YOKE.md), acceptance criteria
 (Given/When/Then) and a risk assessment. A tool checks them mechanically.

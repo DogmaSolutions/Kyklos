@@ -19,7 +19,7 @@ English.
 | What | Languages | Details |
 |------|-----------|---------|
 | The agent's instructions: engineering policy, [skills](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) | English | Written in English. The agent also talks and writes in English unless you explicitly ask for another language; review reports and the fixed words the tools read stay in English even then. |
-| Messages of the [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides-one-hook-per-event-every-rule-in-the-bridge), the [Bridge](COMPONENTS.md#kyklos-bridge) and the [Launcher](COMPONENTS.md#kyklos-launcher)'s control panel | English | No translation is shipped. |
+| Messages of the [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides), the [Bridge](COMPONENTS.md#kyklos-bridge) and the [Launcher](COMPONENTS.md#kyklos-launcher)'s control panel | English | No translation is shipped. |
 | Rules that read the agent's own words | English, Italian, Spanish | Two rules read what the agent writes: the stop rule and the rule on questions asked through Claude Code's question tool. Both refuse a question that hands the agent's routine choice back to you ("which one next?", "should I continue?", "do you want me to X or Y?"); with open work the stop rule also refuses a closing statement that leaves the work to your go ("on your go I'll start", "ready when you are"); both check every claim that something waits on you, in English, Italian and Spanish, in the informal and the formal address, with or without accents. The setting `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) narrows the list for a project; English is always recognised. The stop rule counts a turn as waiting for your answer when its text ends with a question mark (`?` or the full-width `？`), or when it carries the owner-blocker question (a line that starts `Blocked on you:`, or its Italian or Spanish form, and ends its question with a question mark); a question that ends with another mark (for example `؟`) is not seen as a question. Another language: [Adding a language](HOOKS_AND_SKILLS.md). |
 | Stories, the [Proof Table](PROOF.md) and the risk register | Fixed English headings and words, any language under them | The tools write and read fixed English headings (`## Requirements`, `## Use cases`, `## Risk assessment`, ...), field names, verdict words (`PROVEN`, `NOT_PERTINENT`, ...) and item numbers (`R1`, `UC2`, `RA-01`). What you write under them may be in any language. |
 | Everything else the rules check | Any | Commands, file and branch names, tool calls and commit messages (beyond their fixed type words such as `feat` or `fix` and the `Refs:` footer) work whatever language you write in. |
@@ -65,8 +65,8 @@ check fails; "cited" means the agent supplies the evidence and the gate checks t
   filter syntax; on Microsoft.Testing.Platform only the NUnit and MSTest runners read it, so a filtered run of an xUnit
   project on that platform is refused with the reason.
 - **Test results in CI:** the Bridge reads the test reports GitLab shows for a pipeline, which are JUnit XML files; a .NET
-  test project writes them with the `JUnitXml.TestLogger` package (see the example pipeline in step 2.3 of the
-  [installation guide](INSTALL_AND_CONFIG.md#part-2-your-windows-machine)). Any language whose CI job publishes
+  test project writes them with the `JUnitXml.TestLogger` package (see the example pipeline in section 8.1 of the
+  [installation guide](INSTALL_AND_CONFIG.md#81-a-runner-and-the-pipeline)). Any language whose CI job publishes
   JUnit XML shows in those reports.
 - **The failed-test hook:** after a `dotnet test` or a Bridge test run, a failing test stops the agent until it is
   handled. Test runs of other tools are not read by this hook.
