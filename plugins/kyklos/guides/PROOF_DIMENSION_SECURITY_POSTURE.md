@@ -38,6 +38,7 @@ that demands a file, a line and a threat forces it to happen.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: findings<br/>first, file:line control to<br/>the threat it handles, or<br/>what was searched and found<br/>none, then the verdict"]

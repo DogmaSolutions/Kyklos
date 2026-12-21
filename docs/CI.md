@@ -23,6 +23,7 @@ How the push, the pipeline and the merge decide when a story can close, in each 
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Agent pushes its story branch<br/>with the merge request, armed"] --> B{"Arm admitted?"}

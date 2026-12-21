@@ -153,6 +153,7 @@ A review only counts when the close can tell that it really ran, on this story, 
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 sequenceDiagram
     participant Reviewer as Fresh reviewer

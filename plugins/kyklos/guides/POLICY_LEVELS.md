@@ -77,6 +77,7 @@ Corporate settings, and at **launch**, when it:
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     L["Launch, Save or Check"] --> R{"Corporate repository configured?"}

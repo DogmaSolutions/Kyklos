@@ -31,6 +31,7 @@ The diagram below is also available in [Yed GRAPHML format](../assets/workflow/A
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     C["Commit and measure on the host"] --> P["Push the branch, merge<br/>request created unarmed"]

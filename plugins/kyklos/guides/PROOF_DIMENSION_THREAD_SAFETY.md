@@ -36,6 +36,7 @@ run under a controlled load and reports how many repeats passed under live load.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge the<br/>state the change shares<br/>between threads, tasks or<br/>processes; name the test, or<br/>why there is none"]
@@ -45,7 +46,7 @@ flowchart TD
     L -->|"no"| X1["Refused, naming the holder;<br/>wait and ask again"]
     L -->|"yes"| E["One build; busy workers<br/>start; the suite repeats<br/>with no rebuild"]
     E --> F{"Every repeat passed, all<br/>under live load?"}
-    F -->|"a repeat failed or neared its limit"| G["Run the file 20 times,<br/>find and fix the cause"]
+    F -->|"a repeat failed or<br/>neared its limit"| G["Run the file 20 times,<br/>find and fix the cause"]
     G --> D
     F -->|"load ended before the last repeat"| X2["The run fails: the load<br/>was not proven"]
     F -->|"yes"| H["Answer reports e.g. 5 of 5<br/>under load; workers stopped<br/>by recorded id"]

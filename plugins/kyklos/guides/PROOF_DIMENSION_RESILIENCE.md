@@ -32,6 +32,7 @@ the [Bridge](COMPONENTS.md#kyklos-bridge) looks for evidence of each, and the cl
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Specification: Fail-open vs<br/>fail-hard section, e.g.<br/>FAIL-HARD for writes,<br/>FAIL-OPEN for the cache"] --> B["Bridge proof_draft"]

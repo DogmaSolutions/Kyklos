@@ -68,6 +68,7 @@ the work appears, and the gates read it.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     N["story new: kind, severity<br/>and epic required"] --> RQ["Requirements"]

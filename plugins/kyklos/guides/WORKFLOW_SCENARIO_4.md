@@ -44,6 +44,7 @@ The diagram below is also available in [Yed GRAPHML format](https://github.com/D
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     S["Story in the companion"] --> C{"Commit in the nested source"}

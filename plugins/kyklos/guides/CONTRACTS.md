@@ -147,11 +147,12 @@ The same contract as a picture:
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart LR
     F["FEAT-AUTH-MFA-OPTIONAL<br/>feature"] -->|impacts| R104["REQ-104<br/>mandatory MFA"]
     R104 -->|constrains| R210["REQ-210<br/>session lifetime"]
-    R210 -->|depends on circularly| R104
+    R210 -->|depends on<br/>circularly| R104
     C81["CLAUSE-8.1<br/>right to audit"] -->|requires| R305["REQ-305<br/>full audit log"]
     A1["AMEND-1<br/>temporary waiver"] -->|waives| R305
 ```

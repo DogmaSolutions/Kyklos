@@ -30,6 +30,7 @@ at the close.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that each<br/>requirement is delivered and<br/>reachable by its user;<br/>evidence names R1 by a test;<br/>no evidence names R2"]

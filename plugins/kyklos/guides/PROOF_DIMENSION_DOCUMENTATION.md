@@ -43,6 +43,7 @@ audits what it did.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["update-docs: find the documents<br/>the change affects"] --> B["Bring each to the four criteria"]

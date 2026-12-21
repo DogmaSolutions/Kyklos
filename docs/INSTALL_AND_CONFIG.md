@@ -135,6 +135,11 @@ Write paths as **absolute** paths (in JSON, every `\` is written `\\`). A relati
 **How the Launcher checks the Bridge it starts.**
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart TD
     S["Launch needs Bridge version V"] --> C{"Cached copy of V?"}
     C -->|"yes"| H{"Its SHA-256 equals the<br/>published checksum?"}
@@ -473,6 +478,11 @@ While such a file exists, the Bridge step never runs its PowerShell script, whic
 **What protects the Bridge.** The agent's container can write only the project's workspace and its extra folders. A leftover settings file inside either is refused, and so is a project without one while a place the Launcher looks for it lies inside either, because an agent could then place a file there. The refusal names the place and the folder, with the steps to move the settings folder out.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart TD
     L["Launch of project N"] --> D{"Every folder the Launcher<br/>looks in for a retired file is<br/>outside the workspace and<br/>every extra mount?"}
     D -->|"no"| X0["Refused: move the<br/>settings folder out"]

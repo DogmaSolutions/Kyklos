@@ -120,6 +120,7 @@ while it reads.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     subgraph Host["Host machine (never<br/>mounted in the container)"]
@@ -233,6 +234,7 @@ takes the evidence from the coverage reports a CI pipeline already produced, ins
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     S["story_close"] --> K{"Kind exempt?<br/>(documentation, analysis)"}

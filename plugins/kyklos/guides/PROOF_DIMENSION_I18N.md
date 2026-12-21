@@ -45,6 +45,7 @@ translated into. See [Supported languages and tools](SUPPORT_MATRIX.md).
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["scan-strings.sh --repo src<br/>(changed lines since<br/>the merge base)"] --> B{"Changed file in a language<br/>the scanner cannot read?"}

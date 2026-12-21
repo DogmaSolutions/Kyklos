@@ -31,6 +31,7 @@ verdict.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that a<br/>failure of the change is<br/>diagnosable (its messages,<br/>logs, answers); findings first"]

@@ -42,6 +42,7 @@ How each switch is checked, and by whom:
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["A privileged action"] --> K{"Which action?"}

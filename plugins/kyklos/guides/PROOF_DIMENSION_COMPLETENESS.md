@@ -43,6 +43,7 @@ the agent never types it by hand.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Agent: story proof id --draft,<br/>cites the deliverable"] --> B["Bridge proof_draft"]

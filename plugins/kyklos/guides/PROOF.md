@@ -85,6 +85,11 @@ the Test Discipline evidence is recorded and checked, for C# and for shell scrip
  A claim without its token is refused.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart LR
     W["Agent's work"] --> T["A tool measures it\non the host: \ntests and coverage,\nduplication scan,\ndocumentation pass,\nadversarial review"]
     T --> S["The Kyklos Bridge signs\nthe result with a\nkey only it holds"]
@@ -198,6 +203,11 @@ The issue tracker records **who** edited a story's description, but not **which 
 comparing it with its own signed copy (next section) and by reading the tracker's list of description edits:
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart TD
     A["A verb reads the story:<br/>proof_get, proof_validate,<br/>proof_draft, story_close,<br/>proof_discipline_get"] --> B{"Signing key present,<br/>edits and the Bridge's<br/>own account readable?"}
     B -->|"no"| N["No change counts: the story owes<br/>the strictest of creation values,<br/>signed copy and section"]
@@ -293,6 +303,11 @@ story's notes: it opens with a short text saying what it is, with a link to this
 **How the signature works.**
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart LR
     K["Credential Manager on the<br/>host: KYKLOS_PROOF_HMAC_KEY"] -->|"Launcher hands it to the<br/>Bridge process only"| BR["Kyklos Bridge"]
     S["Story header: Proof<br/>Discipline section"] --> BR

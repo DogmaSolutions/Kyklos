@@ -32,6 +32,7 @@ bypass, then fallback.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: for each control,<br/>what happens when it is bypassed<br/>and which inner layer catches<br/>it; findings first"]

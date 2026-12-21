@@ -49,6 +49,7 @@ The checks that apply to the row, in the order they run:
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Agent writes the row with<br/>story proof --set<br/>(verdict, evidence, metrics)"] --> B{"Verdict?"}

@@ -43,6 +43,7 @@ the judgement itself to the agent and to the reviewer.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     S["Story specification"] --> P{"Section 'Poka-yoke:<br/>prevent agent misuse' filled?"}

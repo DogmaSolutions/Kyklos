@@ -35,6 +35,7 @@ looks for tests that name them, and the close demands each one cited in this row
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Specification: Failure modes<br/>section declares FM1, FM2"] --> B["Bridge proof_draft scans<br/>the changed tests"]

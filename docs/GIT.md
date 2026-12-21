@@ -59,6 +59,7 @@ repository the push goes to, not the folder the session started in.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     P["git push"] --> T{"Target repository served<br/>by this Bridge?"}

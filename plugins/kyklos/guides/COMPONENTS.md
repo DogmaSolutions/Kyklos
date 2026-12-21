@@ -32,6 +32,7 @@ where it is checked, logged and attributed. What counts as proof, as a finished 
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart LR
     subgraph Container["Agent's container"]

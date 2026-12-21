@@ -32,6 +32,7 @@ The [`Kyklos Plugin`](COMPONENTS.md#kyklos-plugin) registers **several hooks for
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     E["Claude Code event: tool call,<br/>stop, session start, prompt"] --> H["Claude Code runs every hook<br/>registered for that event<br/>and tool"]
@@ -150,6 +151,7 @@ How the Stop is judged:
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     S["Agent tries to end its turn"] --> B{"Bridge answers?"}

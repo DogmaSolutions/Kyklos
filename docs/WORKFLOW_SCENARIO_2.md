@@ -33,6 +33,7 @@ The diagram below is also available in [Yed GRAPHML format](../assets/workflow/A
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     C["Agent commits on the story branch<br/>and measures on the host"] --> P{"Agent tries to push"}

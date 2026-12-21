@@ -37,6 +37,7 @@ The diagram below is also available in [Yed GRAPHML format](../assets/workflow/A
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     K{"Story kind"} -->|"documentation"| DOC["Documents changed on<br/>the story branch"]

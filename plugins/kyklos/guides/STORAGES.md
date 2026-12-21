@@ -42,6 +42,7 @@ An issue without the `story` label is not adopted: it is not treated as a story,
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Agent: story, agent-msg<br/>or proof command"] --> B["Bridge verb, with the story<br/>token held on the host"]

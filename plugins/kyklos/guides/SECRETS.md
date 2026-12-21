@@ -61,6 +61,7 @@ A Bridge reads the key when it starts, so a change takes effect at its next star
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart LR
     CM[("Credential store: Windows<br/>Credential Manager, or a<br/>secrets manager or the<br/>encrypted vault on Linux")] --> L["Kyklos Launcher, at every launch"]
@@ -68,7 +69,7 @@ flowchart LR
     C1 -->|"api scope, or expired"| X1["Launch refused"]
     C1 -->|"write-only, valid"| CT["Agent's container: the<br/>push credential only"]
     L --> C2{"Other served tokens: can<br/>they call the API?"}
-    C2 -->|"yes, or scope unconfirmed"| BR["Kyklos Bridge process on the host"]
+    C2 -->|"yes, or scope<br/>unconfirmed"| BR["Kyklos Bridge process on the host"]
     C2 -->|"KYKLOS_API_TOKEN_IN_CONTAINER=allow<br/>with a reason"| CT
     C2 -->|"not a GitLab token, listed in<br/>KYKLOS_SECRETS_NOT_GITLAB"| CT
     L -->|"proof signing key,<br/>created on first use"| BR

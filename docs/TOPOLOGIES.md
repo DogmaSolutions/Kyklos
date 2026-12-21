@@ -29,6 +29,7 @@ The topology is declared once, in the project's [`.claude/standards.env`](WORKFL
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     W["Agent writes a file"] --> B1{"Target is another repository<br/>than the session's own, or the<br/>public nested source?"}

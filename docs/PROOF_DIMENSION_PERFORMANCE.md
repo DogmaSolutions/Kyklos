@@ -43,6 +43,7 @@ and bash (in the agent's container). See [Supported languages and tools](SUPPORT
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     D["Implementation<br/>(kyklos:performance skill:<br/>where to look, caching rules)"] --> R["Row written with story proof --set:<br/>what was reviewed, what changed"]

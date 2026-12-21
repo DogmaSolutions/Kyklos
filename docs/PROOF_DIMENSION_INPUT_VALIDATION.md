@@ -29,6 +29,7 @@ with named evidence, and the [Bridge](COMPONENTS.md#kyklos-bridge) and the [adve
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Bridge proof_draft"] --> B["Row left OPEN: judge that every<br/>untrusted input the change reads<br/>is validated; name the test that<br/>rejects bad input"]

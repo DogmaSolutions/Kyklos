@@ -34,6 +34,7 @@ The diagram below is also available in [Yed GRAPHML format](https://github.com/D
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     C["Commit on the story branch: Refs<br/>footer, story in progress"] --> T["Bridge runs builds, tests and<br/>coverage on the host"]

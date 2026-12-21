@@ -37,6 +37,7 @@ row only audits what it did.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Clone detector over the scope<br/>(for example jscpd)"] --> B["Agent triages each<br/>candidate by meaning"]

@@ -145,6 +145,7 @@ The agent closes a story with the story tool (`story close <id>`), which hands t
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Agent runs story close"] --> B["Bridge resolves the story's<br/>project and repository"]
@@ -180,6 +181,7 @@ report, and the author posts it with a line saying it was transcribed.
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     A["Requirements and Design:<br/>the spec and the approach<br/>are written"] --> B{"Design review?<br/>Optional, advisory"}
@@ -267,6 +269,7 @@ This section lists **every** kind of override the product offers, from the stron
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     R["A check refuses"] --> Q1{"Is the refusal right?"}
@@ -300,6 +303,7 @@ alone, though: when **another** rule refuses the same command, the marker of the
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 sequenceDiagram
     participant Agent

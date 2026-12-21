@@ -50,6 +50,7 @@ that the tools read; the risks themselves may be written in any language. See [S
 ---
 config:
   htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
 ---
 flowchart TD
     C["First use in a project: interview,<br/>criteria saved in CLAUDE.md<br/>'## Risk assessment criteria'"] --> W["Agent writes the register:<br/>story ra id --apply file"]

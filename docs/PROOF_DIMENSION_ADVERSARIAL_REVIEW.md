@@ -40,6 +40,11 @@ agent's container for bash, and with the project's own tools for any other langu
 ### Minting, posting and verifying the review token
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 sequenceDiagram
     participant R as Reviewer agent (container)
     participant B as Kyklos Bridge (host, holds the key)
@@ -110,6 +115,11 @@ review can be presented: a story cannot close on an older, kinder round.
 ### What the close applies to this row
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  themeCSS: ".edgeLabel rect { opacity: 1 }"
+---
 flowchart TD
     C["story_close"] --> N{"Row NOT_PERTINENT?"}
     N -- yes --> X1["Refused: can NEVER be NOT_PERTINENT"]
