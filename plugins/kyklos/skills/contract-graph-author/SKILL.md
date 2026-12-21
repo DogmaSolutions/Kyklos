@@ -12,9 +12,10 @@ like a contract.
 
 A product bound by a contract can describe it as a **contract graph file**: one YAML file of requirements, clauses,
 amendments and product features, and the links between them. The bridge reads it (the project's Launcher setting
-`KYKLOS_CONTRACT_GRAPH_FILE` names it) and answers questions about it through its read-only `contract_` verbs; the
+`KYKLOS_CONTRACT_GRAPH_FILE` names it) and answers questions about it through its `contract_` verbs; the
 skill `contract-impact-check` uses those answers to check a change against the contract. This skill is the other half:
-it writes the file and proves that the file says what the documents say.
+it writes the file through the bridge's writing verb `contract_edit` and proves that the file says what the documents
+say.
 
 The work is part mechanical (the syntax, the vocabulary, the checks the bridge runs) and part inference (what a
 sentence of a contract obliges, and how two obligations relate). Do the mechanical part exactly, and keep every
@@ -41,7 +42,8 @@ without text) is a missing fact, not an empty document: say so.
   declared file: `loaded` (the graph serves), `missing`, `unreadable` or `malformed` (a refusal naming the path and,
   when malformed, every problem), or `not_declared`.
 - **Not declared:** write the file where the person tells you (ask; a contract may be confidential, so never in a
-  public repository or a folder that is published), and at the end tell them to declare its full host path in the
+  public repository or a folder that is published), and at the end tell them to declare its full host path (or, for a file inside the project's clone, its path from the
+  clone's root, such as `Contract.yml`) in the
   Launcher (project configuration, `KYKLOS_CONTRACT_GRAPH_FILE`), press **Check**, and relaunch. Until then you can
   check the syntax only by reading it against the rules below.
 - **Declared but not reachable from your session** (a host path outside your mounts): write the file where you can
@@ -64,6 +66,13 @@ page): that is the node's `clause_ref`, and the note you will verify against.
 | `clause` | a contractual clause that is not itself a technical obligation but governs others (liability, termination, audit right) | the main agreement |
 | `amendment` | a document or section that changes, waives or replaces another node for a period or on a condition | amendments, waivers, side letters |
 | `feature` | a product feature the contract or the product specification names, which obligations touch | the feature list, the specification |
+| `regulation` | one article of a law or regulation the contract or the product must comply with | the law the contract cites (GDPR, NIS2, a national act) |
+| `standard` | one control or clause of a technical standard the contract requires | the standard the contract cites (ISO/IEC 27001 annex A, IEC 62443) |
+
+Laws and standards are nodes of their own, one per article or control the documents rely on, never copied into a
+requirement's text. A requirement that exists because of one links to it with `derives_from` (from the requirement to
+the article or control), so a change of the law reaches every requirement it shapes. Use ids such as `REG-GDPR-32` and
+`STD-ISO27001-A.8.24`, and add only the articles and controls the documents actually invoke.
 
 One node per obligation: split a sentence that obliges two independent things, merge two sentences that state one.
 `title` is short and neutral; `text` is the obligation in a sentence close to the source (quote only what is needed:
@@ -103,6 +112,22 @@ an edge: list it for the person (step 6). Never infer a node's status, window or
 title.
 
 ## 4. Write the file
+
+Write through the bridge's `contract_edit`, never with a file tool: the bridge writes only a result that loads, keeps
+the person's comments and layout, and refuses a change based on an old revision, so nothing half-written or overwritten
+reaches the file. It also reaches a file on a host path the container cannot see.
+
+- **Create:** with no file yet, call `contract_edit` without `revision`: `set_header` for the contract, `declare_verb`
+  for each verb you use, `add_node` for each node, `add_edge` for each edge. Send a large graph in several calls, each
+  with the `revision` the previous one answered.
+- **Update:** take the `revision` from any contract verb's answer, then `set_node_fields` (a new status, a window, a
+  `superseded_by`), `add_node`, `add_edge` or `set_edge`. Never `delete_node` a node the documents still name: give it
+  the status they give it.
+- **Check first:** `preview: true` answers every problem, by operation, without writing.
+- **A refusal** names each problem and writes nothing: fix the operations and call again. A stale revision means the
+  file changed since you read it (the person may edit it by hand): read it again before you retry.
+
+The file it writes looks like this, and the rules after it are the reader's.
 
 Every `YYYY-MM-DD` below stands for a real date: the reader refuses the placeholder itself as a bad date.
 
@@ -159,10 +184,11 @@ The rules the bridge applies (a file that breaks one is refused, every problem n
 - when the file has a `verbs` section, every edge's verb is listed there, in its own family; its `from` and `to` name declared nodes;
 - dates are `yyyy-MM-dd`; a window whose `effective_to` is before its `effective_from` is an error;
 - warnings (the graph still serves): a node with no edge, a node with no title or status, a pointer to a missing node;
-- every node has a `kind` from the four above; a missing or other kind is an error;
-- limits: the file size, the number of nodes and edges, and 32 levels of nesting (the doctor and the refusal name the
-  limit a file exceeds). A large contract with its annexes can reach the size limit first: split nothing to fit it,
-  tell the person instead.
+- every node has a `kind` from the six above; a missing or other kind is an error;
+- limits: 20,000 nodes, 100,000 edges, 32 levels of nesting, and a file size computed from the counts (about 44 MiB,
+  room for nodes that average about 1 KiB). The doctor and the refusal name the limit a file exceeds. A graph of very
+  long clauses meets the size limit first: shorten each `text` to the obligation and keep the full wording in the
+  document its `clause_ref` names; never drop nodes to fit, and tell the person if it still does not fit.
 
 ## 5. Verify through the bridge
 

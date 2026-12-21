@@ -311,8 +311,9 @@ writes that file for you, or brings it up to date, from the documents it comes f
 2. It reads every document and extracts the obligations (requirements, clauses, amendments, features) and the links
    between them, each with the section it comes from. A link it only suspects is not written: it becomes a question
    for you.
-3. It writes the file by the reader's rules. When updating, it keeps the existing ids and never deletes a node: one
-   that no longer applies gets the status the documents give it.
+3. It writes the file through the Bridge's `contract_edit` verb, which writes only a result that loads, keeps your
+   comments and layout, and refuses a change based on a version of the file you have changed since. When updating, it
+   keeps the existing ids and never deletes a node: one that no longer applies gets the status the documents give it.
 4. It verifies the file through the Bridge, which reads the file again whenever it changes: the doctor's
    `configuration.contract-graph-file` line must say `YES`, the node and edge counts must match what it extracted, and
    each node, override and loop must read back as the documents state it.

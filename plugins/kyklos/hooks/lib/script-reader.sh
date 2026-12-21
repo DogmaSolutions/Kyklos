@@ -45,7 +45,6 @@ _script_reader_wanted() {
     for t in origin/develop origin/main origin/master; do
         git -C "$dir" rev-parse --verify -q "${t}^{commit}" >/dev/null 2>&1 || continue
         base="$(git -C "$dir" merge-base HEAD "$t" 2>/dev/null)" && [ -n "$base" ] && break
-        base=""
     done
     [ -n "$base" ] || return 0
     # unchanged since the fork point, in the work tree and the index alike: reviewed with its repository

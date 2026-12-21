@@ -27,8 +27,11 @@ project by its id). Read it (`story_get` or `story_read`), and check it is an op
 Read the story's spec and tasks, and the evidence it already has (`proof_draft` on its branch, the merged work, the
 tests). Choose which items can move: requirements not yet met, use cases and failure modes without a test, acceptance
 criteria not yet shown, tasks not done. It is your judgement, item by item, and it need not be all of them. Keep in the
-old story what is done or nearly done, and whatever the delivered part needs to stand on its own. Say why for each item
-you move.
+old story what is done or nearly done, and whatever the delivered part needs to stand on its own. Never move a spec item
+whose line is already unticked in the old story: the owner set it aside there, or it waits for the owner's answer, and
+moving it would make it required again; the bridge refuses such a split and names the item. Open tasks do move: their
+box means "not done". Keep the old story's own finishing tasks (its proof, its runs in the real environment, its close)
+in the old story: the new story waits on the old one's close, so it could never do them. Say why for each item you move.
 
 ## 3. Create the new story
 

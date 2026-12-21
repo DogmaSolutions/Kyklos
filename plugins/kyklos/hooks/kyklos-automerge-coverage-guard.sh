@@ -273,9 +273,8 @@ _bridge_reason() {
 # _access_reason -> the shared sentence naming the token setting (STORY_GITLAB_TOKEN_ENV) and how to set it, for a
 # refusal made because neither the bridge nor a token reached GitLab. [CySec] CWE-636: such a refusal says how to fix it.
 _access_reason() {
-    . "$_AC_HERE/lib/gitlab-curl.sh" 2>/dev/null || true
-    if command -v gitlab_access_missing_reason >/dev/null 2>&1; then gitlab_access_missing_reason
-    else printf '%s' "Set STORY_GITLAB_TOKEN_ENV to the NAME of the environment variable that holds a GitLab API token."; fi
+    # The sentence lives once, in the library; a library that fails to load leaves the refusal without it, never lifts it.
+    . "$_AC_HERE/lib/gitlab-curl.sh" 2>/dev/null && gitlab_access_missing_reason
 }
 
 # _ac_bridge_session -> rc 0 in a session with a bridge: GitLab is read only through bridge verbs, and every local weaker
@@ -594,9 +593,9 @@ else
         mr_push_creates "$CMD_REAL" && _creating=1
     fi
     # The target of the branch's open merge request: the bridge first, the container token as the transition path.
-    _mrread=0
+    _mrread=0; _mrasked=0
     if [ -n "$_mrbr" ] && [ -n "$_oproj" ]; then
-        _mrl=""; _mrlrc=4
+        _mrl=""; _mrlrc=4; _mrasked=1
         if command -v coordination_read >/dev/null 2>&1; then
             _mrl="$(coordination_read mr_list "$(jq -cn --arg p "$(printf '%s' "$_oproj" | sed 's/%2[Ff]/\//g')" --arg b "$_mrbr" '{project:$p, source_branch:$b, state:"opened"}')" 2>/dev/null)"; _mrlrc=$?
             [ "$_mrlrc" -eq 0 ] && _mrl="$(printf '%s' "$_mrl" | jq -c '.merge_requests | select(type == "array")' 2>/dev/null || true)"
@@ -745,10 +744,45 @@ _head_pipeline_check() {   # <merge request JSON object> <arguments naming its p
     esac
     return 0
 }
+# A request the guard could not read is never taken as "nothing to check": the check would then pass a red head on
+# exactly the read that failed. A glab merge whose list was read and is empty arms nothing, and passes; one in a
+# repository without an origin was never asked (glab itself has no request to merge there). The api and bridge arms
+# read their one request earlier and refuse an unread one there (the merged-result and story-target reads).
+# [CySec] Fail closed (CWE-636): an unread merge request is refused, in every repository, with or without C#.
+# [RiskMitigation RA-01] A red head is never merged because the read of its merge request failed.
+_unread_request() {   # <what could not be read>
+    block_state "Auto-merge arming BLOCKED: $1 could not be read, so the guard cannot tell whether its head pipeline already failed (on a project that does not require a green pipeline, GitLab would then merge a red head at once). Arm again once GitLab answers."
+}
+# A merge request as read: an object that names its head commit. An error text, an empty answer or an error object
+# (a 404 names no head) is not one.
+_is_request() { printf '%s' "$1" | json_test 'type == "object" and (.sha | type) == "string" and .sha != ""'; }
+# glab merges the open merge request of the branch it runs on. A list element names the request but not its head
+# pipeline (the bridge's list carries no pipeline fields), so every listed request is read in full, through the
+# bridge's mr_get first and the container token as the transition path, and each one is checked. A request that
+# cannot be read, or an element that names no number, is refused.
+# [CySec] Fail closed (CWE-636): a list element is never judged as a whole request.
+_glab_requests_check() {
+    local where n got
+    where="$(jq -cn --arg p "$(printf '%s' "${_oproj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')"
+    . "$_AC_HERE/lib/coordination-read.sh" 2>/dev/null || true
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        [[ "$n" =~ ^[0-9]+$ ]] || _unread_request "an open merge request of branch '${_mrbr:-?}' (the list names no number for it)"
+        got=""
+        command -v coordination_read >/dev/null 2>&1 \
+            && got="$(coordination_read mr_get "$(printf '%s' "$where" | jq -c --arg n "$n" '. + {merge_request:$n}')" 2>/dev/null)"
+        if ! _is_request "$got" && [ -n "${_api:-}" ] && [ -n "${_tok:-}" ]; then
+            got="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_oproj/merge_requests/$n" 2>/dev/null || true)"
+        fi
+        _is_request "$got" || _unread_request "merge request !$n of branch '${_mrbr:-?}'"
+        _mr_iid="$n" _head_pipeline_check "$got" "$where"
+    done < <(printf '%s' "${_mrl:-}" | jq -r 'if type == "array" then .[] | ((.merge_request // .iid // "none") | tostring) else empty end' 2>/dev/null)
+}
 case "$_mode" in
     api) _head_pipeline_check "${_mr_json:-}" "$(jq -cn --arg p "$(printf '%s' "${_mr_proj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')" ;;
     bridge) _head_pipeline_check "${_bmr_text:-}" "$(_mr_ref_args "" | jq -c 'del(.merge_request)')" ;;
-    glab) _head_pipeline_check "$(printf '%s' "${_mrl:-}" | jq -c 'if type == "array" then (.[0] // empty) else empty end' 2>/dev/null)" "$(jq -cn --arg p "$(printf '%s' "${_oproj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')" ;;
+    glab) [ "${_mrasked:-0}" = 0 ] || [ "${_mrread:-0}" = 1 ] || _unread_request "the list of open merge requests of branch '${_mrbr:-?}'"
+          _glab_requests_check ;;
 esac
 
 # ---- 2. Opt-out (explicit, greppable, audited) -----------------------------------------------------------------

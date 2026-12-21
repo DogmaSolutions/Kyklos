@@ -28,12 +28,15 @@ contract you could not read, and tell the person which file and problem the brid
 
 | Verb | Ask it | It answers |
 |---|---|---|
-| `contract_search_nodes` | which nodes match a keyword, an id, a kind (`requirement`, `clause`, `amendment`, `feature`) or a status | the matching nodes, within its limit |
+| `contract_search_nodes` | which nodes match a keyword, an id, a kind (`requirement`, `clause`, `amendment`, `feature`, `regulation`, `standard`) or a status | the matching nodes, within its limit |
 | `contract_get_node` | one node in full, with its edges in and out | its text, status, dates and computed state |
 | `contract_trace_impact` | what a node reaches, following every edge (or only the `verbs` you name) | arrow chains `A --[verb]--> B`, `(CYCLE)` where a chain loops back, a `blast_radius_summary` with each node out of force and what clears it, `truncated` |
 | `contract_find_cycles` | which obligations depend on each other in a loop | each strongly connected component with a representative loop |
 | `contract_check_overrides` | which obligations are superseded, amended, waived or still draft today | the governing node of each, with the condition written on its edge and its window (`effective_from`, `effective_to`) |
 | `contract_find_paths` | how two nodes are connected | the bounded paths, with the verb of each hop; `truncated: true` when `max_hops` stopped it, so "no path" is not proven |
+
+This check only reads. The bridge's writing verb, `contract_edit`, belongs to the skill `contract-graph-author`: when
+the check finds the graph wrong or out of date, report it to the person and leave the file alone.
 
 Every verb has a default and a ceiling for hops, chains, paths and results. A request above the ceiling is served at
 the ceiling and says so; any answer cut short carries `truncated: true`. A truncated answer is not the whole picture:
