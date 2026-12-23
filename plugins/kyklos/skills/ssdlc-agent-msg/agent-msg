@@ -22,6 +22,43 @@ _reject_lone_flag(){
     return 0
 }
 
+# _is_option <word> "<option> <option>..." -> true when the word is exactly one of the options, dashes included.
+_is_option(){
+    local option
+    for option in $2; do [ "$1" = "--$option" ] && return 0; done
+    return 1
+}
+
+# _options <command> "<option> <option>..." <arguments...> -> reads the options of one command into opt_<name>
+# (opt_to, opt_project, opt_body_file, ...), each starting empty. Every command reads its options here. An option the
+# command does not take, a stray word, an option without its value (none, an empty one, or the next option in its place)
+# and an option given twice are refused by name before anything is sent: one that is skipped would close a conversation
+# without the answer meant for it, or act on another project's issue. [RiskMitigation RA-01]
+_options(){
+    local command="$1" allowed="$2" name given=" "; shift 2
+    for name in $allowed; do printf -v "opt_${name//-/_}" '%s' ''; done
+    while [ $# -gt 0 ]; do
+        if ! _is_option "$1" "$allowed"; then
+            [ -n "$allowed" ] || die "$command: unknown option '$1' (it takes none)"
+            die "$command: unknown option '$1' (it takes:$(printf ' --%s' $allowed))"
+        fi
+        name="${1#--}"
+        case "$given" in *" $name "*) die "$command: $1 was given twice";; esac
+        given="$given$name "
+        { [ $# -ge 2 ] && ! _is_option "$2" "$allowed"; } || die "$command: $1 needs a value"
+        [ -n "$2" ] || die "$command: $1 was given an empty value; leave the option out when there is nothing to pass"
+        printf -v "opt_${name//-/_}" '%s' "$2"; shift 2
+    done
+}
+
+# _issue_number <command> <value> -> sets iid to the bare number ("#42" too, the bridge reads digits only). Refuses a
+# missing number, and a word that is none: with the number forgotten, what follows it would be sent as the issue.
+_issue_number(){
+    [ -n "$2" ] || die "$1: <iid> required"
+    [[ "$2" =~ ^#?[0-9]+$ ]] || die "$1: '$2' is not an issue number"
+    iid="${2#\#}"
+}
+
 usage() {
     cat <<EOF
 $PROG — cross-agent coordination issues (non-story), answered by the KyklosBridge. Exit 0 done, 1 refused,
@@ -47,13 +84,11 @@ EOF
 cmd="${1:-help}"; [ $# -gt 0 ] && shift || true
 case "$cmd" in
   new)
-    to="" title="" body="" bodyfile="" project=""
-    while [ $# -gt 0 ]; do case "$1" in
-        --to) to="$2"; shift 2;; --title) title="$2"; shift 2;;
-        --body) body="$2"; shift 2;; --body-file) bodyfile="$2"; shift 2;;
-        --project) project="$2"; shift 2;; *) die "new: unknown arg '$1'";; esac; done
+    _options new "to title body body-file project" "$@"
+    to="$opt_to" title="$opt_title" body="$opt_body" bodyfile="$opt_body_file" project="$opt_project"
     [ -n "$to" ] || die "new: --to <agent> required"
     [ -n "$title" ] || die "new: --title required"
+    [ -z "$body" ] || [ -z "$bodyfile" ] || die "new: give --body or --body-file, not both"
     [ -n "$body" ] && _reject_lone_flag "$body" "new" "--body text"   # 
     [ -n "$bodyfile" ] && { [ -f "$bodyfile" ] || die "new: --body-file not found: $bodyfile"; body="$(cat "$bodyfile")"; }
     [ -n "$body" ] || body="(opened by $PROG; see title)"
@@ -62,6 +97,7 @@ case "$cmd" in
     printf '%s: opened #%s to %s (project %s)\n' "$PROG" "$iid" "$to" "${project:-$_AM_PID}"
     ;;
   inbox)
+    _options inbox "" "$@"
     out="$(am_inbox)"; rc=$?
     case "$rc" in
       0) printf '%s: %s inbound issue(s) awaiting OUR reply (handle with reply/close):\n%s\n' "$PROG" "$(printf '%s' "$out" | grep -c . )" "$out"; exit 0;;
@@ -73,8 +109,7 @@ case "$cmd" in
   mine)
     # The BLIND-SPOT-proof view: every open issue addressed to us, incl. ones where WE replied last (which
     # am_inbox / the gate hide because the ball is no longer in our court, yet they are still open + un-actioned).
-    project=""
-    while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2;; *) shift;; esac; done
+    _options mine "project" "$@"; project="$opt_project"
     out="$(am_open_mine "${project:-$_AM_PID}")"; rc=$?
     case "$rc" in
       0) printf '%s: %s open issue(s) addressed to us (ALL — [replied-last] ones are the blind spot inbox hides):\n%s\n' "$PROG" "$(printf '%s' "$out" | grep -c .)" "$out"; exit 0;;
@@ -84,8 +119,7 @@ case "$cmd" in
     esac
     ;;
   reconcile)
-    project=""
-    while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2;; *) shift;; esac; done
+    _options reconcile "project" "$@"; project="$opt_project"
     out="$(am_reconcile "${project:-$_AM_PID}")"; rc=$?
     case "$rc" in
       0) printf '%s: %s OUT-OF-BAND coordination issue(s) — kind::communication without agent-comms (created outside the tool), or a retired for: routing label (invisible to its recipient; re-route it). Adopt/re-route or investigate:\n%s\n' "$PROG" "$(printf '%s' "$out" | grep -c .)" "$out"; exit 0;;
@@ -95,16 +129,13 @@ case "$cmd" in
     esac
     ;;
   reply)
-    iid="${1:-}"; body="${2:-}"; project=""; to=""; story=""
-    [ -n "$iid" ] && [ -n "$body" ] || die "reply: <iid> \"<body>\" required"
+    iid="${1:-}"; body="${2:-}"
+    _issue_number reply "$iid"
+    [ -n "$body" ] || die "reply: <iid> \"<body>\" required"
     _reject_lone_flag "$body" "reply" "message body"   # : a flag where the body should be
     shift 2 || true
-    # An unknown or misspelt option is refused, never skipped: a dropped --story or --to would post a different reply.
-    while [ $# -gt 0 ]; do case "$1" in
-      --project) project="${2:-}"; shift 2 || die "reply: --project needs a value";;
-      --to) to="${2:-}"; shift 2 || die "reply: --to needs a value";;
-      --story) story="${2:-}"; shift 2 || die "reply: --story needs a value";;
-      *) die "reply: unknown arg '$1'";; esac; done
+    _options reply "project to story" "$@"
+    project="$opt_project" to="$opt_to" story="$opt_story"
     if [ -n "$story" ]; then
       # The story that carries the work the conversation leads to: [group/]project#iid, or #iid in this project.
       _story_ref='^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?#[0-9]+$'
@@ -127,36 +158,32 @@ case "$cmd" in
     fi
     ;;
   route)
-    iid="${1:-}"; [ -n "$iid" ] || die "route: <iid> required"; shift || true
-    to=""; project=""
-    while [ $# -gt 0 ]; do case "$1" in --to) to="$2"; shift 2;; --project) project="$2"; shift 2;; *) shift;; esac; done
+    iid="${1:-}"; _issue_number route "$iid"; shift
+    _options route "to project" "$@"; to="$opt_to" project="$opt_project"
     [ -n "$to" ] || die "route: --to <agent> required"
     am_route "$iid" "$to" "${project:-$_AM_PID}"; rc=$?
     [ "$rc" -eq 0 ] || die "route: failed (reason above)" "$rc"
     printf '%s: routed #%s -> %s\n' "$PROG" "$iid" "${to#for:}"
     ;;
   close)
-    iid="${1:-}"; [ -n "$iid" ] || die "close: <iid> required"; shift || true
-    comment="" project=""
-    while [ $# -gt 0 ]; do case "$1" in --comment) comment="$2"; shift 2;; --project) project="$2"; shift 2;; *) shift;; esac; done
+    iid="${1:-}"; _issue_number close "$iid"; shift
+    _options close "comment project" "$@"; comment="$opt_comment" project="$opt_project"
     [ -n "$comment" ] && _reject_lone_flag "$comment" "close" "--comment text"   # 
     am_close "$iid" "$comment" "${project:-$_AM_PID}"; rc=$?
     [ "$rc" -eq 0 ] || die "close: failed (reason above)" "$rc"
     printf '%s: closed #%s\n' "$PROG" "$iid"
     ;;
   reopen)
-    iid="${1:-}"; [ -n "$iid" ] || die "reopen: <iid> required"; shift || true
-    comment="" project=""
-    while [ $# -gt 0 ]; do case "$1" in --comment) comment="$2"; shift 2;; --project) project="$2"; shift 2;; *) shift;; esac; done
+    iid="${1:-}"; _issue_number reopen "$iid"; shift
+    _options reopen "comment project" "$@"; comment="$opt_comment" project="$opt_project"
     [ -n "$comment" ] && _reject_lone_flag "$comment" "reopen" "--comment text"   # 
     am_reopen "$iid" "$comment" "${project:-$_AM_PID}"; rc=$?
     [ "$rc" -eq 0 ] || die "reopen: failed (reason above)" "$rc"
     printf '%s: reopened #%s\n' "$PROG" "$iid"
     ;;
   show)
-    iid="${1:-}"; [ -n "$iid" ] || die "show: <iid> required"; shift || true
-    project=""
-    while [ $# -gt 0 ]; do case "$1" in --project) project="$2"; shift 2;; *) shift;; esac; done
+    iid="${1:-}"; _issue_number show "$iid"; shift
+    _options show "project" "$@"; project="$opt_project"
     out="$(am_show "$iid" "${project:-$_AM_PID}")"; rc=$?
     [ "$rc" -eq 0 ] || die "show: failed (reason above)" "$rc"
     printf '%s' "$out" | jq -r '"#\(.iid) [\(.state)] \(.title)\nlabels: \(.labels|join(", "))\n\n\(.description)"' 2>/dev/null || die "show: the bridge answered something that is not an issue" 1

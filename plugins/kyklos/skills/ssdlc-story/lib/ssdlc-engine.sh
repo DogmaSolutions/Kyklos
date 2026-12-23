@@ -307,12 +307,23 @@ ssdlc_verb_for() {
             # The cited deliverable and the summary travel with the close, so Remote Truth judges what the close cites.
             local branch="" summary="" have_branch=0 have_summary=0
             while [ "$#" -gt 0 ]; do
+                # A value that is missing, or is exactly another option (the value was forgotten), closes nothing. A
+                # text that only starts with "--" is a value. A missing one reads as "--dir", so one list covers both.
+                case "$1" in --branch|--summary|--dir)
+                    case "${2---dir}" in --branch|--summary|--dir|--no-sync|--no-proof-gate|--no-quality-gate)
+                        printf 'refuse\t%s' "close: $1 needs a value. Nothing was closed."; return 0 ;; esac ;;
+                esac
                 case "$1" in
                     --branch) [ "$have_branch" -eq 0 ] || { printf 'refuse\t%s' "close: --branch was given twice; a close records ONE Branch value. Cite several deliverables in one value (--branch \"A, B\")."; return 0; }
-                              branch="${2:-}"; have_branch=1; shift 2 || break ;;
-                    --summary) summary="${2:-}"; have_summary=1; shift 2 || break ;;
-                    --dir) shift 2 || break ;;
-                    *) shift ;;
+                              branch="$2"; have_branch=1; shift 2 || return 0 ;;
+                    --summary) [ "$have_summary" -eq 0 ] || { printf 'refuse\t%s' "close: --summary was given twice; a close records one summary. Nothing was closed."; return 0; }
+                              [ -n "$2" ] || { printf 'refuse\t%s' "close: --summary was given an empty value; leave the option out when there is nothing to pass. Nothing was closed."; return 0; }
+                              summary="$2"; have_summary=1; shift 2 || return 0 ;;
+                    --dir) shift 2 || return 0 ;;
+                    # Known to the local backend only; the bridge judges every close, so they waive nothing here.
+                    --no-sync|--no-proof-gate|--no-quality-gate) shift ;;
+                    # An option that is skipped would close the story without what the caller meant to record. [RiskMitigation RA-01]
+                    *) printf 'refuse\t%s' "close: unknown argument '$1' (it takes --branch, --summary and --dir). Nothing was closed."; return 0 ;;
                 esac
             done
             printf 'story_close\t%s' "$(jq -cn --arg id "$id" --arg b "$branch" --arg s "$summary" --argjson hb "$have_branch" --argjson hs "$have_summary" \
