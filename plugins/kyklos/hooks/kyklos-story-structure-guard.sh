@@ -26,6 +26,20 @@
 set +e -uo pipefail
 
 MODE="${1:-stop}"
+# [RiskMitigation RA-01] Before a tool runs, a broken rulebook (missing, empty or cut short) refuses by name; at the end of a
+# session the story tool cannot run without it either, so the check says so and lets the session end: the continue guard
+# names the broken install there, once. [CySec] CWE-636
+# Loaded is judged by the refusal or the reader's end flag, never by the status of the load (an empty reader loads with 0).
+if [ "$MODE" != stop ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
+else
+  _kyklos_rulebook_reader_whole=0
+  . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :
+  if [ "$_kyklos_rulebook_reader_whole" != 1 ]; then
+    echo "[kyklos] structure-gate: the story was NOT checked, a broken install: the rulebook did not load; reinstall or repin the kyklos plugin." >&2
+    exit 0
+  fi
+fi
 INPUT="$(cat || true)"
 
 # Stop-loop guard applies only in stop mode.

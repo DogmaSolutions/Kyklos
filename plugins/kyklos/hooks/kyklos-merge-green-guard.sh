@@ -31,6 +31,8 @@ if ! command -v json_test >/dev/null 2>&1; then
     printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
     exit 0
 fi
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
 . "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null   # kyklos_help_*: the help line naming the troubleshooting guide's section
 set +e -uo pipefail
 
@@ -151,11 +153,6 @@ if [ -n "$_mr_row" ]; then
     fi
     case "$_src" in hotfix/*) _cmode="${HOTFIX_BRANCH_CLOSE_MODE:-}" ;; *) _cmode="${FEATURE_BRANCH_CLOSE_MODE:-}" ;; esac
     # The merge-request close modes come from the one rulebook (lib/rulebook.sh).
-    # shellcheck source=/dev/null
-    . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" || {
-        printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook hooks/lib/rulebook.generated.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(kyklos_help_json_suffix broken-install 2>/dev/null)"
-        exit 0
-    }
     if [ "$_mst" = opened ] && kyklos_rule_word_in "$KYKLOS_RULE_MR_CLOSE_MODES" "$_cmode"; then
         case "$_cmode" in
             *)

@@ -224,6 +224,9 @@ _cg_ci_driven() {
   kyklos_ci_driven_source
 }
 
+# What the advice says when the rulebook data is missing; the answer then ends with the help link of a broken install.
+_RULEBOOK_MISSING="the rulebook data is missing; reinstall the plugin."
+
 _mode_hint() { # $1=TYPE-label $2=mode $3=parent-trunk $4=var-name $5=extra(mr-automerge only)
   # CI-driven gitflow source: the close MUST go through a Merge Request that CI merges on green.
   # POKA-YOKE: an UNSET close-mode DEFAULTS to mr-automerge instead of dead-ending in an interview
@@ -234,7 +237,7 @@ _mode_hint() { # $1=TYPE-label $2=mode $3=parent-trunk $4=var-name $5=extra(mr-a
   local _m="$2"
   if _cg_ci_driven; then
     # Missing rulebook data (answered as "closes through the pipeline" above): say so by name, never guess a mode.
-    [ -n "${KYKLOS_RULE_MR_CLOSE_MODES:-}" ] || { printf '%s close-mode cannot be judged: the rulebook data is missing; reinstall the plugin. ' "$1"; return; }
+    [ -n "${KYKLOS_RULE_MR_CLOSE_MODES:-}" ] || { printf '%s close-mode cannot be judged: %s ' "$1" "$_RULEBOOK_MISSING"; return; }
     kyklos_rule_word_in "${KYKLOS_RULE_MR_CLOSE_MODES:-}" "$_m" && _m="__merge_request__"
     case "$_m" in
       __merge_request__) _m="$2" ;;
@@ -265,5 +268,9 @@ fi
 
 reason="GitFlow branch CLOSURE (closing a finished branch is LOCAL + REQUIRED and is NOT 'pushing' — never skip it because you cannot/should not push, and never defer it to a 'batch close'): ${problems} ${close_hint} One-shot escape if you must keep one open: bash $OVERRIDE_MARKER_CLI set $OK_NAME $OK_SCOPE_HINT"
 reason="$(kyklos_json_escape "$reason")"
+case "$mode_advisory" in
+  # shellcheck source=/dev/null
+  *"$_RULEBOOK_MISSING"*) reason="$reason$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)" ;;
+esac
 printf '{"decision":"block","reason":"%s"}' "$reason"
 exit 0

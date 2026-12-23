@@ -41,6 +41,8 @@ if ! command -v json_test >/dev/null 2>&1; then
     printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
     exit 0
 fi
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
 . "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null   # kyklos_help_*: the help line naming the troubleshooting guide's section
 set +e -uo pipefail
 
@@ -689,8 +691,8 @@ fi
 # was judged with the other story's facts). A push judges the branch it pushes.
 # [CySec] Prevents CWE-863 "Incorrect Authorization": the coverage verdict is given for the change being merged.
 _arm_branch=""; _arm_sha=""; _arm_unreadable=""
-# An answer that names no head or branch is refused only for a repository that holds C# (the per-repository loop below),
-# so a repository without C# is never stopped by it.
+# An answer that names no head or branch is refused by step 1d below, in every repository: the commit an arm would merge
+# must be known before anything is judged.
 case "$_mode" in
     api) _arm_branch="$(printf '%s' "${_mr_json:-}" | jq -r '.source_branch // empty' 2>/dev/null || true)"
          _arm_sha="$(printf '%s' "${_mr_json:-}" | jq -r '.sha // empty' 2>/dev/null || true)"
@@ -735,6 +737,7 @@ _head_pipeline_check() {   # <merge request JSON object> <arguments naming its p
             got=""; command -v coordination_read >/dev/null 2>&1 \
                 && got="$(coordination_read ci_pipeline_get "$(printf '%s' "$where" | jq -c --arg p "$hpid" '. + {pipeline:$p}')" 2>/dev/null)"
             hps="$(printf '%s' "$got" | jq -r 'select(type == "object") | (.status // .pipeline.status // empty) | tostring' 2>/dev/null || true)"
+            # [RiskMitigation RA-01] A head pipeline whose status cannot be read is refused, never taken as not failed.
             [ -n "$hps" ] || block_state "Auto-merge arming BLOCKED: merge request !${_mr_iid:-${_bmr:-?}} has head pipeline $hpid, but its status could not be read, so the guard cannot tell whether it already failed (GitLab would then merge a red head at once).$(_bridge_reason) Retry once the bridge answers."
         fi
     fi
@@ -746,8 +749,10 @@ _head_pipeline_check() {   # <merge request JSON object> <arguments naming its p
 }
 # A request the guard could not read is never taken as "nothing to check": the check would then pass a red head on
 # exactly the read that failed. A glab merge whose list was read and is empty arms nothing, and passes; one in a
-# repository without an origin was never asked (glab itself has no request to merge there). The api and bridge arms
-# read their one request earlier and refuse an unread one there (the merged-result and story-target reads).
+# repository without an origin was never asked (glab itself has no request to merge there). An api or bridge arm whose
+# request was not read, or was read without its head commit, is refused at this step in every repository; the
+# per-repository check further down applies only to a repository holding code the ledger judges, so it cannot be the
+# only refusal.
 # [CySec] Fail closed (CWE-636): an unread merge request is refused, in every repository, with or without C#.
 # [RiskMitigation RA-01] A red head is never merged because the read of its merge request failed.
 _unread_request() {   # <what could not be read>
@@ -766,7 +771,6 @@ _glab_requests_check() {
     where="$(jq -cn --arg p "$(printf '%s' "${_oproj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')"
     . "$_AC_HERE/lib/coordination-read.sh" 2>/dev/null || true
     while IFS= read -r n; do
-        [ -n "$n" ] || continue
         [[ "$n" =~ ^[0-9]+$ ]] || _unread_request "an open merge request of branch '${_mrbr:-?}' (the list names no number for it)"
         got=""
         command -v coordination_read >/dev/null 2>&1 \
@@ -776,11 +780,18 @@ _glab_requests_check() {
         fi
         _is_request "$got" || _unread_request "merge request !$n of branch '${_mrbr:-?}'"
         _mr_iid="$n" _head_pipeline_check "$got" "$where"
-    done < <(printf '%s' "${_mrl:-}" | jq -r 'if type == "array" then .[] | ((.merge_request // .iid // "none") | tostring) else empty end' 2>/dev/null)
+    # An element that is not an object is read as "none" and refused above, so one odd element never stops the read
+    # of the elements after it. An empty list prints no line, so a blank line is an element with an empty number: refused
+    # too, never skipped.
+    done < <(printf '%s' "${_mrl:-}" | jq -r 'if type == "array" then .[] | (if type == "object" then ((.merge_request // .iid // "none") | tostring) else "none" end) else empty end' 2>/dev/null)
 }
+# [RiskMitigation RA-01] Every route refuses an unread merge request before its head pipeline is judged: the api and
+# bridge arms through _arm_unreadable, the glab merge through _unread_request.
 case "$_mode" in
-    api) _head_pipeline_check "${_mr_json:-}" "$(jq -cn --arg p "$(printf '%s' "${_mr_proj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')" ;;
-    bridge) _head_pipeline_check "${_bmr_text:-}" "$(_mr_ref_args "" | jq -c 'del(.merge_request)')" ;;
+    api) [ -z "${_arm_unreadable:-}" ] || block_state "$_arm_unreadable"
+         _head_pipeline_check "${_mr_json:-}" "$(jq -cn --arg p "$(printf '%s' "${_mr_proj:-}" | sed 's/%2[Ff]/\//g')" '{project:$p}')" ;;
+    bridge) [ -z "${_arm_unreadable:-}" ] || block_state "$_arm_unreadable"
+            _head_pipeline_check "${_bmr_text:-}" "$(_mr_ref_args "" | jq -c 'del(.merge_request)')" ;;
     glab) [ "${_mrasked:-0}" = 0 ] || [ "${_mrread:-0}" = 1 ] || _unread_request "the list of open merge requests of branch '${_mrbr:-?}'"
           _glab_requests_check ;;
 esac
@@ -857,7 +868,8 @@ else
             _ac_repos_of_project "$_proj_id" "$_proj_path"
         fi
         # No repository here is the one the call names, however it names it: refused, and never judged in the session's own
-        # repository, which may hold nothing to judge. When the request itself could not be read, the bridge's words say why.
+        # repository, which may hold nothing to judge. A backstop: a request that could not be read was already refused at
+        # step 1d, with the bridge's words saying why; this line refuses it again should step 1d ever be skipped.
         # [CySec] Prevents CWE-636 "Not Failing Securely": an unknown repository never passes as one without changed code.
         [ "${#_match[@]}" -gt 0 ] || [ -z "$_arm_unreadable" ] || block_state "$_arm_unreadable"
         [ "${#_match[@]}" -gt 0 ] || block "Auto-merge arming BLOCKED: mr_auto_merge arms a merge request of project '${_bridge_proj:-${_bridge_origin:-$_bridge_tree}}', but the session works in a repository that is not that project and no repository cloned inside its workspace is, so the guard would check the wrong change set. Arm it from a session working in that project's work tree."
@@ -999,15 +1011,16 @@ _seen=""
 for _r in "${_repos[@]}"; do
     case " $_seen " in *" $_r "*) continue ;; esac; _seen="$_seen $_r"
     git -C "$_r" rev-parse --is-inside-work-tree >/dev/null 2>&1 || block "Auto-merge arming BLOCKED: '$_r' is not a git work tree, so its changed C# and shell files cannot be judged by the Test Discipline verdict."
-    # Fail closed when the branch's change set cannot be known, but only where it matters: a repository with C#.
+    # Fail closed when the branch's change set cannot be known, but only where it matters: a repository holding code the
+    # ledger judges (C#, or a shell script by its name or its shebang).
     if _ac_holds_judged "$_r" && ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
         if [ "$(git -C "$_r" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
             block_state "Auto-merge arming BLOCKED: '$_r' is a shallow clone whose history does not reach the point where this branch forked from its trunk, so the branch's changed C# files cannot be determined. Run 'git fetch --unshallow' (or deepen the fetch), then arm auto-merge again."
         fi
         block_state "Auto-merge arming BLOCKED: the trunk this branch forked from cannot be resolved in '$_r' (no origin/develop, origin/main or origin/master, or KYKLOS_CHANGE_BASE_REF='${KYKLOS_CHANGE_BASE_REF:-}' does not exist), so the branch's changed C# files cannot be determined. Fetch the trunk ('git fetch origin'), or set KYKLOS_CHANGE_BASE_REF to the branch's target (e.g. origin/develop), then arm auto-merge again."
     fi
-    # The merge request's answer must name its head and branch, but only where it matters: a repository holding code the
-    # ledger judges (C#, or a shell script by its name or its shebang).
+    # A backstop: step 1d has already refused an api or bridge arm whose request names no head or branch, in every
+    # repository; this refuses it again where the repository holds code the ledger judges.
     if [ -n "$_arm_unreadable" ] && _ac_holds_judged "$_r"; then
         block_state "$_arm_unreadable"
     fi

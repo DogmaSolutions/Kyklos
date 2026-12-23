@@ -389,8 +389,9 @@ The order of steps is the managed policy's "How a story is worked, step by step"
    **When the product is bound by a contract.** If the project declares a contract graph file (the Launcher's
    `KYKLOS_CONTRACT_GRAPH_FILE`; the bridge's answer to a move into Requirements or Design then reminds you), check the
    change against it with the skill `kyklos:contract-impact-check` during Requirements and Design: query the
-   `contract_` verbs, put the obligations the change touches into the spec, and cite the node ids you relied on. It is
-   a nudge, not a gate: no check refuses the story for leaving it out.
+   `contract_` verbs, put the obligations the change touches into the spec, and cite the node ids you relied on. A
+   story whose Proof Discipline ticks **Contract** (every new story of such a project, unless the project sets
+   `KYKLOS_CONTRACT_PROOF_SUSPENDED=1`) has a Contract row in its proof and cannot close while that row is open.
 2. **Activate** — `story set <id> status=In-progress`. Keep exactly one actively worked In-progress story, except that
    a story only **awaiting CI** (phase Testing or Deployment, branch pushed) frees the slot: start the next story while
    the pipeline runs (`story check` prints the permission), and come back to close it. Opt-out:

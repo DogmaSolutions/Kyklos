@@ -4,8 +4,8 @@
 
 > **This feature is in Beta.**
 >
-> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it.
-> - **Not built yet:** everything that would make the contract part of a story's [proof](PROOF.md). Today no gate reads the contract: nothing is refused because a change breaks it, or because nobody looked.
+> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it. New stories also carry a [Contract row](PROOF_DIMENSION_CONTRACT.md) in their [proof](PROOF.md).
+> - **Not built yet:** everything that would compare a story with the graph. Today the row is the agent's own judgement: a story cannot close while nobody has written it, but no program checks whether it is right.
 > - **May still change:** the part that is not built. It is described, as a plan, in [How it will work](#how-it-will-work-when-it-is-finished-planned). Do not rely on it yet.
 
 Some products are bound by a contract: service levels, security clauses, amendments that suspend an obligation for a while, laws the contract refers to. A change that looks local can break an obligation two or three steps away, and nobody notices until the customer does.
@@ -21,6 +21,8 @@ This page covers:
 - [How it affects your stories today](#how-it-affects-your-stories-today)
 - [How it will work when it is finished (planned)](#how-it-will-work-when-it-is-finished-planned)
 - [Limits](#limits)
+- [Why a custom format instead of a standard one?](#why-a-custom-format-instead-of-a-standard-one)
+- [Why not use Graphify as a source?](#why-not-use-graphify-as-a-source)
 
 ## What the contract graph is
 
@@ -373,12 +375,12 @@ With a contract file declared:
 
 - **A reminder.** When a story moves into the Requirements or Design [phase](WORKFLOW.md), the Bridge's answer reminds the agent to check the change against the contract and to cite the nodes it relied on.
 - **A written verdict.** The agent's impact check leaves its five lists in the story, where you and the [adversarial reviewer](ADVERSARIAL_REVIEW.md) can read and question them.
+- **A row in the proof.** Every new story has a **Contract** row in its [Proof Table](PROOF.md), whatever its kind, and cannot close until the row says how each of its requirements relates to the contract. "Not pertinent" needs a reason. Stories written before you declared the file do not get the row. `KYKLOS_CONTRACT_PROOF_SUSPENDED=1` leaves it out of new stories, only an owner can untick it on a single story, and a Bridge that serves several projects applies it to its own project only. See [the Contract dimension](PROOF_DIMENSION_CONTRACT.md).
 - **Better requirements.** A violation found this early becomes a requirement, a risk or a question to you, instead of a defect.
 
 And, just as important, what does **not** happen today:
 
-- No phase move, proof, merge or close is refused because the check was skipped or because its verdict is bad.
-- The [Proof Table](PROOF.md) has no row about the contract.
+- No phase move or merge is refused because the check was skipped, and nothing is refused because its verdict is bad.
 - Nothing compares the ids a story cites with the graph.
 
 If a contract obligation must hold, write it as a requirement of the story. Requirements are proven, whatever this feature does.
@@ -387,16 +389,7 @@ If a contract obligation must hold, write it as a requirement of the story. Requ
 
 > **Planned, not built.** This part describes a design whose main decisions are taken but whose code is not written. Names, texts and details may change. When a piece is delivered, its description moves out of this section.
 
-The aim is that a story in a contract-bound project cannot close until its author has stated how each requirement relates to the contract. The work comes in three pieces, each built on the one before.
-
-### First piece: a Contract row in the proof
-
-- New stories will get one more dimension, **Contract**, in their Proof Discipline and their [Proof Table](PROOF.md). It will be there, and ticked, only when the project declares a contract file. Projects without a contract will see no change.
-- It will apply to every kind of story: development, operations, documentation and analysis.
-- Stories written before this piece will not get the row.
-- The agent will have to explain how the story relates to the contract. "Not pertinent" will need a reason. A story whose Contract row is ticked and not proven will not close, as for any other dimension.
-- A project setting (`KYKLOS_CONTRACT_PROOF_SUSPENDED=1` in the current design) will leave the line unticked on new stories. As with every dimension, only an owner will be able to untick it on a single story.
-- A Bridge that serves several projects will apply the row only to its own project.
+The aim is that a story in a contract-bound project cannot close until its author has stated how each requirement relates to the contract. The work comes in three pieces, each built on the one before. The first, the [Contract row](PROOF_DIMENSION_CONTRACT.md), is delivered; the other two are the plan below.
 
 ### Second piece: every requirement classified
 
@@ -473,6 +466,81 @@ The [adversarial review](ADVERSARIAL_REVIEW.md) will be asked, by name, what no 
 | loops | 20 | 100 |
 
 An answer cut short says `"truncated": true`. The agent then has to narrow its question, or say in its verdict what was left out.
+
+## Why a custom format instead of a standard one?
+
+Kyklos does not invent a new syntax. The file is plain [YAML](https://yaml.org/spec/1.2.2/), which any editor and any YAML library can read. What is our own is the small **vocabulary** inside it: six kinds of node, eleven verbs, and the rules that work out what is in force today.
+
+Before settling on it, it is fair to ask whether an established format already does this. Several come close, and some express far more than ours. The difference lies in what they were made for. The contract graph needs all of these at once:
+
+1. **Obligations and features side by side**, linked by a small set of verbs that a program can check.
+2. **Links that carry their own data**, such as the condition on which a waiver holds and the clause it comes from.
+3. **An answer to "does this bind today?"**, worked out from waivers, amendments and dates.
+4. **A file that people can read and correct**, including people who are not modelling specialists, with comments and small, reviewable changes.
+5. **Little to learn and to install**, for a project that only wants to check a change against its contract.
+
+| Format | What it is made for | What it does well for a contract | Why it is not quite right here |
+|---|---|---|---|
+| [OSCAL](https://pages.nist.gov/OSCAL/) (NIST) | Security controls: catalogues, baselines, how a system implements them and how that is assessed | Available in XML, JSON and YAML. Its [mapping model](https://pages.nist.gov/OSCAL/learn/concepts/layer/control/mapping/) links the controls of two catalogues or baselines | Its mapping says how two controls compare (equal, equivalent, subset, superset, overlapping or unrelated). We need to say how one obligation acts on another: requires it, limits it, suspends it. Many contract obligations are not security controls |
+| [ReqIF](https://www.omg.org/spec/ReqIF/) (OMG) | Exchanging requirements between requirements management tools | Requirements, and typed relations between them, both with attributes you define | The kinds, the verbs, the dates and their meaning would still be our own definitions, inside an XML file meant for tools rather than for reading and editing by hand |
+| [SysML v2](https://www.omg.org/spec/SysML/) (OMG) | Modelling whole systems: structure, behaviour, requirements | Requirements linked to the design that satisfies them, in a graphical and a textual notation | A complete modelling language. It is a natural choice for a team that already models its system, and a large step for one that does not |
+| [LegalRuleML](https://docs.oasis-open.org/legalruleml/legalruleml-core-spec/v1.0/legalruleml-core-spec-v1.0.html) (OASIS) | Expressing legal rules so that programs can reason over them | **The closest in meaning.** Obligations, permissions and prohibitions, one rule overriding another, validity that changes over time | Much richer than we need. Each provision is written as a formal rule in XML, which asks for legal modelling skills, and answering a question takes a reasoning engine |
+| [Akoma Ntoso](https://docs.oasis-open.org/legaldocml/akn-core/v1.0/akn-core-v1.0-part1-vocabulary.html) (OASIS) | Marking up the text of laws, judgments and other legal documents | The structure of a document, the changes one document makes to another, and the periods in which a text is in force | It describes documents and their history. It is not meant to say that an obligation limits another one, or that a product feature touches it |
+| [ODRL](https://www.w3.org/TR/odrl-model/) (W3C) | Policies about the use of digital content and services | Permissions, prohibitions and duties, with constraints and a strategy for conflicts | Centred on who may do what with an asset. How obligations depend on each other, and which feature reaches them, is outside its subject |
+| [RDF](https://www.w3.org/TR/rdf11-concepts/), with [JSON-LD](https://www.w3.org/TR/json-ld11/), [OWL](https://www.w3.org/TR/owl2-overview/) and [SHACL](https://www.w3.org/TR/shacl/) (W3C) | Describing and linking data of any kind | Can express everything our file holds, check it, and link it to other sources | It is a foundation, so the vocabulary would still be ours to define. A plain RDF link has no attributes of its own, so the condition of a waiver needs an extra construct. The result is harder to read by hand |
+| [GraphML](https://en.wikipedia.org/wiki/GraphML) and [JSON Graph Format](https://jsongraphformat.info/) | Moving graphs between programs | Nodes and links with extra data, and existing tools to draw them | They define the shape of a graph and not what it means. Kinds, verbs, dates and overrides would all be our own extension |
+
+Two patterns stand out. The **general** formats (RDF, GraphML, ReqIF) could hold our data, but its meaning would be just as custom as it is today, with one more layer around it. The **specialised** formats bring a meaning of their own, made for a neighbouring question: how to assess controls, model a system, publish a law, or license content.
+
+### What this choice costs
+
+- **Other tools do not know our vocabulary.** They can read the YAML, but not what `waives` means. There is no import from, or export to, the formats above.
+- **We maintain it.** A standard has a committee, a published specification and many implementations. Ours has this page and the Bridge.
+- **The file carries no format version yet.** The `version` in its header is the version of your contract.
+
+If your organisation already keeps its obligations in one of these formats, keep it as your source. You can give an export of it to [`/kyklos:contract-graph-author`](#writing-the-graph-from-your-documents) as one of the documents to read, and treat the YAML file as the part of it that the agent needs.
+
+## Why not use Graphify as a source?
+
+[Graphify](https://github.com/Graphify-Labs/graphify) is a popular open-source tool that turns code, documents and other files into a knowledge graph an agent can query. It also produces a graph, so it is a natural question why Kyklos does not simply read Graphify's file.
+
+The short answer is that the two graphs answer different questions:
+
+- **Graphify helps an agent find its way** through a large body of code and documents: what is here, and what is connected to what?
+- **The contract graph records what was agreed**: which obligations does this change reach, and which of them bind today?
+
+The first is best generated automatically and refreshed often. The second is small, is confirmed by a person, and must stay exactly as it was confirmed. The two can be used side by side in the same project.
+
+### How they compare
+
+This comparison was made with Graphify 0.9.132, from its website, its documentation, its source code and a small test: a contract graph of 10 nodes and 11 links, converted and passed through Graphify's own build and query code. Graphify develops quickly, so check its [documentation](https://docs.graphify.com/) for its current state.
+
+| Aspect | Graphify | Kyklos contract graph |
+|---|---|---|
+| **Purpose** | A queryable map of code, documents, database schemas, configurations and more | The obligations of one contract, and how they act on each other |
+| **How the graph is made** | Generated: by analysis for code, and by an AI model for [documents and media](https://docs.graphify.com/open-source/features/documents-and-media) such as PDF, Word, Excel and images | Written by an agent or a person from documents you name, then read by a person against the contract |
+| **Link to the code** | A strength: it maps the code itself | None. Features come from a list you give, not from the code |
+| **Kinds of node** | Code, document, paper, image, rationale and concept | Requirement, clause, amendment, feature, regulation and standard |
+| **Kinds of link** | Open: any text is accepted, which suits exploring | Eleven verbs. An unknown one is refused, so a typing mistake is found |
+| **Several links between the same two nodes** | The standard build keeps one link for each pair of nodes, which suits a map. Our test graph has one pair with two links, so 10 of its 11 links remained, and the link that remained carried the condition of the other one. The raw mode (`--no-cluster`) kept every link in the test | All are kept, because a feature can both affect an obligation and conflict with it |
+| **Is it in force today?** | Not a question it sets out to answer. A link named `waives` is shown like any other | Worked out from waivers, amendments, replacements and dates |
+| **Impact of a change** | Follows mainly code relations by default; other relations can be named | Follows the contract verbs, and marks what does not bind today and on which condition |
+| **Loops** | Looks for import loops between code files | Looks for obligations that depend on each other |
+| **Reference to the source** | The file, and a free field for the location | The clause, on nodes and on links |
+| **Names of the nodes** | Built from the file and the label, so they can change when a document is moved or reworded | Chosen once and kept, because stories cite them |
+| **Corrections by a person** | The file is a result, refreshed when its document is read again. In the test, a correction made by hand in the file lasted until that same document was read again, and stayed when a different document was read | The file is the source. Changes keep your comments and layout |
+| **Same input, same result** | Yes for code. Documents are read by an AI model, so the result can vary | The file is read as it is written |
+| **Tools and community** | A large community, visual views, several export formats, many supported agents | The Bridge and two skills |
+| **Format** | JSON with a version number. Its documentation advises using [only the fields you need](https://docs.graphify.com/concepts/outputs), since they vary by release | YAML, described on this page, with no format version yet |
+| **Where the documents go** | The local tool sends documents to the AI model you choose, which can be a local one. There is also a hosted service, with its own [data terms](https://docs.graphify.com/platform/support/security) | The Bridge reads a local file. The agent that writes the graph reads the documents you name |
+
+Two things were not tested: Graphify's reading of documents by an AI model, and its hosted service. Those rows rest on its documentation.
+
+### Why we wrote this part ourselves
+
+We prefer to reuse what exists, and we looked at doing so here. Graphify's file could carry our data as extra fields: the kinds, the dates, the overrides and the clause references. But Graphify would not act on those fields, and we would still have to define, check and interpret them. The result would be a custom format inside another tool's file, and that file is meant to be generated again, while a contract graph has to stay as a person confirmed it.
+
+So the reason is a narrow one. For mapping code and documents, Graphify does far more than Kyklos does, or tries to do. For the single question of which promises bind a change today, a small file made for that question is simpler to read, to check and to keep exactly as it was agreed.
 
 ## Related pages
 

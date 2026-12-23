@@ -11,6 +11,10 @@ prioritization-question	es	prefier|preferenc|prioriz|prioric|(¿[[:space:]]*(qu(
 owner-blocker-marker	en	blocked on you:
 owner-blocker-marker	it	bloccat(o|a|i|e) (su di|da) (te|lei):
 owner-blocker-marker	es	bloquead(o|a|os|as) por (ti|usted):
+@engines	merge-arm-request	grep
+merge-arm-request	en	\b(merge|arm) (the |this |my |our )?(merge request |mr )?([a-z0-9_.-]+/[a-z0-9_./-]+)?![0-9]+|![0-9]+.*\b(merge|arm) (it|this|that)\b|![0-9]+ (must|has to|needs to) be (merged|armed)\b
+merge-arm-request	it	\b(unire|unisci|unisca|mergiare|armare|arma|armi|merge (di|del|della)) (il |la |questa |questo )?(merge request |richiesta di merge |mr )?([a-z0-9_.-]+/[a-z0-9_./-]+)?![0-9]+|![0-9]+.*\b(unirla|unirlo|mergiarla|mergiarlo|armarla|armarlo)\b|![0-9]+ (va|deve essere) (unita|mergiata|armata)\b
+merge-arm-request	es	\b(fusionar|fusiona|fusione|mergear|armar|arma|arme|merge (de|del)) (el |la |esta |este )?(merge request |solicitud de fusi(o|ó)n |mr )?([a-z0-9_.-]+/[a-z0-9_./-]+)?![0-9]+|![0-9]+.*\b(fusionarla|fusionarlo|mergearla|mergearlo|armarla|armarlo)\b|![0-9]+ (debe|tiene que) ser (fusionada|armada)\b
 @engines	deferral-statement	grep
 deferral-statement	en	on your (go|go-ahead|signal|word|ok|okay|green light)\b|(once|when|as soon as) you (give|send|say)( me)? (the |your )?(go|go-ahead|word|ok|okay|green light|signal)\b|(waiting|wait) for your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|awaiting your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|ready when you are|say the word|just say (go|the word)|let me know (and|when) i('ll| will| can)|give me the (go|go-ahead|ok|okay|green light|word)\b|standing by|i'm idle|i am idle
 deferral-statement	it	al tuo (via|ok|segnale)|appena mi (dai|dici|confermi)|(attendo|aspetto) (il tuo|la tua|un tuo|una tua) (ok|via|segnale|conferma|via libera)|resto in attesa (del tuo|della tua|di un tuo|di una tua)|fammi sapere e (parto|comincio|procedo|inizio|vado|continuo)|dammi (l'ok|il via|il segnale|conferma) e|quando (vuoi|sei pront(o|a))|sono fermo in attesa|in attesa del tuo (ok|via)

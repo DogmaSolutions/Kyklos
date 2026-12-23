@@ -1,4 +1,42 @@
 #!/usr/bin/env bash
+# The first command is one group, read whole before any of it runs: it defines the refusal and checks that this file is
+# itself whole (its last line is the end flag). A file cut inside the group defines nothing and fails to parse, so the
+# caller's `|| exit 2` refuses; a file cut anywhere after it fails the check below, and kyklos_rulebook_or_refuse names it.
+{
+# The folder is cut from the path with no external program, so the rulebook loads even where only a few tools are found.
+_kyklos_rulebook_dir="${BASH_SOURCE[0]%/*}"; [ "$_kyklos_rulebook_dir" = "${BASH_SOURCE[0]}" ] && _kyklos_rulebook_dir=.
+
+# kyklos_rulebook_or_refuse -> prints the block decision naming the broken install and ends the hook; rc 0 when the rulebook
+# loaded whole: its data (_kyklos_rulebook_whole) and this reader to its last line (_kyklos_rulebook_reader_whole, set by
+# that line only, so a reader cut short never counts as loaded). Every PreToolUse guard that reaches the rulebook, itself
+# or through a library, loads it first, on one line, and asks this function whatever the load answered (tests/
+# test-rulebook.sh RB4b holds every guard to this exact form; it cannot be a helper, since the reader is what is broken):
+#   . "<hooks>/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
+# The `|| :` keeps a guard running under `set -e` to the refusal. The middle part is for this file itself missing, empty
+# or cut inside its first group: the function is then unknown, so the guard names the file on stderr and exits 2, the
+# other answer that refuses the tool. At the end of a session the hooks read the end flag instead, and only
+# kyklos-continue-guard.sh refuses, once per session, so a broken install never traps the session there.
+# [CySec] Prevents CWE-636 "Not Failing Securely": without it, a guard that ends on an unset value or a missing function
+# (exit 1, or a "command not found" read as "no") lets the command through. [RiskMitigation RA-01]
+kyklos_rulebook_or_refuse() {
+    [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ] && return 0
+    printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh) did not load whole (broken install: a file is missing, empty or cut short), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' \
+        "${0##*/}" "$(. "$_kyklos_rulebook_dir/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+    exit 0
+}
+
+# [RiskMitigation RA-01] the reader is whole only when its own last line is the end flag; read with builtins alone.
+# One read of the whole file, never a loop over its lines: every hook call loads this file, several of them more than once.
+_kyklos_rulebook_whole=0; _kyklos_rulebook_reader_whole=0; _kyklos_rulebook_last=''; _kyklos_rulebook_lines=()
+mapfile -t _kyklos_rulebook_lines < "${BASH_SOURCE[0]}"
+[ "${#_kyklos_rulebook_lines[@]}" -eq 0 ] || _kyklos_rulebook_last="${_kyklos_rulebook_lines[-1]}"
+unset _kyklos_rulebook_lines
+if [ "$_kyklos_rulebook_last" != '_kyklos_rulebook_reader_whole=1' ]; then
+    printf 'kyklos: the rulebook reader %s is cut short; reinstall the plugin.\n' "${BASH_SOURCE[0]}" >&2
+    return 2 2>/dev/null || exit 2
+fi
+}
+
 # rulebook.sh (Kyklos hook lib) - the shell face of the one rulebook (shared/src/DogmaSolutions.Kyklos.Settings/Rules).
 # Every hook that judges who may push, the self-drive default, a close mode, the API scopes, the token state or a
 # topology asks these functions; none keeps its own copy. The data comes from rulebook.generated.sh, which the C# tests
@@ -14,24 +52,40 @@
 #   kyklos_phrase_pattern <key>     -> the key's patterns in the active languages, joined as "(p1)|(p2)" (grep -E, awk)
 #   kyklos_phrase_normalize         -> stdin to stdout: line ends, typographic apostrophes and accents in composed form
 #   kyklos_phrase_match <key> <text> -> rc 0 when the text matches, 1 when not, 2 when the table or the key is missing
-# Missing data fails closed: a hook that sources this file without the generated file stops with a message naming it;
-# a missing phrase table stops only the phrase functions (rc 2, naming the file), so a hook that reads no phrase loads.
+#   kyklos_rulebook_or_refuse       -> for a PreToolUse guard: the block decision when the rulebook did not load whole
+# Broken data (missing, empty, cut short) or a reader cut short fails closed: sourcing this file then answers rc 2 with a
+# message naming it; a missing phrase table stops only the phrase functions (rc 2, naming the file), so a hook that reads
+# no phrase loads.
 
 # Pure helper, defined before the data check so a caller that survives a missing rulebook never meets an undefined function.
 kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
-# The folder is cut from the path with no external program, so the rulebook loads even where only a few tools are found.
-_kyklos_rulebook_dir="${BASH_SOURCE[0]%/*}"; [ "$_kyklos_rulebook_dir" = "${BASH_SOURCE[0]}" ] && _kyklos_rulebook_dir=.
 _kyklos_rulebook_data="$_kyklos_rulebook_dir/rulebook.generated.sh"
-# [RiskMitigation RA-01] a missing rulebook stops the caller by name; a guard never goes inert on missing data.
-if [ -r "$_kyklos_rulebook_data" ]; then
+# Every value the data file holds. tests/test-rulebook.sh compares this list with the file, so a new value is never left out.
+KYKLOS_RULEBOOK_VALUES="KYKLOS_RULE_SWITCH_ON KYKLOS_RULE_PUSH_SWITCHES KYKLOS_RULE_CLOSE_MODES_THAT_PUSH KYKLOS_RULE_MR_CLOSE_MODES \
+KYKLOS_RULE_SELF_DRIVE_DEFAULT KYKLOS_RULE_API_CAPABLE_SCOPES KYKLOS_RULE_TOKEN_STATE_VAR KYKLOS_RULE_TOKEN_STATES \
+KYKLOS_RULE_TOPOLOGIES KYKLOS_RULE_COMPANION_TOPOLOGIES KYKLOS_RULE_SECRETS_MODES KYKLOS_RULE_TOPOLOGY_ROWS \
+KYKLOS_RULE_ISSUE_LINK_WORDS KYKLOS_RULE_ITEM_LINK_WORDS"
+
+# _kyklos_rulebook_load -> rc 0 when the data file loaded and set every value; an empty or cut file is as broken as a
+# missing one. The values are cleared first, so one left by an earlier load or by the environment never hides the damage.
+_kyklos_rulebook_load() {
+    local name names
+    IFS=' ' read -ra names <<<"$KYKLOS_RULEBOOK_VALUES"
+    unset "${names[@]}"
+    [ -f "$_kyklos_rulebook_data" ] && [ -r "$_kyklos_rulebook_data" ] || return 1
     # shellcheck source=/dev/null
-    . "$_kyklos_rulebook_data"
+    . "$_kyklos_rulebook_data" 2>/dev/null || return 1
+    for name in "${names[@]}"; do [ -n "${!name:-}" ] || return 1; done
+}
+
+# [RiskMitigation RA-01] a broken rulebook stops the caller by name; a guard never goes inert on missing data.
+if _kyklos_rulebook_load; then
+    _kyklos_rulebook_whole=1
 else
-    printf 'kyklos: the rulebook data %s is missing; reinstall the plugin.\n' "$_kyklos_rulebook_data" >&2
+    printf 'kyklos: the rulebook data %s is missing, empty or cut short; reinstall the plugin.\n' "$_kyklos_rulebook_data" >&2
     return 2 2>/dev/null || exit 2
 fi
-
 
 kyklos_push_possible() {
     local name
@@ -200,3 +254,6 @@ kyklos_phrase_match() {
     [ "$rc" -le 1 ] || printf 'kyklos: the conversation phrase key "%s" could not be matched (status %s).\n' "${1:-}" "$rc" >&2
     return "$rc"
 }
+
+# The end flag: the last line, so it is set only when every function above was read. Nothing may follow it.
+_kyklos_rulebook_reader_whole=1

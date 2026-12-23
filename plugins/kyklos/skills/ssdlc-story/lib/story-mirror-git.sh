@@ -49,18 +49,27 @@ story_path_is_generated_copy() {
     _story_is_generated_copy "$top/${p%/*}/requirements.md"
 }
 
-# _story_mirror_exempt <repo-top> -> rc 0 iff this repository commits its mirror on purpose (companion or trunk
-# model with the mirror autocommit on). The repository's own declared model wins over the session environment.
+# _story_mirror_exempt <repo-top> [scanned] -> rc 0 iff this repository commits its mirror on purpose (companion or
+# trunk model with the mirror autocommit on). The shape and the source workflow come from the one repository-role reader,
+# _rr_model (hooks/lib/repo-role.sh): the repository's own standards.env, a parent companion that declares it, or the
+# session's settings only when it is the session's own project, with a declared topology deriving both. No second
+# reading of those settings exists here, so this answer and every guard's agree. The mirror autocommit switch is read
+# the same way: the repository's own file, else the session's setting for its own project only. Without the role
+# reader a scanned repository is never exempt (the hook names the broken install), and the story tool's own call keeps
+# the session's settings.
 _story_mirror_exempt() {
-    local env="$1/.claude/standards.env" shape="" workflow="" autocommit=""
-    if command -v _rr_getkey >/dev/null 2>&1; then
-        shape="$(_rr_getkey "$env" KYKLOS_REPO_SHAPE 2>/dev/null)" || shape=""
-        workflow="$(_rr_getkey "$env" KYKLOS_SOURCE_WORKFLOW 2>/dev/null)" || workflow=""
-        autocommit="$(_rr_getkey "$env" KYKLOS_MIRROR_AUTOCOMMIT 2>/dev/null)" || autocommit=""
+    local top="$1" shape="" workflow="" autocommit="" model
+    if command -v _rr_model >/dev/null 2>&1; then
+        model="$(_rr_model "$top")"
+        IFS='|' read -r shape _ workflow _ <<<"$model"
+        autocommit="$(_rr_getkey "$top/.claude/standards.env" KYKLOS_MIRROR_AUTOCOMMIT 2>/dev/null)" || autocommit=""
+        if [ -z "$autocommit" ] && _rr_is_own_project "$top"; then autocommit="${KYKLOS_MIRROR_AUTOCOMMIT:-}"; fi
+    elif [ "${2:-}" != scanned ]; then
+        shape="${KYKLOS_REPO_SHAPE:-}"; workflow="${KYKLOS_SOURCE_WORKFLOW:-}"; autocommit="${KYKLOS_MIRROR_AUTOCOMMIT:-}"
+    else
+        return 1
     fi
-    shape="${shape:-${KYKLOS_REPO_SHAPE:-}}"
-    workflow="${workflow:-${KYKLOS_SOURCE_WORKFLOW:-}}"
-    autocommit="${autocommit:-${KYKLOS_MIRROR_AUTOCOMMIT:-on}}"
+    autocommit="${autocommit:-on}"
     kyklos_control_off "$autocommit" && return 1
     [ "$shape" = companion ] || [ "$workflow" = trunk ]
 }

@@ -22,6 +22,12 @@ set +e -uo pipefail
 
 ALL="Completeness|Feature Availability|Input Validation|Robustness|Resilience|Security Posture|Defense in Depth|Observability|Thread Safety|Configurability|Test Discipline|Non-Duplication|Documentation|Poka-Yoke|Performance|Risk Assessment|i18n"
 
+# The dimensions a story owes only when its own Proof Discipline section ticks them (Contract: the project declares a
+# contract graph file). They are never in ALL, so no table is asked for their row here; the bridge, which reads the section,
+# asks for it at the close. The bridge's catalog keeps the same list (a test compares them).
+# shellcheck disable=SC2034  # read as text by proof-dimensions.sh and by the bridge's parity test, like ALL
+ONLY_WHEN_TICKED="Contract"
+
 type="$(printf '%s' "${1:-}" | tr 'A-Z' 'a-z')"
 case "$type" in ci-template|ci-templates) type=ci ;; doc) type=docs ;; app) type=service ;; package) type=library ;; tooling) type=plugin ;; tests|test-only) type=test ;; esac
 

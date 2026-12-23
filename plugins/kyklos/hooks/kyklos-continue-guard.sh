@@ -134,15 +134,31 @@ WORK_FILE="$STATE_DIR/continue-guard.work"   # cumulative tool_use count at the 
 WAKE_SIG_FILE="$STATE_DIR/continue-guard.wake-sig"   # the wake-state signature at the last block (no identical repeat)
 FREE_FILE="$STATE_DIR/continue-guard.free-stops"     # the run of stops let through on a wait: "<count> <since> <fingerprint>"
 
+# _cg_session_record <folder name> <session id> -> the path of this session's own record in that folder of the state
+# folder: one file per session, named by a digest of the session id, so sessions sharing a state folder never overwrite
+# each other's. Records older than a week are dropped, so the folder stays small.
+_cg_session_record() {
+    local dir="$STATE_DIR/$1" name
+    name="$(printf '%s' "$2" | sha256sum 2>/dev/null | cut -c1-32)"
+    [ -n "$name" ] || name="$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-96)"   # no digest tool: the id itself, made a file name
+    mkdir -p "$dir" 2>/dev/null || true
+    find "$dir" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
+    printf '%s/%s' "$dir" "$name"
+}
+
 log() { printf '[kyklos] continue-guard: %s\n' "$1" >&2; }
 # ALLOW resets the stuck-breaker streak (this stop is legitimate, not part of a spin).
 # STALE-STORY NUDGE (see _cg_stale_nudge): the stories whose newest delivery is newer than their newest note, worded for
 # the agent. It never changes a decision: an allowed stop shows it to the person as a systemMessage, a block appends it.
 _CG_NUDGE_TEXT=""
-_cg_end_allowed() {   # end the hook with the stop allowed; the nudge, when there is one, travels as a systemMessage
-    if [ -n "${_CG_NUDGE_TEXT:-}" ]; then
-        log "$_CG_NUDGE_TEXT"
-        jq -nc --arg m "$_CG_NUDGE_TEXT" '{systemMessage:$m}' 2>/dev/null || true
+# ARM-IT-YOURSELF HINT (see _cg_arm_hint): the same advice channel, kept apart because the nudge is judged again later.
+_CG_ARM_HINT_TEXT=""
+_cg_advice() { printf '%s' "${_CG_NUDGE_TEXT:-}${_CG_NUDGE_TEXT:+${_CG_ARM_HINT_TEXT:+ }}${_CG_ARM_HINT_TEXT:-}"; }
+_cg_end_allowed() {   # end the hook with the stop allowed; the advice, when there is any, travels as a systemMessage
+    local advice; advice="$(_cg_advice)"
+    if [ -n "$advice" ]; then
+        log "$advice"
+        jq -nc --arg m "$advice" '{systemMessage:$m}' 2>/dev/null || true
     fi
     exit 0
 }
@@ -150,7 +166,7 @@ allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_
 # _cg_block_json <reason> -> prints the block decision (rc of the write) without ending the hook; emit_block ends it.
 _cg_block_json() {
     rm -f "$FREE_FILE" 2>/dev/null || true   # a block ends a run of stops let through on a wait (F4)
-    local r="$1"; [ -n "${_CG_NUDGE_TEXT:-}" ] && r="$r $_CG_NUDGE_TEXT"
+    local r="$1" advice; advice="$(_cg_advice)"; [ -n "$advice" ] && r="$r $advice"
     # An owner-blocker stop that was not accepted says why FIRST (the cause and the remedy), before the general doctrine.
     [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="${_CG_OWNER_BLOCK_PENDING} $r"
     r="$(kyklos_json_escape "$(printf '%s' "$r" | tr '\n' ' ')")"   # a reason stays one line; the shared escaper covers the rest
@@ -323,6 +339,24 @@ _cg_asked_with_tool() {
 }
 
 # (3) awaiting the user (a question was posed this turn) -> allow.
+# _cg_arm_hint <closing message> -> sets the hint when the owner-blocker line asks the owner to merge or arm a merge
+# request and this session may push. Advice only: it never changes a decision, and anything it cannot read gives no hint.
+# The guard does not know whose merge request it is, so the hint says "if it is yours".
+_cg_arm_hint() {
+    local marker line ref
+    _CG_ARM_HINT_TEXT=""
+    command -v kyklos_push_possible >/dev/null 2>&1 && kyklos_push_possible || return 0
+    marker="$(kyklos_phrase_pattern owner-blocker-marker)" || return 0
+    # The owner-blocker paragraph alone, on one line: from the marker to the next blank line.
+    line="$(printf '%s\n' "$1" | kyklos_phrase_normalize | awk -v marker="$marker" '
+        { text = tolower($0) }
+        !on { if (!match(text, marker)) next; on = 1; text = substr(text, RSTART) }
+        text ~ /^[[:space:]]*$/ { exit }
+        { printf "%s ", text }')"
+    kyklos_phrase_match merge-arm-request "$line" || return 0
+    ref="$(grep -oE '![0-9]+' <<<"$line" | head -n 1)"
+    _CG_ARM_HINT_TEXT="Hint (advice only, it refuses nothing): if $ref is yours, you can arm it yourself; ask the owner only for what only they can do."
+}
 _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant turn poses a question
     local t="${1:-}"; [ -n "$t" ] && [ -f "$t" ] || return 1
     command -v jq >/dev/null 2>&1 || return 1
@@ -362,6 +396,7 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
         if ! ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')"; then
             _cg_asked_with_tool "$last" && return 0
             _CG_OB_TEXT="$text"
+            _cg_arm_hint "$text"
             return 1
         fi
     fi
@@ -421,6 +456,26 @@ _cg_owner_blocker_claims() {
     [ -n "${_CG_OB_TEXT:-}" ] || return 0
     _cg_owner_claim_gate "$_CG_OB_TEXT" "Your 'Blocked on you:' stop was not accepted:"
 }
+# (2a) BROKEN RULEBOOK (its data missing, empty or cut short, or its reader missing): no closing message can be judged, and
+# every command and edit is refused as well, so the agent could change nothing. The stop is refused once per session,
+# naming the broken install, and the next ones pass. A stop that names no session, or a state folder that keeps no
+# record, passes at once.
+_cg_broken_rulebook_once() {
+    local sid record=""
+    sid="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"
+    [ -z "$sid" ] || record="$(_cg_session_record continue-guard-broken-rulebook "$sid")"
+    if [ -n "$record" ] && [ ! -e "$record" ] && { : > "$record"; } 2>/dev/null; then
+        command -v kyklos_rulebook_or_refuse >/dev/null 2>&1 && kyklos_rulebook_or_refuse
+        emit_block "BLOCKED (continue-guard): the rulebook reader hooks/lib/rulebook.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.$(. "$_CG_HERE/lib/help-link.sh" 2>/dev/null && printf ' ' && kyklos_help_line broken-install)"
+    fi
+    log "the rulebook did not load (broken install: reinstall or repin the kyklos plugin); no closing message can be judged, so this stop passes."
+    _cg_end_allowed
+}
+# Judged by the reader's end flag, never by the status of the load: an empty reader loads with status 0.
+_kyklos_rulebook_reader_whole=0
+. "$_CG_HERE/lib/rulebook.sh" 2>/dev/null || :
+[ "$_kyklos_rulebook_reader_whole" = 1 ] || _cg_broken_rulebook_once
+
 _cg_owner_claim_check "$_trans"
 if _cg_awaiting_user "$_trans"; then allow "awaiting-user (a question was posed this turn)  -  allowing this stop."; fi
 
@@ -1106,27 +1161,21 @@ _cg_scope_resolve() {
 }
 # _cg_no_scope -> a configuration with no derivable scope: block ONCE per session with the setting to add, then allow the
 # later stops of the same session with the same explanation shown (a misconfigured agent is told, never trapped).
-# The marker is one file per session (named by a digest of the session id), so sessions sharing a state folder never
-# overwrite each other's record. A hook input with no session id has no session to remember: it is told every time as a
+# The marker is the session's own record (_cg_session_record). A hook input with no session id has no session to remember: it is told every time as a
 # system message and never blocked, so it neither traps that agent nor stands for any other session.
 _cg_no_scope() {
-    local dir="$STATE_DIR/continue-guard-no-scope" sid marker msg
+    local sid marker msg
     sid="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"; sid="$(_cg_trim "$sid")"
     msg="the continue guard cannot tell which issues are this agent's work: ${_CG_SCOPE_WHY}. Add the story project to the agent's launcher configuration: STORY_GITLAB_PROJECT=<id of the project that holds its stories> (the guard's default scope), or name another scope with CONTINUE_GUARD_PROJECT=<id>, CONTINUE_GUARD_PROJECTS=<ids>, CONTINUE_GUARD_GROUPS=<ids> or CONTINUE_GUARD_SCOPE_ALL=<label>; narrow it to an area with CONTINUE_GUARD_LABEL=<label>. Then launch the agent again."
     if [ -z "$sid" ]; then
         _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed: the hook input names no session to report it once in): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
         allow "configuration error, no session id to report it once in: ${_CG_SCOPE_WHY}"
     fi
-    marker="$(printf '%s' "$sid" | sha256sum 2>/dev/null | cut -c1-32)"
-    [ -n "$marker" ] || marker="$(printf '%s' "$sid" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-96)"   # no digest tool: the id itself, made a file name
-    marker="$dir/$marker"
+    marker="$(_cg_session_record continue-guard-no-scope "$sid")"
     if [ -e "$marker" ]; then
         _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed, reported once as a block this session): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
         allow "configuration error, already reported this session: ${_CG_SCOPE_WHY}"
     fi
-    mkdir -p "$dir" 2>/dev/null || true
-    # Records of sessions older than a week are dropped, so the folder stays small.
-    find "$dir" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
     : > "$marker" 2>/dev/null || true
     emit_block "BLOCKED (continue-guard): CONFIGURATION ERROR - $msg This block appears once per session; your next stop is allowed. Tell the person who configures this agent what to add (opt out of the guard entirely: CONTINUE_GUARD=off)."
 }

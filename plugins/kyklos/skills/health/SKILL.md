@@ -21,7 +21,7 @@ configuration) the person uses the Launcher's Check button. If a finding or a re
 The plugin asks the same verb when a session starts (`hooks/kyklos-doctor-surface.sh`, bounded by
 `KYKLOS_DOCTOR_TIMEOUT_SECONDS`, 15 seconds at most). Every finding it makes is in your starting context with its fix: your
 first message to the person reports each one before any other work, and you never reorient silently. The same hook runs two
-health checks itself that used to warn on their own, the tokens you can read that can call the GitLab API (limited to 15
+health checks itself that used to warn on their own, the tokens you can read that can call the GitLab API (limited to 30
 seconds; one that runs out of time is reported as failed) and a story mirror that may lag GitLab. Every start, resume and
 compact checks afresh. A bridge that does not answer or does not know the verb gives one short line instead. The report
 stays one run: ask again with the steps below, not by reproducing the checks.

@@ -113,7 +113,7 @@ do not edit it by hand.
 | System.Configuration.ConfigurationManager | 10.0.13 | MIT | © Microsoft Corporation. All rights reserved. |
 | System.Diagnostics.EventLog | 10.0.13 | MIT | © Microsoft Corporation. All rights reserved. |
 | System.Security.Cryptography.ProtectedData | 10.0.13 | MIT | © Microsoft Corporation. All rights reserved. |
-| YamlDotNet | 16.3.0 | MIT | Copyright (c) Antoine Aubry and contributors |
+| YamlDotNet | 18.1.2 | MIT | Copyright (c) Antoine Aubry and contributors |
 
 ## Packages that ship no files of their own (build-time tools and meta-packages)
 

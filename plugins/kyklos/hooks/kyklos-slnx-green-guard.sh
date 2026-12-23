@@ -34,6 +34,8 @@ if ! command -v json_test >/dev/null 2>&1; then
     printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
     exit 0
 fi
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
 . "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null   # kyklos_help_*: the help line naming the troubleshooting guide's section
 set +e -uo pipefail
 _GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,12 +78,6 @@ git_cmd_invokes "$CMD_REAL" push || exit 0
 # only engage when the container is push-authorized (KYKLOS_ALLOW_PUSH=1) OR is the CI-loop monitor
 # (KYKLOS_CI_MONITOR=1, which is the exact context that DOES push its own feature/hotfix branch).
 # The rulebook decides (lib/rulebook.sh), the same rule the launcher's Check and the launch apply.
-# Missing rulebook data fails closed, like the JSON reader above.
-# shellcheck source=/dev/null
-if ! . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh"; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook hooks/lib/rulebook.generated.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(kyklos_help_json_suffix broken-install 2>/dev/null)"
-    exit 0
-fi
 kyklos_push_possible || exit 0
 
 # FAIL-OPEN: no git tooling => cannot reason. Never block.

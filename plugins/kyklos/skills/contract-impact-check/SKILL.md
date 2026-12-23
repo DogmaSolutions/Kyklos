@@ -12,8 +12,11 @@ depends on), or touch one that an amendment has waived for a while. The project 
 answers bounded questions about it through six read-only verbs. This skill is how to ask them and how to report what
 they said.
 
-It is guidance, not a gate: no check refuses a phase move, a proof or a close because this skill did not run. Its value
-is that the story's requirements and design cite the obligations they rest on instead of guessing them.
+A story whose Proof Discipline ticks **Contract** (every new story while the project declares the file, unless the project
+sets `KYKLOS_CONTRACT_PROOF_SUSPENDED=1`) has a **Contract** row in its proof: how each requirement of the story relates
+to the contract. The story cannot close while that row is open, and this skill's verdict is its evidence. No check looks
+at whether the skill itself ran; running it early lets the story's requirements and design cite the obligations they rest
+on instead of guessing them.
 
 The file itself is written and kept up to date with the skill `contract-graph-author`, from the contract's documents.
 

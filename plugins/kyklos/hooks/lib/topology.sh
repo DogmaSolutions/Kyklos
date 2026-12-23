@@ -17,8 +17,10 @@
 
 # The valid topologies (a CLOSED enum - the whole point of poka-yoke here: no free-string workflow), read from the one
 # rulebook (lib/rulebook.sh, written from the shared settings library), never a copy of its own.
+# Without the rulebook this file does not load (rc 2), so a caller running under `set -u` can say so instead of ending on
+# an unset value.
 # shellcheck source=/dev/null
-. "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh" || return 2
 TOPOLOGY_VALUES="$KYKLOS_RULE_TOPOLOGIES"
 
 # topology_valid <t> -> 0 iff <t> is one of TOPOLOGY_VALUES.
@@ -64,21 +66,4 @@ topology_effective() {
         return 0
     fi
     return 3
-}
-
-# topology_derive <topology> -> the per-role workflow map (one "role=workflow" line), rc 2 unknown / rc 3 empty.
-#   Roles: companion (trunk bookkeeping) . source (the developed source) . standalone (single private repo) .
-#          artifact (the non-cloned PUBLIC facade - published by pipeline, never cloned, never hand-pushed).
-# The `case` has NO `*)`->default arm that emits a workflow: an unrecognised topology is caught by topology_valid
-# above and fails hard. That is the poka-yoke - a silent fall-through cannot pick a workflow.
-topology_derive() {
-    local t="${1:-}"
-    [ -n "$t" ] || { printf 'topology_derive: no topology (undeclared)\n' >&2; return 3; }
-    topology_valid "$t" || { printf 'topology_derive: unknown topology %s (want: %s)\n' "'$t'" "$TOPOLOGY_VALUES" >&2; return 2; }
-    case "$t" in
-        PriComPubSou) printf 'companion=trunk\nsource=gitflow\n' ;;
-        PriComPriSou) printf 'companion=trunk\nsource=gitflow\n' ;;
-        PriSta)       printf 'standalone=gitflow\n' ;;
-        PriSouPubArt) printf 'source=gitflow\nartifact=facade\n' ;;
-    esac
 }

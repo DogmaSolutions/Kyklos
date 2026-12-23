@@ -132,6 +132,8 @@ Where the repository has a pipeline, the agent never merges by hand:
 - arming is also refused when the change touches C# code or shell scripts and the [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) verdict for the branch head is not `authentic` (the same verdict the close reads). When arming is refused for one of these reasons, the merge request is created
   unarmed, and the agent arms it once the reason is fixed.
 
+Arming the merge request, retrying a failed job and closing the story are the agent's own steps; the agent does not hand them to the person. When the person says something that shifts a duty ("I'll merge these", "don't push"), the agent records it on the story as valid for this item only, unless the person says explicitly that it is a standing rule; an earlier statement never outranks the current policy.
+
 ### Other story close conditions
 
 The story close also refuses a story that never left the Requirements or Design phase, a reopened story with no note explaining why the earlier proof passed, and a fix story that does not record the
@@ -398,6 +400,9 @@ tracks its gaps elsewhere, not a convenience.
 A threshold the owner changed in the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline) and the last measurement leaves unmet belongs to its Test Discipline metric: a
 C.R.A.P. ceiling to `crap-score-proof-override`, a missing or stale measurement to `changed-line-coverage-proof-override`, and both to `test-discipline-proof-override`.
 
+The Contract row has no override label of its own, because only stories of a project with a [contract](CONTRACTS.md) have that row. Two ways out work: `proof-override`, or an owner account that
+unticks Contract in the story's [Proof Discipline](PROOF.md#the-owners-proof-discipline). A label made up for it waives nothing, and the close answers with these two.
+
 A narrower label never lifts a gate that judges no dimension: the specification checks, Remote Truth, the changed files that cannot be read, the phase walk, the named cause and
 the other problems of the Proof Discipline section (a line that cannot be read, a spec item removed without the owner). Those are lifted only by `proof-override`, which keeps its
 behaviour unchanged.
@@ -629,7 +634,8 @@ The checks and their switches:
 
 **Grants** work the other way round: they are off by default and switching one on **widens** what the agent may do, so Ask First asks about switching them on. They are `KYKLOS_ALLOW_PUSH`
 (the [push-authorised session](INFRASTRUCTURE_SESSION.md)), `KYKLOS_CI_MONITOR` (the closed loop: the agent pushes its own `feature/*` and `hotfix/*` branches), `KYKLOS_CI_SELF_DRIVE`, `KYKLOS_CI_DIRECT_TOKEN`,
-`KYKLOS_AUTOMERGE_PROBE`, `KYKLOS_MUTATION_SUSPENDED` (with the CI variable `MUTATION_SUSPENDED=true`: no mutation run is due for the project), `PROOF_RAW_OK`, `PROOF_TOOL_HOST_CHECK`,
+`KYKLOS_AUTOMERGE_PROBE`, `KYKLOS_MUTATION_SUSPENDED` (with the CI variable `MUTATION_SUSPENDED=true`: no mutation run is due for the project),
+`KYKLOS_CONTRACT_PROOF_SUSPENDED` (new stories get no [Contract](PROOF_DIMENSION_CONTRACT.md) row, even with a contract file declared), `PROOF_RAW_OK`, `PROOF_TOOL_HOST_CHECK`,
 `KYKLOS_SOURCE_READONLY_ALLOW_BRANCH` and `KYKLOS_SOURCE_READONLY_ALLOW_VERBS` (one owner-sanctioned branch, and the verbs `commit`, `cherry-pick` and `rebase`, on which a read-only source may
 be written) and `KYKLOS_TRUNK_REACH_ABANDONED` (commits deliberately abandoned, which Trunk Reach skips). `KYKLOS_CONFIG_SECRET_ALLOW_KEYS` is a list of the same kind: configuration keys whose
 value is known to hold no secret although the key names one, each use audited. The list of grants is kept in `control-switch.sh`, and the inventory of controls is derived from the code that
@@ -686,6 +692,7 @@ agent's reach, and each use is shown at launch or logged.
 | `KYKLOS_ALLOW_UNPERSISTED_HMAC` | off | the Bridge runs with a temporary [proof signing key](PROOF_DIMENSION_TEST_DISCIPLINE.md#signatures-the-key-and-when-they-are-checked) when the credential store cannot keep one (tokens do not survive a restart) | a machine whose credential store is broken, briefly |
 | `KYKLOS_SSDLC_MODE` | on for a GitLab story project that names its story token (`STORY_GITLAB_TOKEN_ENV`), off otherwise | `off` runs no story stack at all | a project that does not use stories |
 | [`KYKLOS_MUTATION_SUSPENDED`](#greppable-opt-out-switches) | `0` | `1` suspends [mutation testing](#glossary) for the project (set `MUTATION_SUSPENDED=true` in CI too); the proof states it, new stories carry no `Mutation Level` line and an existing one asks for nothing | a project whose stack has no mutation tool yet |
+| [`KYKLOS_CONTRACT_PROOF_SUSPENDED`](#greppable-opt-out-switches) | `0` | `1` leaves the [Contract](PROOF_DIMENSION_CONTRACT.md) row out of new stories although the project declares a contract file; a story that already has the row keeps it | a project that uses the contract graph only to ask questions |
 | `KYKLOS_OWN_NAMES` | empty | lets the project's own product names into every repository the session writes, which the border check would otherwise refuse; in its own nested source (every clone in its sources folder: the folder `KYKLOS_SOURCE_DIR` names, a clone inside it, or a clone beside it) in any form, elsewhere never as part of a dotted name (which may be a host name) and never a dotted own name; internal references, hosts and addresses stay refused everywhere | a project whose source, or another repository of the organisation, must name its own product |
 | [Corporate policy](POLICY_LEVELS.md#writing-a-corporate-policy) `kyklos:replace` / `kyklos:remove` | none | replaces or removes the **text** of a Kyklos rule; the rule that enforces it stays on (see [Policy levels](POLICY_LEVELS.md)) | an organisation whose process differs, with a written reason |
 

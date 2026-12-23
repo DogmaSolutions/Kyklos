@@ -283,10 +283,15 @@ The order of the work; each step points at its rule, skill or KyklosBridge verb 
 9. **Review and prove.** One adversarial review (skill `ssdlc-adversarial-review`); draft and write the proof (`story
    proof --draft`, then `--write`; skill `ssdlc-story-proof`). `test_facts` answers Test Discipline from the evidence
    already recorded: no new run because the trunk moved.
-10. **Push and merge.** Tier 2, push policy.
+10. **Push and merge.** Tier 2, push policy. Within it, arming a merge request, retrying a job and closing a story are
+    your own steps, never handed to the owner.
 11. **Close.** Once merged: delete the local branch, `story close <id>` citing the merge (refused until the proof is
     complete and the merge is on the trunk; never override a gate yourself), then post one wrap-up comment on the story.
-12. **Ask the owner well.** Response style, "Asking the owner".
+12. **Ask the owner well.** Response style, "Asking the owner". The owner's real steps are the `proof-override` label, a
+    tick on a decision and a host-only action; arming, retrying and closing are yours. When the owner says something
+    that shifts a duty ("I'll merge these", "don't push"), record it on the story with its scope: this item only, or a
+    standing rule. It is a standing rule only when the owner says so explicitly, and an earlier statement never
+    outranks the current policy.
 13. **Work with other agents.** Skill `ssdlc-agent-msg`; read the inbox each cycle; "Parallel work".
 14. **When a configuration check reports a problem.** Fix the named setting, never silence the check, run it again.
 15. **End of session.** Nothing durable only in memory; no uncommitted work in a shared checkout; no leftover process.

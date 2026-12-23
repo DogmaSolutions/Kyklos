@@ -44,12 +44,14 @@
 #            ci/launcher-test-weights.tsv, each with its own readers rd, rds and rdl) is not: a stale weight only makes a shard slower,
 #            unless the branch changed a file that reads the weights (rd below; the planner, its suites, the run
 #            settings, the CI file with its shard settings, every reader ci/data-file-checks.tsv lists for them): that
-#            branch was tested against the old weights, so for it they are build-wide again (set reads=1 first).
+#            branch was tested against the old weights, so for it they are build-wide again (note reads the branch).
 #            Nor is a root ci/ data file exactly one script reads (the public publish's owner list,
 #            ci/public-face-owners.txt; MergedResult.OneReaderDataFiles), unless the branch changed a file naming it (ro
-#            below: its reader, the CI files, its suites, this rule; set readso=1 first). The table
+#            below: its reader, the CI files, its suites, this rule). The table
 #            tests/fixtures/merged-result-one-reader.tsv pins the list to the one reader the CI check
 #            (ci/data-file-checks.py check, D5) counts.
+#            Nor is a CI test suite under ci/tests/ (a suite or its library: no build input), unless the branch changed
+#            the CI definition or a root ci/ file outside it (rci), what those suites judge.
 #            A CI file included from elsewhere is not seen:
 #            keep included CI files under ci/ or .gitlab/, or name them *.gitlab-ci.yml. MergedResult.IsBuildWide in the
 #            bridge is the same list; the case table tests/fixtures/merged-result-build-wide.tsv holds both to it.
@@ -70,9 +72,26 @@ function rdl(p) {
 function ro(p) {
     return key(p) ~ /^(\.gitlab-ci\.yml|\.gitlab\/ci\/export-control\.yml|ci\/check-break-glass\.sh|ci\/publish-public-marketplace\.sh|ci\/publish-public-release\.sh|ci\/check-minor-version-bump\.sh|ci\/publish-bridge-nuget-org\.sh|ci\/tests\/test-break-glass\.sh|ci\/tests\/test-publish-public-marketplace\.sh|ci\/tests\/test-publish-public-release\.sh|ci\/tests\/test-publish-bridge-nuget-org\.sh|ci\/tests\/test-publish-adversarial-round2\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh|plugins\/kyklos\/tests\/test-no-skip-checks-offer\.sh)$/
 }
+# rci(p) - what the suites under ci/tests/ judge: the CI definition (.gitlab-ci.yml, the root .gitlab/ folder) and a
+# root ci/ file outside those suites.
+function rci(p,   k) { k = key(p); return k ~ /^(\.gitlab-ci\.yml$|\.gitlab\/|ci\/)/ && k !~ /^ci\/tests\// }
+# note(p) - reads one file the branch changed into the flags bw decides with. Every program that calls bw reads the
+# branch through it, so a flag cannot be set in one of them and forgotten in another. [RiskMitigation RA-01]
+function note(p) {
+    if (p == "") return
+    if (rd(p)) reads = 1
+    if (rds(p)) readss = 1
+    if (rdl(p)) readsl = 1
+    if (ro(p)) readso = 1
+    if (rci(p)) readsci = 1
+}
 function bw(p,   l, b) {
     l = tolower(p); b = l; sub(/.*\//, "", b)
-    if (l ~ /^ci\// && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/sh-test-weights.tsv" || readss) \
+    # A CI test suite is no build input: a trunk change to one is build-wide only for a branch that changed what the
+    # suites judge (readsci). Like the data files, it is exempt from the root ci/ rule alone: a name, extension or folder
+    # rule below still makes it build-wide (MergedResult.IsBuildWide in the bridge decides the same).
+    if (l ~ /^ci\// && (l !~ /^ci\/tests\// || readsci) \
+        && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/sh-test-weights.tsv" || readss) \
         && (l != "ci/launcher-test-weights.tsv" || readsl) && (l != "ci/public-face-owners.txt" || readso)) return 1
     if (l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
     if (b ~ /^(global\.json|dotnet-tools\.json|nuget\.config|packages\.lock\.json|directory\.build\.rsp|\.editorconfig|\.gitattributes)$/) return 1
@@ -87,8 +106,15 @@ MERGED_RESULT_MAX_FILES=1000
 # merged_result_build_wide <path> [branch-files] -> rc 0 for a build-wide file (bw above, for a branch that changed
 # branch-files).
 merged_result_build_wide() {
-    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { if ($0 != "" && rd($0)) reads = 1; if ($0 != "" && rds($0)) readss = 1; if ($0 != "" && rdl($0)) readsl = 1; if ($0 != "" && ro($0)) readso = 1; next }
+    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { note($0); next }
         { exit !bw($0) }' <(printf '%s\n' "${2:-}") <(printf '%s\n' "$1")
+}
+
+# _merged_result_shared_paths <branch-files> <target-files> -> the target's paths whose key the branch shares, and its
+# build-wide paths. First file: the branch (its keys kept); second: the target.
+_merged_result_shared_paths() {
+    LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { seen[key($0)] = 1; note($0); next }
+        (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$1") <(printf '%s\n' "$2")
 }
 
 # [RiskMitigation RA-01] One decision for every enforcement point: a path both sides changed, or any build-wide path
@@ -100,10 +126,7 @@ merged_result_overlap() {
     target="$(printf '%s\n' "$target" | sed '/^$/d' | sort -u)"
     branch="$(printf '%s\n' "$branch" | sed '/^$/d' | sort -u)"
     { [ -n "$target" ] && [ -n "$branch" ]; } || return 0
-    # First file: the branch (its keys kept); second: the target (a path whose key the branch shares, or a build-wide
-    # path, printed).
-    out="$(LC_ALL=C awk "$_MERGED_RESULT_AWK_LIB"' NR == FNR { seen[key($0)] = 1; if (rd($0)) reads = 1; if (rds($0)) readss = 1; if (rdl($0)) readsl = 1; if (ro($0)) readso = 1; next }
-        (key($0) in seen) || bw($0) { print }' <(printf '%s\n' "$branch") <(printf '%s\n' "$target") | sed '/^$/d' | LC_ALL=C sort -u)"
+    out="$(_merged_result_shared_paths "$branch" "$target" | sed '/^$/d' | LC_ALL=C sort -u)"
     [ -z "$out" ] && return 0
     printf '%s\n' "$out"
     return 1

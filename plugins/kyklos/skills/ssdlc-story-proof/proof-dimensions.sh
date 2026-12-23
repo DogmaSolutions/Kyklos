@@ -173,6 +173,12 @@ $full
 PROOF_KIND_FULL
 }
 
+# Print the dimensions a story owes only when its own Proof Discipline ticks them, one per line: the profile script's
+# ONLY_WHEN_TICKED= line, read as text like ALL=. Nothing printed when the profile has no such line.
+proof_only_when_ticked_dimensions() {
+  grep -m1 -E '^ONLY_WHEN_TICKED=' "$PROOF_PROFILE_SCRIPT" 2>/dev/null | sed -E 's/^ONLY_WHEN_TICKED="//; s/"[[:space:]]*$//' | tr '|' '\n'
+}
+
 # True (exit 0) iff the canonical dimension list can be resolved. Used by the guard to decide whether to run
 # its set-check at all (fail-open: skip when unavailable).
 proof_dimensions_available() {
@@ -874,8 +880,9 @@ proof_dimension_set_problem() {
   missing="$(comm -23 <(printf '%s\n' "$canon" | sort -u) <(printf '%s\n' "$present" | sort -u) | paste -sd, - | sed 's/,/, /g')"
   duplicated="$(comm -12 <(printf '%s\n' "$canon" | sort -u) <(printf '%s\n' "$present" | sort | uniq -d) | paste -sd, - | sed 's/,/, /g')"
   # Adversarial Review is never reported as extra: the canonical list includes it only when its gate resolves ON in
-  # THIS context, while the proof may have been written where the gate was on.
-  extra="$(comm -13 <(printf '%s\n' "$canon" | sort -u) <(printf '%s\n' "$present" | sort -u) | grep -vxF 'Adversarial Review' | paste -sd, - | sed 's/,/, /g')"
+  # THIS context, while the proof may have been written where the gate was on. Neither is a dimension owed only when the
+  # story's Proof Discipline ticks it: this check cannot see the section, and the row belongs to the story that has it.
+  extra="$(comm -13 <(printf '%s\n' "$canon" | sort -u) <(printf '%s\n' "$present" | sort -u) | grep -vxF -e 'Adversarial Review' -f <(proof_only_when_ticked_dimensions) | paste -sd, - | sed 's/,/, /g')"
   [ -n "$extra" ] && printf '[kyklos] proof: note - extra row(s) accepted beyond the required set: %s\n' "$extra" >&2
   if [ -n "$missing" ] || [ -n "$duplicated" ]; then
     printf 'Proof table does not carry every required Quality Dimension exactly once (missing: %s; duplicated: %s) - regenerate with the story tool and fill evidence only; a missing dimension is added in place by story proof --set' "${missing:-none}" "${duplicated:-none}"

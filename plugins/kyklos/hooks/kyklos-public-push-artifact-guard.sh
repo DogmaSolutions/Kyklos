@@ -19,6 +19,8 @@
 #
 # Wired: PreToolUse, matcher Bash.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
 set +e -uo pipefail
 _PA_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_PA_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes / git_target_repo_dir: command-position detection (shared)

@@ -12,7 +12,7 @@
 
 _RR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=/dev/null
-. "$_RR_DIR/topology.sh"
+. "$_RR_DIR/topology.sh" || return 2   # no rulebook, no resolver: the caller sees the failed load
 # shellcheck source=/dev/null
 . "$_RR_DIR/same-repository.sh"
 

@@ -9,7 +9,8 @@
 # What it checks, per repo (bounded git calls, each under a timeout):
 #   * unmerged paths (an unresolved merge / stash-pop conflict);
 #   * tracked files with real changes -- whole-file CRLF-only noise on Windows (9p/drvfs) mounts is ignored;
-#     generated story copies among them (rewritten by every story refresh) get their own line with the one-time fix;
+#     generated story copies among them (rewritten by every story refresh) get their own line with the one-time fix,
+#     except in a repository that commits its mirror on purpose (companion or trunk model, mirror autocommit on);
 #   * a non-trunk branch with ZERO commits of its own versus its upstream (or the trunk): a branch that holds nothing.
 # Repos: the project dir, its nested source dir (KYKLOS_SOURCE_DIR, default Repo), and the first-level git repos under
 # /mnt (the sibling mounts a container session can see; KYKLOS_SHARED_CHECKOUT_ROOT changes that root).
@@ -47,6 +48,21 @@ BUDGET="${KYKLOS_SHARED_CHECKOUT_BUDGET:-10}"
 _mirror_lib="$(dirname "${BASH_SOURCE[0]}")/../skills/ssdlc-story/lib/story-mirror-git.sh"
 # shellcheck source=../skills/ssdlc-story/lib/story-mirror-git.sh
 [ -f "$_mirror_lib" ] && . "$_mirror_lib"
+# The repository-role reader lets that library's exemption read each repository's OWN declared model: a companion or
+# trunk-model repository commits its mirror on purpose (the mirror-autocommit hook), so its copies are no finding.
+# Without that reader a companion would be told to untrack files it commits on purpose, so repo_findings then names the
+# broken install instead of giving the command. The role reader reads the rulebook, so the rulebook is judged first, by
+# its end flag and never by the status of the load: an empty reader loads with status 0 and defines nothing.
+ROLE_READER_BROKEN=""; _kyklos_rulebook_reader_whole=0
+# shellcheck source=lib/rulebook.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :
+if [ "$_kyklos_rulebook_reader_whole" = 1 ]; then
+    # shellcheck source=lib/repo-role.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-role.sh" 2>/dev/null || ROLE_READER_BROKEN=1
+else
+    ROLE_READER_BROKEN=1
+fi
+declare -F _rr_getkey >/dev/null || ROLE_READER_BROKEN=1
 
 start="$SECONDS"
 # CUT: a flag file set when a git call timed out (git runs in subshells, so a shell variable could not carry it).
@@ -102,6 +118,11 @@ repo_findings() {
             [ -n "$p" ] && story_path_is_generated_copy "$r" "$p" && printf '%s\n' "$p"; done)"
         [ -n "$copies" ] && changed="$(printf '%s\n' "$changed" | grep -vxF -f <(printf '%s\n' "$copies") || true)"
     fi
+    # A repository that commits its mirror on purpose gets no untrack advice (the same exemption the story tool uses).
+    if [ -n "$copies" ] && [ -n "$ROLE_READER_BROKEN" ]; then
+        printf 'GENERATED story copies tracked by git, and no advice on them: hooks/lib/repo-role.sh did not load (or the rulebook it reads is broken), so this check cannot tell whether this repository commits them on purpose (a broken install: reinstall or repin the kyklos plugin)\n'
+        copies=""
+    elif [ -n "$copies" ] && command -v _story_mirror_exempt >/dev/null 2>&1 && _story_mirror_exempt "$r" scanned; then copies=""; fi
     if [ -n "$copies" ]; then
         n="$(printf '%s\n' "$copies" | wc -l | tr -d ' ')"
         p="$(printf '%s\n' "$copies" | head -n 1)"; p="${p%%STORY-*}"; p="${p%BACKLOG.md}"

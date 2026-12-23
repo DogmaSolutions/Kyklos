@@ -11,7 +11,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 # A project directory inside a companion's nested source (CLAUDE_PROJECT_DIR or the session working directory) is
 # resolved to the companion root, where Stories/ and .claude/ live.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/repo-role.sh" 2>/dev/null && PROJECT_DIR="$(repo_companion_root "$PROJECT_DIR")"
+role_reader=1; . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-role.sh" 2>/dev/null && declare -F repo_companion_root >/dev/null || role_reader=0
+[ "$role_reader" -eq 1 ] && PROJECT_DIR="$(repo_companion_root "$PROJECT_DIR")"
 
 # Whether the doctor surface is on: the same decision, from the same source (the environment the hook was started with),
 # as the doctor and the token hook make, taken BEFORE standards.env is loaded (which overrides the environment).
@@ -30,6 +31,12 @@ doctor_reports=0; kyklos_doctor_on 2>/dev/null && doctor_reports=1
 
 [ "${STORY_BACKEND:-local}" = gitlab ] || exit 0     # local backend: nothing to mirror
 [ -d "$PROJECT_DIR/Stories" ] || exit 0              # no story tree: nothing to refresh
+# The story tool cannot run without the role reader either. Say so and end before the marker, so the first healthy start
+# still makes the one refresh of this container.
+if [ "$role_reader" -eq 0 ]; then
+    echo "[kyklos] the story mirror was NOT refreshed, a broken install: hooks/lib/repo-role.sh or the rulebook it reads did not load. Reinstall or repin the kyklos plugin; the next session start refreshes the mirror."
+    exit 0
+fi
 
 STATE="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; mkdir -p "$STATE" 2>/dev/null || true
 marker="$STATE/story-mirror-refreshed"

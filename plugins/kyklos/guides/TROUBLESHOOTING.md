@@ -203,6 +203,8 @@ Other close refusals name their own cause: a commit citing the story that is not
 
 The line is recognised in English (`Blocked on you:`), Italian (`Bloccato su di te:`, `Bloccato da te:`) and Spanish (`Bloqueado por ti:`, `Bloqueado por usted:`), for each language that `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) turns on. A line in a language that is off, or without its colon, is not read as the owner-blocker question at all: the stop is then judged like any other.
 
+**Hint: `if !<n> is yours, you can arm it yourself`.** A line that asks the owner to merge or arm a merge request shows this hint when the session may push. It is advice and never refuses a stop. The guard does not know whose merge request it is, so ignore the hint for someone else's. When the stop is refused for another reason the agent reads the hint in the refusal; when the stop is allowed only the person sees it, because an allowed stop sends nothing back to the agent.
+
 ## Stop blocked: your closing message leaves open work to the owner's go
 
 **Message:** `BLOCKED (continue-guard, deferral stop): your closing message leaves open work to the owner's go ...`
@@ -280,7 +282,7 @@ A read counts only when it covers the **whole file** of **exactly that path**. A
 
 ## Broken install
 
-**You see:** `BLOCKED (<hook name>): the JSON reader hooks/lib/json-answer.sh did not load (broken install) ...`
+**You see:** `BLOCKED (<hook name>): the JSON reader hooks/lib/json-answer.sh did not load (broken install) ...`, or `BLOCKED (<hook name>): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh) did not load whole (broken install: a file is missing, empty or cut short) ...`. Until the plugin is repaired, the agent's commands and edits are refused; reading files still works.
 
 **Cause:** the plugin's files are incomplete (an interrupted update). **Fix (person):** reinstall or update the plugin (`claude plugin install kyklos@dogmasolutions`) or relaunch the project so the Launcher pins the current version.
 

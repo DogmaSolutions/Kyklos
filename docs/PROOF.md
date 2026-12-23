@@ -13,7 +13,7 @@ The dimensions, one page each: [Completeness](PROOF_DIMENSION_COMPLETENESS.md) �
 [Configurability](PROOF_DIMENSION_CONFIGURABILITY.md) · [Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md) ·
 [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md) · [Documentation](PROOF_DIMENSION_DOCUMENTATION.md) ·
 [Poka-Yoke](PROOF_DIMENSION_POKA_YOKE.md) · [Performance](PROOF_DIMENSION_PERFORMANCE.md) ·
-[Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md) ·
+[Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md) · [Contract](PROOF_DIMENSION_CONTRACT.md) ·
 [i18n](PROOF_DIMENSION_I18N.md) · [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)
 
 What the checks assume about the agent, and the optional hardening against a **deliberately hostile** one:
@@ -29,7 +29,7 @@ languages those rows rest on the evidence the agent cites. Each dimension's page
 
 Every story ends with a **Proof Table**: one row per quality dimension, in four columns: **Quality Dimension**, **Verdict** (PROVEN, NOT_PERTINENT with a reason, or UNPROVEN), **Evidence** (what was
 checked, where, and how) and **Metrics**. The table lives on the story, where reviewers can read it. The agent cannot close a story while any required row is UNPROVEN; only a person can [override](WORKFLOW.md#overrides) that,
-and the override is recorded: the whole table with `proof-override`, or [one dimension or one metric](WORKFLOW.md#narrower-override-labels-one-dimension-or-one-metric) with a narrower label such as `test-discipline-proof-override` or `crap-score-proof-override`.
+and the override is recorded: the whole table with `proof-override`, or [one dimension or one metric](WORKFLOW.md#narrower-override-labels-one-dimension-or-one-metric) with a narrower label such as `test-discipline-proof-override` or `crap-score-proof-override` (the Contract row has [no label of its own](PROOF_DIMENSION_CONTRACT.md#when-the-row-cannot-be-settled)).
 
 **Every dimension carries metrics**: short, labelled figures, each naming the tool that produced it, for example `Story lines (ledger): covered or limited 42 of 42 story lines` or `Duplication (jscpd): 0 clones`. On the tool-gated rows
 ([Test Discipline](PROOF_DIMENSION_TEST_DISCIPLINE.md), [Non-Duplication](PROOF_DIMENSION_NON_DUPLICATION.md), [Documentation](PROOF_DIMENSION_DOCUMENTATION.md), [Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md), [i18n](PROOF_DIMENSION_I18N.md), [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)) a PROVEN verdict without them is refused; on every row a verdict without evidence text is refused (a
@@ -64,6 +64,7 @@ The table below lists, for every dimension, the **metrics** its row must carry, 
 | [Poka-Yoke](PROOF_DIMENSION_POKA_YOKE.md)                         | each footgun introduced and the rung of its guard                                                                         |     ✅      |                                                       ✅                                                        |    –     |       –       |
 | [Performance](PROOF_DIMENSION_PERFORMANCE.md)                     | what was reviewed for speed and memory, each optimisation and the test that keeps it correct, each cache and its determinism and concurrency tests (no fixed metric) |     ✅      |                                                       ✅                                                        |    –     |       –       |
 | [Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md)             | the register items (at least one for every story type except `docs` and `test`; a waiver line alone does not satisfy the close), and the mitigations marked in code against those claimed (a missing `[RiskMitigation RA-nn]` marker is reported as a warning) |     ✅      |                                                       ✅                                                        |    –     |       –       |
+| [Contract](PROOF_DIMENSION_CONTRACT.md)                           | how each requirement of the story relates to the contract, citing its nodes by id (no fixed metric); only a story whose Proof Discipline ticks Contract has the row, which needs a project that declares a [contract](CONTRACTS.md) | ✅ when ticked | ✅ when ticked | ✅ when ticked | ✅ when ticked |
 | [i18n](PROOF_DIMENSION_I18N.md)                                   | candidates, promoted and ignored texts (promoted + ignored = candidates)                                                  |     ✅      |                                                        –                                                        |    –     |       –       |
 | [Adversarial Review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)       | the rounds run, the open findings of any severity (must be 0), the review note; the review is the control relied on against a deliberately hostile change ([what Kyklos assumes about the agent](PROOF_AGENT_ASSUMPTIONS.md)) |     ✅      |                                                       ✅                                                        |    ✅    |      ✅       |
 
@@ -119,9 +120,10 @@ values in force:
 * [x] **Documentation**
 ```
 
-A dimension added after the section existed, today **Performance**, is written only when it is required. A story whose
+A dimension added after the section existed, today **Performance** and [**Contract**](PROOF_DIMENSION_CONTRACT.md), is written only when it is required. A story whose
 section has no line for it was written before it and does not owe its row (no open row is added to its proof); the owner
-can still require it by adding `* [x] **Performance**` to the section. Every story created or adopted later carries it ticked.
+can still require it by adding `* [x] **Performance**` to the section. Every story created or adopted later carries Performance ticked when its kind requires it, and Contract
+ticked, whatever its kind, only while the project declares a [contract file](CONTRACTS.md).
 
 Test Discipline has two coverage lines, but only one floor applies to a story:
 

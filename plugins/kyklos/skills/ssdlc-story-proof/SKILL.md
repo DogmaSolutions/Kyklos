@@ -155,15 +155,21 @@ counts toward the required set.
     new `RA-##`, or stop the story); **(b)** each listed security risk is **mitigated** and the code carries
     **`[RiskMitigation RA-##]`**. `UNPROVEN` until the register exists and both hold; the doer states when it may be
     `NOT_PERTINENT`. **Review-signal**: cite the `RA-##` items and annotation locations.
+17. **Contract** — *only when the story's Proof Discipline ticks it*, whatever the story's kind: a new story has the line
+    while the project declares a contract graph file and `KYKLOS_CONTRACT_PROOF_SUSPENDED` is not `1`. The evidence states
+    how **each requirement** of the story relates to the contract: the nodes it fulfils in whole or in part, the ones it
+    may affect and whether any is violated, or the searches that found none. Cite node ids, never their text. The
+    [`contract-impact-check`] skill is the **doer**. **Reasoning-signal**; `NOT_PERTINENT` **with a reason** when no
+    requirement touches the contract.
 
-17. **i18n** — *development stories only.* Every user-facing string the story **added or changed** (GUI text,
+18. **i18n** — *development stories only.* Every user-facing string the story **added or changed** (GUI text,
     validation, exception and API messages) is promoted into the project's **existing, centralized** i18n resources,
     **deduplicated** in the project's scope. Excluded: log messages, strings that drive business logic, script files,
     agent-facing messages. The [`ssdlc-i18n`] skill is the **doer**. PROVEN requires three whole-number metrics —
     `<kbd>Candidates ({tool}):</kbd> N<br><kbd>Promoted ({tool}):</kbd> P<br><kbd>Ignored ({tool}):</kbd> I` — with
     `P + I = N`, and the Evidence naming why each ignored candidate was ignored. Never `NOT_PERTINENT` on a development
     story: with no user-facing strings, prove it with all three at 0, citing the scanner.
-18. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row). The row stays open while
+19. **Adversarial Review** — see the [`ssdlc-adversarial-review`] skill (always the last row). The row stays open while
     the newest verified review leaves a declared `RA-NN` item on a `Not checked` line that no earlier verified round
     covered and the spec does not mark `(real environment: person)`; `proof_set` refuses a hand-written PROVEN row and
     the close refuses with `review-unchecked-risk`. Past 4 review rounds the row ends with a warning (verdict unchanged).
@@ -205,7 +211,8 @@ The kind selects the **row set itself**:
   NOT_PERTINENT, when the technology cannot be tested or testing is destructive); every other row keeps full rigor.
 
 The gates demand exactly the kind's set, both directions. An unreadable kind, or two `kind::` labels, resolves to
-`development`. Adversarial Review is in every kind's set.
+`development`. Adversarial Review is in every kind's set. Contract is in no kind's set: a story of any kind owes it on
+top, only when its Proof Discipline ticks it.
 
 **Completeness of an analysis story answers the requester's question.** `proof_draft` leaves the row open and quotes
 the Question and Stated premises. Write it yourself:
@@ -236,7 +243,7 @@ style).
    - **Tool-signal**: Test Discipline, Non-Duplication, Documentation (with the audience lint on every
      consumer-facing file), Poka-Yoke, Risk Assessment. PROVEN = the tool or review ran over the scope with a passing
      result and the follow-through is documented.
-   - **Reasoning-signal**: Security Posture, Defense in Depth, Observability / Diagnosability, Performance. PROVEN =
+   - **Reasoning-signal**: Security Posture, Defense in Depth, Observability / Diagnosability, Performance, Contract. PROVEN =
      change-anchored findings, written **findings first, then the verdict**; each links an anchor to what it handles
      (`file:line` control → threat); "searched `<scope>`, found none, here is why" is a first-class result; never
      invent findings. Defense in Depth is shaped per control (bypass → fallback?), not a flat checklist.

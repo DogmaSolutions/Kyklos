@@ -129,7 +129,7 @@ flowchart TD
     V -- no --> X3["Refused: the token does not verify<br/>re-run the review"]
     V -- yes --> K{"Story kind measured by coverage?<br/>(development)"}
     K -- no --> OK["Row holds"]
-    K -- yes --> F{"Review note newer than<br/>every story commit<br/>changing covered code, as<br/>the remote received it,<br/>or that commit contained in<br/>the reviewed head?"}
+    K -- yes --> F{"Review note newer than<br/>every story commit<br/>changing covered code, as<br/>the remote received it,<br/>contained in the reviewed<br/>head, or only adding tests<br/>the review asked to keep?"}
     F -- no --> X4["Refused: fresh-review<br/>review the finished work again"]
     F -- yes --> OK
 ```
@@ -153,6 +153,25 @@ flowchart TD
   review never saw). A commit on top of the reviewed head is still late, and an answer the remote cannot give refuses.
   A review without the line keeps the time rule. A line that starts with the label but goes on in words (prose about the
   head inside a finding) is not a head line.
+- **The tests the review asked to keep** need no new review. A report that names its reviewed head lists the reviewer's new
+  tests under `### New adversarial tests`. A later commit that only adds tests of that list counts as reviewed when all of
+  this holds:
+  - every file the commit changes is a C# file in a test folder (`test`, `tests`, or a folder whose name ends in `Test` or
+    `Tests`), and none is moved or deleted;
+  - the commit removes no line, and a file that was there before is the same as before once the added tests are taken out
+    (each from its attributes to the end of its body); only a `using` directive or a blank line may be added elsewhere;
+  - every test it adds is on the list, and it adds at least one;
+  - no added line holds a word that can switch a test off (`Ignore`, `Skip`, `Explicit`, `Inconclusive` and their forms) or a
+    preprocessor condition (`#if`), and every test that was in the file still runs.
+
+  Everything else needs a new review as before: a commit that changes an existing test (a kept one too), one that also
+  touches any other file, a shell or Pester test (their test names cannot be read), and a diff that GitLab leaves out or
+  that cannot be read whole. The refusal says which of these it was.
+
+  **What this does not check:** the Bridge compares the names of the test methods, not their class or content, because a
+  reviewer often writes the test in a class of their own. It does not compare the added test with what the reviewer had in
+  mind, and it does not judge a new helper file; a helper method added to an existing file needs a new review. A weak test under a listed
+  name passes here; the next review, or a person, has to notice it.
 - **Where the check runs.** In the Bridge, at [`proof_set`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked), when the agent ends its turn after a close, and at
   [`story_close`](WORKFLOW.md#how-the-close-checks-the-rules). The check acts on the story's own repository and project; a story in a project the Bridge does not serve
   is refused (`PROJECT-NOT-SERVED`).

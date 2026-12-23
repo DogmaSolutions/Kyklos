@@ -141,6 +141,11 @@ allows_policy_read() {
 INPUT="$(cat || true)"
 TOOL="$(printf '%s' "$INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]+' | head -1 | sed -E 's/.*"//' 2>/dev/null || true)"
 EVENT="$(printf '%s' "$INPUT" | grep -oE '"hook_event_name"[[:space:]]*:[[:space:]]*"[^"]+' | head -1 | sed -E 's/.*"//' 2>/dev/null || true)"
+# [RiskMitigation RA-01] Before a tool runs, a broken rulebook (missing, empty or cut short) refuses by name, except for a
+# read, which changes nothing and is how the cause is found. [CySec] CWE-636
+if [ "$EVENT" = "PreToolUse" ] && [ "$TOOL" != "Read" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
+fi
 
 # read_file_path -> the Read call's tool_input.file_path, decoded from JSON (an escaped backslash or slash is read as the
 # character it stands for); without jq, the raw text between the quotes.
