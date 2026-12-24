@@ -622,8 +622,11 @@ backend_resolve() {  # <dir> <ref> -> the iid (the gitlab handle); rc 1 if the i
 # A closed epic does not count: a story never joins a closed epic (the bridge's verbs refuse the same), and the caller is
 # told why on stderr.
 backend_epic_has_milestone() {
-    [ -n "$(_gl_milestone_id "$2")" ] && return 0
-    _gl_milestone_closed "$2" && printf 'story: epic %s is closed; a story joins only an open epic. Reopen it (story epic reopen %s) or choose another (story epic list).\n' "$2" "$2" >&2
+    local mid closed=0; mid="$(_gl_milestone_id "$2")" || return
+    [ -n "$mid" ] && return 0
+    _gl_milestone_closed "$2" || closed=$?
+    [ "$closed" = 5 ] && return 5
+    [ "$closed" = 0 ] && printf 'story: epic %s is closed; a story joins only an open epic. Reopen it (story epic reopen %s) or choose another (story epic list).\n' "$2" "$2" >&2
     return 1
 }
 
@@ -789,7 +792,33 @@ backend_generate_index() {  # emit the BACKLOG index (reuse story_emit_header/ro
 
 # =============================== CONTRACT (mutating) ============================================
 
-# _gl_milestone_id <epic> -> the milestone id whose title starts with the epic id (empty if none/blank).
+# _gl_epic_rule_ready -> rc 0 when epic-records.jq, the one rule for which milestone is which epic, can be read; else it
+# names the file and returns the install exit (5). It is the ONLY source of exit 5 on the epic lookup: a read that fails
+# later (GitLab, the paged walk's deadline, jq over the answer) shares that number, so it is never inferred from a
+# pipeline's exit. [CySec] CWE-703: a broken install is never read as "no milestone", and a failed read never as a
+# broken install.
+_gl_epic_rule_ready() {
+    [ -r "$BACKEND_GL_HERE/epic-records.jq" ] || { story_rule_unread epic-records.jq; return 5; }
+}
+
+# _gl_epic_records -> the milestones on stdin read by epic-records.jq. Input it cannot read gives nothing, as before (the
+# callers treat it as no epic); its rule file missing is the install exit, from _gl_epic_rule_ready.
+_gl_epic_records() {
+    _gl_epic_rule_ready || return
+    jq -c -f "$BACKEND_GL_HERE/epic-records.jq" 2>/dev/null
+    return 0
+}
+
+# _gl_epic_search <epic> -> the epic records of the milestones a search for the epic id finds. rc 5 only when the rule
+# file is missing (checked first); a read that does not answer is an empty answer.
+_gl_epic_search() {
+    _gl_epic_rule_ready || return
+    local q; q="$(jq -rn --arg s "$1" '$s|@uri' 2>/dev/null || printf '%s' "$1")"
+    _gl_paged "milestones?search=$q" | _gl_epic_records || true
+}
+
+# _gl_milestone_id <epic> -> the milestone id whose title starts with the epic id (empty if none/blank); rc 5 when the
+# rule that reads the milestones cannot run.
 _gl_milestone_id() {
     { [ -z "$1" ] || [ "$1" = "-" ]; } && { printf ''; return 0; }
     # URL-encode the search term (it lands in the query PATH, unlike gl_api's --data-urlencode'd k=v extras), and
@@ -797,21 +826,21 @@ _gl_milestone_id() {
     # The titles are read by epic-records.jq, the one rule for which milestone is which epic: a shorter epic id never
     # matches a longer one, and a title whose first word only starts with the epic letter and digits is no epic.
     # Fall back to a client-side scan of `search` results.
-    local q; q="$(jq -rn --arg s "$1" '$s|@uri' 2>/dev/null || printf '%s' "$1")"
     # Page the lookup: `search` narrows server-side but can still return >100 hits (a project with many
     # milestones, or a broad substring match), and a single unpaged GET would miss an exact-title match past page 1
     # -> the story is then refused ("epic has no milestone") or silently created milestone-less. _gl_paged walks all.
     # Only an OPEN milestone counts (a missing state reads as open): a closed epic takes no new story.
-    _gl_paged "milestones?search=$q" | jq -c -f "$BACKEND_GL_HERE/epic-records.jq" 2>/dev/null \
-      | jq -r --arg e "$1" '[.[]? | select(.epic == $e and .active)][0].id // empty' 2>/dev/null
+    local records; records="$(_gl_epic_search "$1")" || return
+    printf '%s' "$records" | jq -r --arg e "$1" '[.[]? | select(.epic == $e and .active)][0].id // empty' 2>/dev/null || true
 }
 
-# _gl_milestone_closed <epic> -> rc 0 when the epic has milestones and every one of them is closed.
+# _gl_milestone_closed <epic> -> rc 0 when the epic has milestones and every one of them is closed, 1 when not, 5 when
+# the rule that reads the milestones cannot run.
 _gl_milestone_closed() {
     [ -n "$1" ] && [ "$1" != "-" ] || return 1
-    local q; q="$(jq -rn --arg s "$1" '$s|@uri' 2>/dev/null || printf '%s' "$1")"
-    _gl_paged "milestones?search=$q" | jq -c -f "$BACKEND_GL_HERE/epic-records.jq" 2>/dev/null \
-      | json_test '[.[]? | select(.epic == $e)] | length > 0 and all(.active | not)' --arg e "$1"
+    local records; records="$(_gl_epic_search "$1")" || return
+    # json_test answers true or false here; any other exit of jq is "not closed", never the install exit.
+    printf '%s' "$records" | json_test '[.[]? | select(.epic == $e)] | length > 0 and all(.active | not)' --arg e "$1" || return 1
 }
 
 # backend_new <dir> <id> <title> <type> <epic> [kind] [severity] -> create an issue (id == the returned iid): status::todo +
@@ -840,7 +869,7 @@ backend_new() {
     # (also reached by MIGRATION of legacy epic-less stories) a missing milestone is WARNED — never silently dropped,
     # never a hard block that would break importing historical stories. ('-' = the explicit no-epic sentinel.)
     if [ -n "$epic" ] && [ "$epic" != "-" ]; then
-        mid="$(_gl_milestone_id "$epic")"
+        mid="$(_gl_milestone_id "$epic")" || return
         if [ -n "$mid" ]; then args+=("milestone_id=$mid")
         else printf 'story: gitlab backend_new: WARNING — epic %s has no milestone in project %s; creating the story WITHOUT one (interactive `story new`/`adopt` require it — this path is migration/direct). Create it: story epic set %s --title "...".\n' "$epic" "${_GL_PID:-?}" "$epic" >&2
         fi
@@ -1129,7 +1158,7 @@ backend_import_issue() {
     labels="$labels,kind::development"   # a migrated historical story is development-kind by definition
     args=("iid=$iid" "title=$title" "labels=$labels")
     [ -f "$descfile" ] && args+=("description=$(_gl_strip_title_h1 "$(cat "$descfile")")")   # imported body carries no title H1
-    mid="$(_gl_milestone_id "$epic")"; [ -n "$mid" ] && args+=("milestone_id=$mid")
+    mid="$(_gl_milestone_id "$epic")" || return; [ -n "$mid" ] && args+=("milestone_id=$mid")
     gl_api POST "issues" "${args[@]}" | jq -r '.iid // empty' 2>/dev/null
 }
 
@@ -1155,8 +1184,9 @@ backend_adopt() {
     # (4) The epic: an issue already attached to an epic milestone, open or closed, keeps it (a closed story of a finished
     # epic is never moved to another one); otherwise the requested epic is attached.
     local _cur_epic _cur_mid
-    _cur_epic="$(printf '%s' "$body" | jq -c '[.milestone // empty]' 2>/dev/null | jq -c -f "$BACKEND_GL_HERE/epic-records.jq" 2>/dev/null \
-        | jq -r '[.[]?][0].epic // empty' 2>/dev/null)"
+    _gl_epic_rule_ready || return
+    local _cur_records; _cur_records="$(printf '%s' "$body" | jq -c '[.milestone // empty]' 2>/dev/null | _gl_epic_records)" || _cur_records=""
+    _cur_epic="$(printf '%s' "$_cur_records" | jq -r '[.[]?][0].epic // empty' 2>/dev/null)"
     _cur_mid="$(printf '%s' "$body" | jq -r '.milestone.id // empty' 2>/dev/null)"
     if [ -n "$_cur_epic" ] && [ -n "$_cur_mid" ]; then
         mid="$_cur_mid"
@@ -1164,7 +1194,7 @@ backend_adopt() {
         [ "$_cur_epic" = "$epic" ] || printf 'story: adopt #%s: it is already attached to epic %s, which it keeps (the requested %s was not applied; move it with: story set %s epic=%s).\n' "$iid" "$_cur_epic" "$epic" "$iid" "$epic" >&2
         epic="$_cur_epic"
     else
-        mid="$(_gl_milestone_id "$epic")"
+        mid="$(_gl_milestone_id "$epic")" || return
         [ -n "$mid" ] || { printf 'story: gitlab backend_adopt: epic %s has no milestone in project %s — create it first (story epic set %s --title "..."). A gitlab story must be milestone-backed.\n' "$epic" "${_GL_PID:-?}" "$epic" >&2; return 1; }
         _adopt_done="${_adopt_done:+$_adopt_done; }attached the epic $epic"
     fi
@@ -1172,10 +1202,10 @@ backend_adopt() {
     # The type the bridge's label codec reads (the shared vocabulary, hooks/lib/story-adoption-vocabulary.jq): the bare
     # "bug" is fix; a free-form type (type::security) is no type, so the requested type REPLACES it — never a second label.
     local _cur_type _type_add="" _type_rem=""
-    _cur_type="$(story_issue_vocabulary "$body" 'codec_type')"
+    _cur_type="$(story_issue_vocabulary "$body" 'codec_type')" || return
     # [CySec] Prevents CWE-74 "Injection": a type read from a label lands in the metadata and a label write; only a plain word is kept.
     case "$_cur_type" in *[!a-z0-9-]*) _cur_type="" ;; esac
-    if [ -n "$_cur_type" ]; then type="$_cur_type"; else _type_add="type::$type"; _type_rem="$(story_issue_vocabulary "$body" 'type_labels | join(",")')"; fi
+    if [ -n "$_cur_type" ]; then type="$_cur_type"; else _type_add="type::$type"; _type_rem="$(story_issue_vocabulary "$body" 'type_labels | join(",")')" || return; fi
     title="$(printf '%s' "$body" | jq -r '.title // ""')"
     desc="$(printf '%s' "$body" | jq -r '.description // ""')"
     # Adoption is not a start: an open issue keeps the status it carries (to do, in progress, blocked, parked), and one
@@ -1184,11 +1214,12 @@ backend_adopt() {
     # codec does not read (a bare "parked", "S:doing") becomes its scoped label, never a second status beside it.
     local _adopt_status_add="" _adopt_status_rem="" _adopt_status_word _legacy_status _legacy_label _closed=0
     [ "$(printf '%s' "$body" | jq -r '.state // ""')" = closed ] && _closed=1
-    if [ "$_closed" = 1 ] || [ "$(story_issue_vocabulary "$body" 'has_status')" = true ]; then
+    local _has_status; _has_status="$(story_issue_vocabulary "$body" 'has_status')" || return
+    if [ "$_closed" = 1 ] || [ "$_has_status" = true ]; then
         _adopt_status_word="$(_gl_status "$iid")"
     else
-        _legacy_status="$(story_issue_vocabulary "$body" 'legacy_status.status // ""')"
-        _legacy_label="$(story_issue_vocabulary "$body" 'legacy_status.label // ""')"
+        _legacy_status="$(story_issue_vocabulary "$body" 'legacy_status.status // ""')" || return
+        _legacy_label="$(story_issue_vocabulary "$body" 'legacy_status.label // ""')" || return
         case "$_legacy_status" in
             todo|doing|blocked|parked) : ;;
             *) _legacy_status="todo"; _legacy_label="" ;;
@@ -1204,19 +1235,22 @@ backend_adopt() {
     # A header line counts only with a value ("-" is none), as the shared vocabulary reads it; the Epic line follows the
     # milestone, the epic the story is attached to.
     local _has_st=0 _has_ep=0 _hdr_epic
-    [ "$(story_issue_vocabulary "$body" 'header("Story-Type")')" = true ] && _has_st=1
-    [ "$(story_issue_vocabulary "$body" 'header("Epic")')" = true ] && _has_ep=1
+    local _hdr_st _hdr_ep
+    _hdr_st="$(story_issue_vocabulary "$body" 'header("Story-Type")')" || return
+    _hdr_ep="$(story_issue_vocabulary "$body" 'header("Epic")')" || return
+    [ "$_hdr_st" = true ] && _has_st=1
+    [ "$_hdr_ep" = true ] && _has_ep=1
     _hdr_epic="$(printf '%s\n' "$desc" | awk 'match($0, /^[[:space:]]*[-*][[:space:]]+\*\*[Ee][Pp][Ii][Cc]:\*\*/) { v = substr($0, RSTART + RLENGTH); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); print v; exit }')"
     if [ "$_has_st" = 1 ] && [ "$_has_ep" = 1 ] && [ "$_hdr_epic" = "$epic" ]; then
         newdesc="$desc"
         _adopt_kept="${_adopt_kept:+$_adopt_kept; }the story template"
     elif [ "$_has_st" = 1 ] && [ "$_has_ep" = 1 ]; then
-        newdesc="$(_gl_set_header_bullet "$desc" Epic "$epic")"
+        newdesc="$(_gl_set_header_bullet "$desc" Epic "$epic")" || _gl_header_unread adopt "$iid" || return
         _adopt_done="${_adopt_done:+$_adopt_done; }set the story template's Epic line to $epic, the epic of its milestone"
     elif [ "$_has_st" = 1 ] || [ "$_has_ep" = 1 ]; then
         newdesc="$desc"
-        [ "$_has_st" = 1 ] || newdesc="$(_gl_put_header_bullet "$newdesc" Story-Type "$type")"
-        [ "$_has_ep" = 1 ] || newdesc="$(_gl_put_header_bullet "$newdesc" Epic "$epic")"
+        if [ "$_has_st" != 1 ]; then newdesc="$(_gl_put_header_bullet "$newdesc" Story-Type "$type")" || _gl_header_unread adopt "$iid" || return; fi
+        if [ "$_has_ep" != 1 ]; then newdesc="$(_gl_put_header_bullet "$newdesc" Epic "$epic")" || _gl_header_unread adopt "$iid" || return; fi
         _adopt_done="${_adopt_done:+$_adopt_done; }completed the story template (its missing $( [ "$_has_st" = 1 ] && printf 'Epic' || printf 'Story-Type' ) line)"
     else
         # The skeleton follows the kind the adoption will apply (the requested one, else the issue's own, else development);
@@ -1341,6 +1375,15 @@ _gl_set_header_bullet() {
     printf '%s\n' "$1" | AWKARG_f="$2" AWKARG_v="$3" awk -f "$BACKEND_GL_HERE/gl-set-field-bullet.awk"
 }
 
+# _gl_header_unread <verb> <iid> -> rc EXIT_INSTALL (5), after saying why: a reader of the story header could not run (one
+# of its rule files or the boundary file is missing), so the caller writes nothing. The bullet writers below answer
+# empty on such a failure, and a write of that answer would replace the whole description. [CySec] CWE-703: a broken
+# install never rewrites a story.
+_gl_header_unread() {
+    printf '[story] %s: a reader of the story header of #%s could not run (a broken install), so nothing was written; reinstall or repin the kyklos plugin\n' "$1" "$2" >&2
+    return "${EXIT_INSTALL:-5}"
+}
+
 # _gl_put_header_bullet <body> <field> <value> -> the body with its `- **Field:**` line set to <value>: an existing line
 # (one whose value is "-" counts as missing) is set, a missing one is added to the metadata header (before the Proof
 # Discipline section, the first `## ` section or the spec marker, as gl-insert-metadata-bullet.awk places a new bullet).
@@ -1348,7 +1391,7 @@ _gl_put_header_bullet() {
     if printf '%s\n' "$1" | grep -ciE "^[[:space:]]*[-*][[:space:]]+\*\*$2:\*\*" >/dev/null; then
         _gl_set_header_bullet "$1" "$2" "$3"
     else
-        printf '%s\n' "$1" | AWKARG_line="- **$2:** $3" awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk"
+        printf '%s\n' "$1" | AWKARG_line="- **$2:** $3" _story_marker_awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk"
     fi
 }
 
@@ -1358,11 +1401,16 @@ _gl_put_header_bullet() {
 # backslash escapes), so it is carried verbatim.
 _gl_set_desc_bullet() {
     local iid="$1" field="$2" val="$3" d t
-    d="$(_gl_materialize "$iid")/requirements.md"
+    # The issue is read from GitLab first; a failed read is said as such (never as a broken install), and nothing is written.
+    d="$(_gl_materialize "$iid")/requirements.md" && [ -f "$d" ] || {
+        printf '[story] set %s: could not read issue #%s from GitLab (see the error above), so nothing was written\n' "$field" "$iid" >&2
+        return 1
+    }
     if grep -qiE "^[[:space:]]*[-*][[:space:]]+\*\*${field}:\*\*" "$d"; then
         t="$(mktemp)"
         story_tmp_register "$t"
-        AWKARG_f="$field" AWKARG_v="$val" awk -f "$BACKEND_GL_HERE/gl-set-field-bullet.awk" "$d" > "$t" && mv -f "$t" "$d"
+        AWKARG_f="$field" AWKARG_v="$val" awk -f "$BACKEND_GL_HERE/gl-set-field-bullet.awk" "$d" > "$t" || _gl_header_unread "set $field" "$iid" || return
+        mv -f "$t" "$d"
     else
         # A NEW metadata bullet is inserted INTO the header — before the first '## ' section OR the
         # '<!-- spec' marker — NOT appended at EOF. Appending put it after the spec body, where `story requirements`
@@ -1370,7 +1418,8 @@ _gl_set_desc_bullet() {
         # other metadata AND makes it survive a spec rewrite. Falls back to EOF only if there is no section/marker.
         t="$(mktemp)"
         story_tmp_register "$t"
-        AWKARG_line="- **$field:** $val" awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk" "$d" > "$t" && mv -f "$t" "$d"
+        AWKARG_line="- **$field:** $val" _story_marker_awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk" "$d" > "$t" || _gl_header_unread "set $field" "$iid" || return
+        mv -f "$t" "$d"
     fi
     _gl_write PUT "issues/$iid" "description=$(_gl_strip_title_h1 "$(cat "$d")")"   # strip the title H1 (the FS mirror keeps it)
 }
@@ -1559,11 +1608,13 @@ backend_set_field() {
             # Native grouping is the milestone; but the READ side (backend_get_field/epic_members) reads the Epic
             # BULLET, so keep BOTH in sync — otherwise a set-then-read returns the stale value (asymmetry bug).
             # A story never moves into a closed epic (the bridge's story_field_set refuses the same).
-            if _gl_milestone_closed "$val"; then
+            local _ep_closed=0; _gl_milestone_closed "$val" || _ep_closed=$?
+            [ "$_ep_closed" = 5 ] && return 5
+            if [ "$_ep_closed" = 0 ]; then
                 printf 'story: epic %s is closed; a story moves only into an open epic. Reopen it (story epic reopen %s) or choose another.\n' "$val" "$val" >&2
                 return 1
             fi
-            old="$(_gl_milestone_id "$val")"; [ -n "$old" ] && _gl_write PUT "issues/$iid" "milestone_id=$old"
+            old="$(_gl_milestone_id "$val")" || return; [ -n "$old" ] && _gl_write PUT "issues/$iid" "milestone_id=$old"
             _gl_set_desc_bullet "$iid" Epic "$val" ;;
         Assignee)
             # `story set <id> assignee=self` (the only value; cmd_set refuses any other): claim an UNASSIGNED story for

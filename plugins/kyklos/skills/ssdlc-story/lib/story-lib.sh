@@ -918,15 +918,27 @@ _story_development_headings() {
     esac
   fi
 }
+# _story_carries_marker <body> <marker> -> rc 0 when the body holds the marker as a line of its own outside fenced code
+# (sl-marker-line.awk, the bridge's StoryBodyTemplate.CarriesMarker), 1 when it does not (a quoted mention marks nothing),
+# 2 when the reader could not run (its file missing), so a broken install is never read as either answer.
+_story_carries_marker() {
+  local rc=0
+  _story_marker_awk -v marker="$2" -f "$_SL_DIR/sl-marker-line.awk" <<<"$1" || rc=$?
+  case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
 story_body_is_analysis() {
-  local body="$1" kind visible rc=0
+  local body="$1" kind visible rc=0 mark=0
   kind="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')"
-  printf '%s' "$body" | grep -cF "$STORY_ANALYSIS_MARKER" >/dev/null && return 0
+  _story_carries_marker "$body" "$STORY_ANALYSIS_MARKER" || mark=$?
+  [ "$mark" -eq 0 ] && return 0
+  [ "$mark" -eq 1 ] || return 2
   # Headings are looked for only where a reader sees them: not inside fenced code or an HTML comment (sl-rendered.awk).
   visible="$(_story_text_awk -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-visible-lines.awk" <<<"$body")" || return 2
   printf '%s\n' "$visible" | LC_ALL=C grep -ciE '^ {0,3}#{1,3}[[:space:]]+stated[[:space:]]+premises' >/dev/null && return 0
   [ "$kind" = analysis ] || return 1
-  printf '%s' "$body" | grep -cF "$STORY_SPEC_MARKER" >/dev/null && return 1
+  mark=0; _story_carries_marker "$body" "$STORY_SPEC_MARKER" || mark=$?
+  [ "$mark" -eq 0 ] && return 1
+  [ "$mark" -eq 1 ] || return 2
   # A heading counts when its letters and digits start with a section's, as the bridge's StorySpecCompleteness.Section
   # matches it (sl-has-heading.awk): "## Use cases" is not "Use cases to test", "## Poka yoke" is "Poka-yoke".
   _story_development_headings || return 2
@@ -958,6 +970,12 @@ STORY_REQUEST_BOUNDARY="$_SL_DIR/../data/request-path-boundary.txt"
 # file's white-space set, the bridge's own set; a missing boundary file fails the reader (rc 2), never a silent guess.
 _story_text_awk() {
   LC_ALL=C awk -v boundary="$STORY_REQUEST_BOUNDARY" -f "$_SL_DIR/sl-chars.awk" -f "$_SL_DIR/sl-fence.awk" "$@"
+}
+
+# _story_marker_awk [awk options] -> _story_text_awk with the marker rule loaded (sl-marker.awk) and the two skeleton
+# markers handed to it, for every reader that asks whether a line is a marker of its own.
+_story_marker_awk() {
+  _story_text_awk -v spec_marker="$STORY_SPEC_MARKER" -v analysis_marker="$STORY_ANALYSIS_MARKER" -f "$_SL_DIR/sl-marker.awk" "$@"
 }
 
 # _story_request_paths [awk options] -> sl-request-paths.awk over stdin, with the fence rule and the boundary file.
@@ -1187,7 +1205,7 @@ EOF
 # has no `## ` heading) as "header" and re-append it ahead of the new spec, duplicating the original body. Anchoring to
 # the `- **Key:** value` shape prevents that.
 _story_metadata_header() {
-  printf '%s\n' "$1" | awk -f "$_SL_DIR/sl-extract-header.awk"
+  printf '%s\n' "$1" | _story_marker_awk -f "$_SL_DIR/sl-extract-header.awk"
 }
 
 # _story_adopt_body <type> <epic> <title> <original-desc> [status] [kind] -> the body `story adopt` writes for a NEWLY-adopted

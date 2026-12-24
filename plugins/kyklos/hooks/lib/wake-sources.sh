@@ -16,7 +16,8 @@
 # Every source is also capped (F2): never past its declared end plus WAKE_END_MARGIN_SECONDS (default 120), never more
 # than WAKE_CAP_MINUTES (default 60) after its start or its last observed progress (an output file change, a Monitor
 # event). A source whose harness end notification is in the transcript has ENDED normally (removed quietly); a source
-# whose check fails with no such notification is DEAD (or EXPIRED past a cap) and is named to the agent once (F3).
+# whose check fails with no such notification is DEAD (or EXPIRED past a cap) and is named to the agent once (F3); its
+# record leaves once it is SPENT (named, and past the continue-guard's own transcript bound for such a worker).
 #
 # Records are JSON lines in "$STATE_DIR/continue-guard.wake-sources.jsonl":
 #   {"v":1,"session":"<session id>","owner":"<agent id or empty>","kind":"command|monitor|agent","id":"<harness id>",
@@ -245,11 +246,28 @@ wake_register_payload() {
 # notification in the transcript tail. Only a line the harness wrote AS a notification counts (the structured
 # "origin":{"kind":"task-notification"} or a "type":"queue-operation" entry), the same rule as the live-worker hold; a
 # notification with a <status> ends the source unless it says the agent still has background work of its own running.
+# One awk pass for every id: the harness time is turned into epoch seconds in the same pass (UTC calendar arithmetic),
+# and a time that is not a real date reads as 0 (no progress), so the work never grows with the number of sources.
+# [RiskMitigation RA-01] A fixed number of processes per call, so the hook answers within its time limit.
+# The seconds are printed with %.0f: an awk such as mawk caps %d at 2^31 - 1 (a time after January 2038).
 wake_notices() {
     local t="$1"; shift
     [ -n "$t" ] && [ -f "$t" ] && [ "$#" -gt 0 ] || return 0
     local win; win="$(wake_int "${CONTINUE_GUARD_WATCH_WINDOW:-}" 4000000)"
     tail -c "$win" -- "$t" 2>/dev/null | awk -v ids=" $* " '
+        function epoch(s,    y, mo, d, h, mi, se, dim, era, yoe, doy, doe) {
+            y = substr(s, 1, 4) + 0; mo = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
+            h = substr(s, 12, 2) + 0; mi = substr(s, 15, 2) + 0; se = substr(s, 18, 2) + 0
+            if (mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || se > 60) return 0
+            dim = substr("312831303130313130313031", mo * 2 - 1, 2) + 0
+            if (mo == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) dim = 29
+            if (d > dim) return 0
+            if (mo <= 2) y--
+            era = int(y / 400); yoe = y - era * 400
+            doy = int((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + d - 1
+            doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+            return (era * 146097 + doe - 719468) * 86400 + h * 3600 + mi * 60 + se
+        }
         {
             if ($0 !~ /"origin":\{"kind":"task-notification"/ && $0 !~ /"type":"queue-operation"/) next
             ts = ""
@@ -266,22 +284,27 @@ wake_notices() {
                 if (ts != "") last[id] = ts
             }
         }
-        END { for (k = 1; k <= m; k++) { id = order[k]; printf "%s\t%d\t%s\n", id, ended[id], last[id] } }
-    ' 2>/dev/null | while IFS=$'\t' read -r id ended ts; do
-        local e=0
-        [ -n "$ts" ] && e="$(date -u -d "${ts}Z" +%s 2>/dev/null || echo 0)"
-        printf '%s\t%s\t%s\n' "$id" "$ended" "$(wake_int "$e" 0)"
-    done
+        END { for (k = 1; k <= m; k++) { id = order[k]; printf "%s\t%d\t%.0f\n", id, ended[id], (last[id] == "" ? 0 : epoch(last[id])) } }
+    ' 2>/dev/null
 }
 
 # wake_evaluate <session> <transcript> -> one line per registered source of this session (records of a helper agent's
 # own tools are skipped): "<state><TAB><kind><TAB><id><TAB><alarmed 0|1><TAB><guaranteed 0|1><TAB><detail>", state =
-# alive | ended | dead | expired | unverified; alarmed = the agent was already told this source ended without notifying
-# it; guaranteed = the source is a guaranteed wake (see the header).
+# alive | ended | dead | expired | unverified | spent; alarmed = the agent was already told this source ended without
+# notifying it; guaranteed = the source is a guaranteed wake (see the header).
 # A progress time later than now (a file or notice from a clock that runs ahead) counts as no progress.
 # A helper agent whose output file is missing is never alive: within WAKE_START_GRACE_SECONDS (default 60) of its start
 # it is unverified (the harness may not have created the file yet), after that it is dead.
-# rc 2 on any doubt (fail closed), rc 0 otherwise.
+# SPENT: a dead or expired source the agent was already told about, whose last progress is older than the bound for
+# which the continue-guard's transcript reading still counts such a worker as live (CONTINUE_GUARD_WATCH_TTL_MINUTES,
+# default 30, for a command or a watch; CONTINUE_GUARD_AGENT_TTL_MINUTES, default 480, for a helper agent) plus
+# WAKE_END_MARGIN_SECONDS. wake_settle drops it: kept any shorter, the guard subtracts it from the transcript's live
+# workers; dropped earlier, a dead worker would read as live there again.
+# The work is fixed per evaluation: the records are read in ONE jq pass and the notices in ONE awk pass; no jq, awk or
+# date runs per record (a long session holds hundreds of records, and the prompt hook has a time limit).
+# [RiskMitigation RA-01] Fixed work per evaluation, so a long session's wait check still answers in time.
+# rc 2 on any doubt (fail closed), rc 0 otherwise. [RiskMitigation RA-02] The registry is still read through
+# wake_registry_read's validation; a faster reader never skips it.
 wake_evaluate() {
     command -v jq >/dev/null 2>&1 || return 2
     local session="$1" transcript="$2" now text root cap margin win
@@ -293,23 +316,35 @@ wake_evaluate() {
     margin="$(wake_int "${WAKE_END_MARGIN_SECONDS:-}" 120)"
     win=$(( $(wake_int "${WAKE_AGENT_WINDOW_MINUTES:-}" 15) * 60 ))
     local grace; grace="$(wake_int "${WAKE_START_GRACE_SECONDS:-}" 60)"
-    local mine; mine="$(printf '%s\n' "$text" | jq -c --arg s "$session" 'select(.session == $s and ((.owner // "") == ""))' 2>/dev/null)" || return 2
+    local watch_ttl agent_ttl
+    watch_ttl=$(( $(wake_int "${CONTINUE_GUARD_WATCH_TTL_MINUTES:-}" 30) * 60 + margin ))
+    agent_ttl=$(( $(wake_int "${CONTINUE_GUARD_AGENT_TTL_MINUTES:-}" 480) * 60 + margin ))
+    # One line per record of the session, its fields parted by the unit separator 0x1F (a tab is a blank to `read`,
+    # and two in a row would merge an empty field away): kind, id, started, end, alarmed, the processes as "pid start"
+    # pairs joined by commas, the description (tabs and line breaks as spaces), and the output path LAST (read as the
+    # rest of the line; a line break in it is written as \n, a path that is then never found: never alive).
+    local mine
+    mine="$(printf '%s\n' "$text" | jq -r --arg s "$session" 'select(.session == $s and ((.owner // "") == ""))
+        | [.kind, .id, (.started | floor | tostring), (.end | floor | tostring), (if .alarmed == true then "1" else "0" end),
+           ([.pids[] | "\(.pid) \(.start)"] | join(",")), (.desc // "" | tostring | gsub("[\t\n]"; " ")),
+           (.output | gsub("\n"; "\\n"))] | join("\u001f")' 2>/dev/null)" || return 2
     [ -n "$mine" ] || return 0
-    local ids notices; ids="$(printf '%s\n' "$mine" | jq -r '.id' | tr '\n' ' ')"
-    # shellcheck disable=SC2086
-    notices="$(wake_notices "$transcript" $ids)"
-    local rec kind id started end output pids desc ended last progress mt pid start live state detail alarmed guaranteed
-    while IFS= read -r rec; do
-        [ -n "$rec" ] || continue
-        kind="$(printf '%s' "$rec" | jq -r '.kind')"; id="$(printf '%s' "$rec" | jq -r '.id')"
-        started="$(printf '%s' "$rec" | jq -r '.started | floor')"; end="$(printf '%s' "$rec" | jq -r '.end | floor')"
-        alarmed="$(printf '%s' "$rec" | jq -r 'if .alarmed == true then 1 else 0 end')"
-        output="$(printf '%s' "$rec" | jq -r '.output')"; desc="$(printf '%s' "$rec" | jq -r '.desc // "" | gsub("[\t\n]"; " ")')"
-        ended="$(printf '%s\n' "$notices" | awk -F'\t' -v i="$id" '$1 == i { print $2; exit }')"
-        last="$(printf '%s\n' "$notices" | awk -F'\t' -v i="$id" '$1 == i { print $3; exit }')"
+    local -a ids=()
+    local kind id started end alarmed pids desc output
+    while IFS=$'\x1f' read -r kind id _; do ids+=("$id"); done <<< "$mine"
+    local -A ended_of=() last_of=()
+    local n_id n_ended n_last
+    while IFS=$'\t' read -r n_id n_ended n_last; do
+        [ -n "$n_id" ] || continue
+        ended_of[$n_id]="$n_ended"; last_of[$n_id]="$n_last"
+    done < <(wake_notices "$transcript" "${ids[@]}")
+    local ended last progress mt pid start live state detail guaranteed ttl
+    while IFS=$'\x1f' read -r kind id started end alarmed pids desc output; do
+        [ -n "$id" ] || continue
+        ended="${ended_of[$id]:-0}"; last="${last_of[$id]:-}"; [ "$last" = 0 ] && last=""
         detail="${desc:-no description}${output:+; output: $output}"
         guaranteed=0
-        if [ "${ended:-0}" = 1 ]; then printf 'ended\t%s\t%s\t%s\t0\t%s\n' "$kind" "$id" "$alarmed" "$detail"; continue; fi
+        if [ "$ended" = 1 ]; then printf 'ended\t%s\t%s\t%s\t0\t%s\n' "$kind" "$id" "$alarmed" "$detail"; continue; fi
         progress="$started"
         # A time later than now is no progress (F3): it would hold the window and the cap open with no limit.
         [ -n "$last" ] && [ "$last" -gt "$progress" ] && [ "$last" -le "$now" ] && progress="$last"
@@ -318,16 +353,15 @@ wake_evaluate() {
         state=""
         case "$kind" in
             command)
-                pids="$(printf '%s' "$rec" | jq -r '.pids[] | "\(.pid) \(.start)"')"
                 live=0
                 if [ -n "$pids" ]; then
                     local cur
-                    while read -r pid start; do
+                    while IFS=' ' read -r pid start; do
                         # Compared only when both sides read: an empty start never matches a missing process (F4).
                         [ -n "$start" ] || continue
                         cur="$(wake_pid_start "$root" "$pid" 2>/dev/null)" || continue
                         [ -n "$cur" ] && [ "$cur" = "$start" ] && { live=1; break; }
-                    done <<< "$pids"
+                    done <<< "${pids//,/$'\n'}"
                 elif [ -n "$output" ]; then
                     [ -n "$(wake_holders "$root" "$output")" ] && live=1
                 else
@@ -351,6 +385,11 @@ wake_evaluate() {
                 elif [ $((now - progress)) -gt "$win" ]; then state=expired; detail="$detail; its output has not changed for more than $((win / 60)) minutes"
                 else state=alive; fi ;;
         esac
+        # [RiskMitigation RA-02] Spent only once reported and past the transcript's own liveness bound, never earlier.
+        if [ "$alarmed" = 1 ] && { [ "$state" = dead ] || [ "$state" = expired ]; }; then
+            ttl="$watch_ttl"; [ "$kind" = agent ] && ttl="$agent_ttl"
+            [ $((now - progress)) -gt "$ttl" ] && { state=spent; detail="$detail; reported, and past the transcript's liveness bound"; }
+        fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$state" "$kind" "$id" "$alarmed" "$guaranteed" "$detail"
     done <<< "$mine"
     return 0
@@ -368,8 +407,8 @@ _wake_remove() {
 wake_remove() { [ "$#" -gt 1 ] || return 0; wake_locked _wake_remove "$@"; }
 
 # _wake_mark_alarmed <session> <ids...> -> flags those records as alarmed: the agent was told once; the record stays
-# (judged dead at every stop, so the live-worker hold keeps ignoring it) until its end notification arrives or it ages
-# out after a day.
+# (judged dead at every stop, so the live-worker hold keeps ignoring it) until its end notification arrives, it is
+# spent (wake_evaluate: past the transcript's own liveness bound) or it ages out after a day.
 _wake_mark_alarmed() {
     local session="$1"; shift
     local text new; text="$(wake_registry_read)" || return 1
@@ -379,12 +418,13 @@ _wake_mark_alarmed() {
 }
 wake_mark_alarmed() { [ "$#" -gt 1 ] || return 0; wake_locked _wake_mark_alarmed "$@"; }
 
-# wake_settle <session> <evaluation lines> -> drops the ended records and prints the alarm text (empty when nothing new
-# died). The newly dead sources are NOT flagged here: the caller flags them with wake_mark_new_alarms only after the
-# alarm was written out (F8), so an alarm lost to a timeout or a dropped output is given again.
+# wake_settle <session> <evaluation lines> -> drops the ended and the spent records and prints the alarm text (empty
+# when nothing new died). The newly dead sources are NOT flagged here: the caller flags them with wake_mark_new_alarms
+# only after the alarm was written out (F8), so an alarm lost to a timeout or a dropped output is given again. A source
+# is never dropped before it was named (only an alarmed one is spent), so no death goes unreported.
 wake_settle() {
     local session="$1" evals="$2" ended
-    ended="$(printf '%s\n' "$evals" | awk -F'\t' '$1 == "ended" { printf "%s ", $3 }')"
+    ended="$(printf '%s\n' "$evals" | awk -F'\t' '$1 == "ended" || $1 == "spent" { printf "%s ", $3 }')"
     # shellcheck disable=SC2086
     [ -n "$ended" ] && wake_remove "$session" $ended
     wake_alarm_text "$evals"

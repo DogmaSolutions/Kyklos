@@ -15,10 +15,12 @@
 #   KYKLOS_ISSUES_API        - GitLab API base, e.g. https://gitlab.example.com/api/v4 (else STORY_GITLAB_API)
 #   KYKLOS_ISSUES_TOKEN_ENV  - name of the env var holding the API token (else STORY_GITLAB_TOKEN_ENV); only used by
 #                                a bridge without advreview_post
-#   KYKLOS_ADVREVIEW_PROJECT - the GitLab project id of the story, when the caller names it; else the bridge's one
-#                              repository resolver names the project of the reviewed repository (the working folder's),
+#   KYKLOS_ADVREVIEW_PROJECT - the GitLab project id of the story, when the caller names it (or STORY_GITLAB_PROJECT, when
+#                              the session's workspace declares a different, non-empty value); else the
+#                              bridge's one repository resolver names the project of the reviewed repository (the working folder's),
 #                              and only when no bridge can say, that repository's own KYKLOS_ADVREVIEW_PROJECT or
 #                              STORY_GITLAB_PROJECT; the bridge keeps the review token under this project's own entry
+#   BRIDGE_JOB_COLLECT_SECONDS        - how long a mint the bridge answers pending is collected (default 1800)
 #   KYKLOS_BRIDGE_MCP_JSON            - the .mcp.json naming the bridge endpoint (default: the workspace .mcp.json)
 # bash + curl + jq only. Fail-HARD + loud on any missing prerequisite, including an unreachable bridge (never a
 # silent partial that yields a fillable-but-unverifiable row, and never a token minted without the key).
@@ -96,7 +98,22 @@ _tokvar="$(repo_setting KYKLOS_ISSUES_TOKEN_ENV || repo_setting STORY_GITLAB_TOK
 # story is the session's.
 # [CySec] Prevents CWE-639 "Authorization Bypass Through User-Controlled Key": the token is keyed by the reviewed item's
 # own project; the session's is used only when GitLab confirms the story is an issue there and not in the repository's.
-pid="${KYKLOS_ADVREVIEW_PROJECT:-}"
+#
+# STORY_GITLAB_PROJECT in the environment counts as the caller's choice too, as the story tool takes it, but only when the
+# session's workspace declares a different, non-empty value: the session exports its own value to every command (a
+# launcher may set it in the environment alone, with no line in the workspace), and that value must not stand in for the
+# reviewed repository's project. The helper always says on stderr which project it chose
+# and from where, so a review run from the wrong folder reads as a wrong project, never as a tracker outage.
+# [RiskMitigation RA-01] [CySec] Prevents CWE-639: only a value the caller set apart from the session's own picks the
+# project the token is keyed under; the session's exported value never overrides the reviewed repository's.
+pid="${KYKLOS_ADVREVIEW_PROJECT:-}"; _pfrom="KYKLOS_ADVREVIEW_PROJECT, set by the caller"
+if [ -z "$pid" ] && [ -n "${STORY_GITLAB_PROJECT:-}" ]; then
+    _session_pid=""
+    [ -n "$_root" ] && _session_pid="$(_rr_getkey "$_root/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null || true)"
+    if [ -n "$_session_pid" ] && [ "$STORY_GITLAB_PROJECT" != "$_session_pid" ]; then
+        pid="$STORY_GITLAB_PROJECT"; _pfrom="STORY_GITLAB_PROJECT, set by the caller"
+    fi
+fi
 if [ -z "$pid" ]; then
     _iplib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../hooks/lib/item-project.sh"
     [ -f "$_iplib" ] || _die "item-project.sh not found (reinstall kyklos)"
@@ -110,14 +127,17 @@ if [ -z "$pid" ]; then
     case "$_prc" in
         # One 30-second budget for both issue reads of the lookup, never 30 seconds per read.
         0) pid="$(ITEM_LOOKUP_DEADLINE=$(( $(date +%s) + 30 )) item_story_home_of "${_top:-.}" "$_pans" "$story")" \
-               || _die "$pid; name the story's project with KYKLOS_ADVREVIEW_PROJECT" ;;
+               || _die "$pid; name the story's project with KYKLOS_ADVREVIEW_PROJECT"
+           _pfrom="the bridge's answer for the repository at ${_top:-$(pwd)}" ;;
         1) _die "the story's GitLab project could not be resolved for the repository at ${_top:-$(pwd)}: $_pans; name it with KYKLOS_ADVREVIEW_PROJECT" ;;
         *) if [ -n "$_sroot" ]; then
                pid="$(_rr_getkey "$_sroot/.claude/standards.env" KYKLOS_ADVREVIEW_PROJECT 2>/dev/null || _rr_getkey "$_sroot/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null || true)"
            fi
-           [ -n "$pid" ] || _die "the story's GitLab project is unknown ($_pans): set KYKLOS_ADVREVIEW_PROJECT or STORY_GITLAB_PROJECT in $_pwhere" ;;
+           [ -n "$pid" ] || _die "the story's GitLab project is unknown ($_pans): set KYKLOS_ADVREVIEW_PROJECT or STORY_GITLAB_PROJECT in $_pwhere"
+           _pfrom="the reviewed repository's settings, $_sroot/.claude/standards.env" ;;
     esac
 fi
+printf "advreview: the story's project is %s (%s)\n" "$pid" "$_pfrom" >&2
 
 # 1) the bridge mints the token: it holds the host-only signing key, the container never does, so a token minted here
 #    could be computed by anyone. There is no local fallback: an unreachable or refusing bridge stops the review step.
@@ -145,7 +165,13 @@ case "$_trc" in
     *) _die "the KyklosBridge did not answer (rc $_trc) - only the bridge can mint a review token; nothing was posted" ;;
 esac
 _margs="$(jq -cn --arg p "$pid" --arg s "$story" --rawfile r "$_prepf" '{project:$p, story:$s, report:$r}')" || _die "could not read the report file"
-_mreply="$(bridge_mcp_call advreview_mint "$_margs" 120)"; _mrc=$?
+# A mint slower than the bridge's own wait answers pending with a job id: it is collected (bridge_mcp_answer) for at most
+# BRIDGE_JOB_COLLECT_SECONDS (default 1800, as for the `bridge` command), and one still running then is said as such.
+_mcollect="$(bridge_mcp_collect_seconds "${BRIDGE_JOB_COLLECT_SECONDS:-}")"
+_mreply="$(bridge_mcp_answer advreview_mint "$_margs" 120 "$_mcollect")"; _mrc=$?
+if [ "$_mrc" -ne 0 ] && _mgoing="$(bridge_mcp_still_running "$_mreply" "$_mrc" "$_mcollect")"; then
+    _die "the review token is not minted yet: $_mgoing. Nothing was posted: run this helper again with the same report"
+fi
 case "$_mrc" in
     0) : ;;
     2) _die "the KyklosBridge is not configured: no bridge entry in $(bridge_mcp_json_path) (set KYKLOS_BRIDGE_MCP_JSON to the session's .mcp.json when running outside the session folder) - only the bridge can mint a review token; nothing was posted" ;;

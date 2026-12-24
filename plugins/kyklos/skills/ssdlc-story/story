@@ -233,6 +233,10 @@ EXIT_NETWORK=4   # GitLab could not be reached: nothing was looked up or changed
 EXIT_INSTALL=5   # the story tool cannot read one of its own rule files: the install is broken, the story was not checked
 
 die()  { printf '%s: %s\n' "$PROG" "$1" >&2; exit "${2:-$EXIT_USAGE}"; }
+# exit_after <rc> <otherwise> -> the exit a command gives after a failed backend write: the install exit when the backend
+# said the install is broken (a reader of the story could not run), else <otherwise>. One place for that rule, so no
+# caller reports a broken install as an ordinary failure or a usage error.
+exit_after() { if [ "$1" = "$EXIT_INSTALL" ]; then printf '%s' "$EXIT_INSTALL"; else printf '%s' "$2"; fi; }
 warn() { printf '%s: %s\n' "$PROG" "$1" >&2; }
 
 # resolve_story <command> <dir> <ref> [not-found-message] -> the backend handle on stdout, or dies with the RIGHT
@@ -603,7 +607,7 @@ cmd_new() {
   # not allowed, and the chosen epic must already resolve to a milestone. No-op under the FS backend (no milestones).
   if [ "${STORY_BACKEND:-local}" = gitlab ]; then
     [ "$epic" = "-" ] && die "new: gitlab stories must belong to an epic with a milestone — --no-epic is not allowed here. Create/choose one first: story epic set E0N --title \"...\"."
-    backend_epic_has_milestone "$dir" "$epic" || die "new: epic $epic has no milestone in this project — create it first (story epic set $epic --title \"...\"), then retry. A gitlab story must be milestone-backed."
+    backend_epic_has_milestone "$dir" "$epic" || { local _ms_rc=$?; [ "$_ms_rc" = "$EXIT_INSTALL" ] && die "new: nothing was created (see the reason above)." "$EXIT_INSTALL"; die "new: epic $epic has no milestone in this project — create it first (story epic set $epic --title \"...\"), then retry. A gitlab story must be milestone-backed."; }
   fi
 
   local max next id handle
@@ -614,7 +618,7 @@ cmd_new() {
 
   # Use the handle backend_new RETURNS (gitlab may assign a higher iid than max+1), then derive the real
   # id from it — never assume the created number equals the pre-computed one.
-  handle="$(backend_new "$dir" "$id" "$title" "$type" "$epic" "$kind" "$severity")" || die "new: create failed ($id may already exist / backend error)"
+  handle="$(backend_new "$dir" "$id" "$title" "$type" "$epic" "$kind" "$severity")" || { local _new_rc=$?; die "new: create failed ($id may already exist / backend error)" "$(exit_after "$_new_rc" "$EXIT_USAGE")"; }
   # A fresh INTERACTIVE story auto-enters the FIRST SSDLC phase — Requirements (the
   # pre-Design structuring/authoring stage; Prerequisites is its legacy alias) — you start by structuring + writing
   # its spec. Only cmd_new does this; migration/track-finding (which also call backend_new) must NOT be forced into
@@ -844,8 +848,8 @@ cmd_adopt() {
   [ -n "$dir" ] || dir="$(default_stories_dir)"; mkdir -p "$dir"
   local iid handle id
   iid="$(resolve_story adopt "$dir" "$ref" "adopt: no issue resolves from '$ref' in this project (check the number).")" || exit $?
-  backend_epic_has_milestone "$dir" "$epic" || die "adopt: epic $epic has no milestone — create it first: story epic set $epic --title \"...\", then retry."
-  handle="$(backend_adopt "$dir" "$iid" "$type" "$epic" "$kind" "$severity")" || die "adopt: could not adopt issue #$iid (see the error above)."
+  backend_epic_has_milestone "$dir" "$epic" || { local _ms_rc=$?; [ "$_ms_rc" = "$EXIT_INSTALL" ] && die "adopt: issue #$iid was not adopted (see the reason above)." "$EXIT_INSTALL"; die "adopt: epic $epic has no milestone — create it first: story epic set $epic --title \"...\", then retry."; }
+  handle="$(backend_adopt "$dir" "$iid" "$type" "$epic" "$kind" "$severity")" || { local _adopt_rc=$?; die "adopt: could not adopt issue #$iid (see the error above)." "$(exit_after "$_adopt_rc" "$EXIT_USAGE")"; }
   # backend_adopt keeps the issue's open status (to do when it has none: adoption is not a start) AND sets the SSDLC
   # phase ATOMICALLY (a fresh adopt -> Requirements, a re-adopt keeps its phase), so no post-hoc phase-set is needed
   # here (that would fail-open + reset a re-adopt's phase).
@@ -1327,11 +1331,11 @@ cmd_set() {
       # The write function refuses to reopen a closed story unless it is handed the explicit token, so no path to a
       # reopen bypasses the check above. A refused or failed status write stops here, loudly.
       local _reopen_token=""; [ "$reopen" = 1 ] && _reopen_token="reopen"
-      backend_set_field "$dir" "$handle" "$cfield" "$val" "$_reopen_token" || die "set: the status of $ref was NOT changed (see the reason above)." 1
+      backend_set_field "$dir" "$handle" "$cfield" "$val" "$_reopen_token" || { local _set_rc=$?; die "set: the status of $ref was NOT changed (see the reason above)." "$(exit_after "$_set_rc" 1)"; }
     elif [ "$cfield" = "Assignee" ]; then
-      backend_set_field "$dir" "$handle" "$cfield" "$val" || die "set: the assignee of $ref was NOT changed (see the reason above)." 1
+      backend_set_field "$dir" "$handle" "$cfield" "$val" || { local _set_rc=$?; die "set: the assignee of $ref was NOT changed (see the reason above)." "$(exit_after "$_set_rc" 1)"; }
     else
-      backend_set_field "$dir" "$handle" "$cfield" "$val"
+      backend_set_field "$dir" "$handle" "$cfield" "$val" || { local _set_rc=$?; die "set: the $cfield of $ref was NOT changed (see the reason above)." "$(exit_after "$_set_rc" 1)"; }
     fi
   done
 
@@ -1881,8 +1885,9 @@ cmd_track_finding() {
   [ -n "$slug" ] || slug="finding"
   # Target the issue the backend ACTUALLY created (its returned handle), not a re-resolve by the computed
   # number — GitLab may assign a larger iid, which would otherwise send these mutations to the WRONG issue.
-  handle="$(backend_new "$dir" "STORY-$(printf '%03d' "$next")-$slug" "$stitle" "$type" "")" || die "track-finding: create failed"
-  backend_set_field "$dir" "$handle" Summary "$(printf 'AI-review %s finding at %s — %s' "$sev" "${loc:-<unknown>}" "$detail")"
+  handle="$(backend_new "$dir" "STORY-$(printf '%03d' "$next")-$slug" "$stitle" "$type" "")" || { local _tfn_rc=$?; die "track-finding: create failed" "$(exit_after "$_tfn_rc" "$EXIT_USAGE")"; }
+  backend_set_field "$dir" "$handle" Summary "$(printf 'AI-review %s finding at %s — %s' "$sev" "${loc:-<unknown>}" "$detail")" \
+    || { local _tf_rc=$?; die "track-finding: created $handle but could NOT write its Summary (see the reason above)." "$(exit_after "$_tf_rc" 1)"; }
   # The finding's word maps onto the story severity the next-work order ranks by, exactly as the bridge's track_finding
   # maps it (blocker critical, major high, minor medium, nit low); the finding's own word stays in the Summary.
   local level
@@ -2292,9 +2297,18 @@ cmd_requirements() {
   fi
   # KEEP the spec marker: it sits on its own line between the header and the first `## `, so it belongs to neither the
   # header kept above nor the spec taken from the file, and a spec write used to drop it. The marker turns on the 2a-2f
-  # close gate, so losing it would lighten the gate silently. Kept when the story or the file carries it.
-  if { printf '%s' "$cur" | grep -cF "$STORY_SPEC_MARKER" >/dev/null || grep -cF "$STORY_SPEC_MARKER" "$file" >/dev/null; } \
-     && ! printf '%s' "$spec" | grep -cF "$STORY_SPEC_MARKER" >/dev/null; then
+  # close gate, so losing it would lighten the gate silently. Kept when the story or the file carries it. "Carries" is the
+  # own-line rule of every marker reader (_story_carries_marker, the bridge's WithSpecMarker): a spec line that only
+  # quotes the marker neither keeps the real one out nor adds one. A reader that could not run stops the write.
+  # The parts kept from the story (the header and the original request) count too: a marker line that already rides
+  # with them is not written a second time, so repeated spec writes never stack marker lines.
+  local _mark_cur=0 _mark_file=0 _mark_spec=0 _mark_kept=0
+  _story_carries_marker "$cur" "$STORY_SPEC_MARKER" || _mark_cur=$?
+  _story_carries_marker "$(cat "$file")" "$STORY_SPEC_MARKER" || _mark_file=$?
+  _story_carries_marker "$spec" "$STORY_SPEC_MARKER" || _mark_spec=$?
+  _story_carries_marker "$(printf '%s\n%s' "$header" "$original")" "$STORY_SPEC_MARKER" || _mark_kept=$?
+  [ "$_mark_cur" -le 1 ] && [ "$_mark_file" -le 1 ] && [ "$_mark_spec" -le 1 ] && [ "$_mark_kept" -le 1 ] || die "$_reader" "$EXIT_INSTALL"
+  if { [ "$_mark_cur" = 0 ] || [ "$_mark_file" = 0 ]; } && [ "$_mark_spec" != 0 ] && [ "$_mark_kept" != 0 ]; then
     spec="$(printf '%s\n%s' "$STORY_SPEC_MARKER" "$spec")"
   fi
   local newbody

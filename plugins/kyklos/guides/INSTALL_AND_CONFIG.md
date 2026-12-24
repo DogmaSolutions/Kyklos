@@ -88,7 +88,7 @@ Install, in this order (on Linux, the [agent procedure's step 2](AGENT_INSTALL.m
 1. **WSL 2** (Windows Subsystem for Linux), which Docker Desktop uses: in an administrator PowerShell, `wsl --install`, then restart.
 2. **[Docker Desktop](https://www.docker.com/products/docker-desktop/)**, with the WSL 2 backend. Start it once and wait until it reports that the engine is running.
 3. **[Git for Windows](https://git-scm.com/download/win)**.
-4. **The [.NET SDK](https://dotnet.microsoft.com/download)** your project targets. The [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge) builds and tests your code on the host, so the SDK must be here, not only in the container.
+4. **The [.NET SDK](https://dotnet.microsoft.com/download)** your project targets. The [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge) builds and tests your code on the host, so the SDK must be here, not only in the container. The container image carries the .NET SDKs Microsoft still supports (10 and 11); if your `global.json` pins an older SDK, the agent is told at every start, and the fix is a pin on one of these with a `rollForward` policy.
 5. **[Node.js](https://nodejs.org/)** (the LTS version), then the **Dev Containers CLI**: `npm install -g @devcontainers/cli`. The [Launcher](COMPONENTS.md#kyklos-launcher) uses it to build and start the development container.
 6. **[PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)** (recommended; the Launcher falls back to Windows PowerShell for the few steps that need a script).
 

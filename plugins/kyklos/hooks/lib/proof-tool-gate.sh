@@ -355,7 +355,7 @@ _proof_tool_bind_project_for() {
 # [CySec] Prevents CWE-345 "Insufficient Verification of Data Authenticity": a tool token the close counts is always one the
 # host signed; the container never stands in for the host's signature.
 _proof_tool_mint_on_bridge() {
-    local dim="$1" story="$2" nfiles="${3:-0}" erc=0 reply rc=0 text project wait args
+    local dim="$1" story="$2" nfiles="${3:-0}" erc=0 reply rc=0 text project wait args going
     if ! command -v bridge_mcp_call >/dev/null 2>&1; then
         # shellcheck source=/dev/null
         [ -f "$_PTG_LIB_DIR/bridge-mcp.sh" ] && . "$_PTG_LIB_DIR/bridge-mcp.sh"
@@ -375,8 +375,12 @@ _proof_tool_mint_on_bridge() {
     case "$wait" in ''|*[!0-9]*|?????*) wait=600 ;; esac
     { [ "$wait" -ge 1 ] && [ "$wait" -le "$PROOF_TOOL_WAIT_CEILING_SECONDS" ]; } || wait=600
     args="$(jq -cn --arg d "$dim" --arg s "$story" --arg p "$project" '{dimension:$d, story:$s} + (if $p != "" then {project:$p} else {} end)')"
-    reply="$(bridge_mcp_call proof_tool_mint "$args" "$wait")" || rc=$?
+    reply="$(bridge_mcp_answer proof_tool_mint "$args" "$wait")" || rc=$?
     if [ "$rc" -ne 0 ]; then
+        if going="$(bridge_mcp_still_running "$reply" "$rc" "$wait")"; then
+            printf 'proof_tool_emit(%s): the token is not signed yet: %s. No keyless token was written in its place.\n' "$dim" "$going" >&2
+            return 1
+        fi
         printf 'proof_tool_emit(%s): the bridge did not answer the signing request within %ss (bridge client rc %s); no token was written, because the close accepts only a token the host signed. Start the bridge (or relaunch; raise KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS for a very large change), then run the emit again.\n' "$dim" "$wait" "$rc" >&2
         return 1
     fi
@@ -3815,10 +3819,11 @@ _proof_tool_later_files() {
 
 # ---- One bridge call ---------------------------------------------------------------------------------------------------
 # proof_receipt_call VERB ARGS-JSON -> the bridge verb's first answer line on stdout, rc 0; rc 1 with the reason on
-# stdout when the bridge cannot be reached, refuses, or has no such verb (an older bridge). One wait budget with the
+# stdout when the bridge cannot be reached, refuses, or has no such verb (an older bridge), or when the job of a write is
+# still running at the end of the wait (said as such: asking again joins it). One wait budget with the
 # signature check (PROOF_TOOL_SEAL_BUDGET_SECONDS), so a close hook never outlives its own time limit.
 proof_receipt_call() {
-    local verb="$1" args="$2" reply text rc wait left
+    local verb="$1" args="$2" reply text rc wait left going
     if ! command -v bridge_mcp_call >/dev/null 2>&1; then
         # shellcheck source=/dev/null
         [ -f "$_PTG_LIB_DIR/bridge-mcp.sh" ] && . "$_PTG_LIB_DIR/bridge-mcp.sh"
@@ -3829,7 +3834,8 @@ proof_receipt_call() {
     left=$(( ${_PTG_SEAL_DEADLINE#*:} - $(date +%s) ))
     [ "$left" -ge 1 ] || { echo "this check had no time left in its ${PROOF_TOOL_SEAL_BUDGET_SECONDS}s budget (the bridge calls of one hook run share it, below the hook's own time limit); retry when the bridge answers faster"; return 1; }
     [ "$wait" -le "$left" ] || wait="$left"
-    reply="$(bridge_mcp_call "$verb" "$args" "$wait")"; rc=$?
+    reply="$(bridge_mcp_answer "$verb" "$args" "$wait")"; rc=$?
+    if [ "$rc" -ne 0 ] && going="$(bridge_mcp_still_running "$reply" "$rc" "$wait")"; then echo "$going"; return 1; fi
     [ "$rc" -eq 0 ] || { echo "the bridge could not be reached, or did not answer within ${wait}s (bridge client rc $rc)"; return 1; }
     text="$(bridge_mcp_text "$reply" | tr -d '\r')"
     # Only the bridge's own answer for a verb it does not have ("unknown tool: <verb>", at the start) means an older

@@ -260,8 +260,11 @@ story's notes: it opens with a short text saying what it is, with a link to this
   fail-open choices), never their text. Ids added later are never added to that set, so whoever added one can remove it
   again. An id leaves the set only through an edit by an owner account; an id whose token is gone from the whole description
   after edits by other accounts only stays owed, and the close names it with its fix. A story moved back to Design drops the
-  set, and it is recorded again at the next entry to Implementation. Whatever the Bridge cannot judge for certain is reported
-  and never blocks; see
+  set, and it is recorded again at the next entry to Implementation. A story whose phase cannot be read (it carries no phase
+  label) keeps the set: the answer says the phase could not be read, and nothing is judged on it until the phase reads
+  again. When the Bridge's item reader changes version, the first ruling after the upgrade signs the set again under the new
+  reader, and an id whose token is gone from the whole description is still judged as a removal, so an upgrade never lets a
+  removal made before it pass unseen. Whatever the Bridge cannot judge for certain is reported and never blocks; see
   [Troubleshooting](TROUBLESHOOTING.md#story-close-blocked-signed-spec-items-no-longer-declared).
 
 - **Items the owner set aside:** each line that declares an item may open with a task box (`- [x] R7 ...`); new stories
@@ -273,7 +276,8 @@ story's notes: it opens with a short text saying what it is, with a link to this
   moves its item to another story or records it as dropped (`- R47 — moved to story <n>`, `... — moved to #<n>`,
   `**Moved to ...**`, `- R12: dropped ...`, `- R12 was dropped ...`) keeps no box, since a ticked box would say required;
   a line that moves only the rest of its item (`— rest moved to #902`) is an ordinary required item. An unticked box of an item the story already has is never
-  changed, so an owner's untick is never undone. Ticked, or no box at all, the item is required. When an
+  changed, so an owner's untick is never undone; a new item written on the line of such an item keeps that line's unticked box, stays required, and
+  `story_spec_set` names it so it can be put on a line of its own. Ticked, or no box at all, the item is required. When an
   owner account unticks the box in the tracker, the item stays in the spec, the close requires no evidence for it, and every
   rendering of the proof shows it on its row as `ignored by the owner`, with who unticked it and when, never as proven. The
   untick counts only when the tracker's own note of it (`marked the checklist item ... as incomplete`) names an owner

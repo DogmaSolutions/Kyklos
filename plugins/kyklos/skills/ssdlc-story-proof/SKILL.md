@@ -39,6 +39,10 @@ documentation, analysis or data-only story with no test passes `story` to the br
 `Owner check <item>: <what was observed>`, followed by `- [ ] I saw this`, ticked by an owner account; never by an
 agent's tick, a test or a review. The draft names the note to post.
 
+**A run only a consumer project's pipeline can make is a consumer run.** Mark the item on its own spec list entry with
+`(real environment: consumer <group/project> job <job name>)`. It is covered only by a passing run of that job, in that
+project, that started after the deliverable's merged head was committed; the draft reads it and names the run to make.
+
 **An item the owner set aside needs no evidence.** A spec item (the `FAIL-HARD` and `FAIL-OPEN` lines included) whose box an owner account unticked in the tracker
 (`- [ ] R7 ...`) stays in the spec, but no row cites it and every rendering shows it as `ignored by the owner`.
 `proof_discipline_get` lists `Set aside` items and `Unticked, still required` ones with the reason. Never delete an

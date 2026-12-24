@@ -176,7 +176,9 @@ ledger as C#, and the same verdict judges them:
    report to the [Bridge](COMPONENTS.md#kyklos-bridge) verb `coverage_receipt`. When CI measures the scripts with bashcov, the Bridge reads the
    reports from the pipeline instead (see [Coverage measured in CI](#coverage-measured-in-ci-coverage_receipt_ci)).
 2. The Bridge reads the story's changed scripts and their text itself, from the tree it serves (never from what the agent
-   claims), and writes one signed fact per script the report names, keyed by the script's content.
+   claims), and writes one signed fact per script the report names, keyed by the script's content. A receipt still
+   running when the Bridge's wait ends answers with a job id, collected with `get_job_result`, so a slow receipt is never
+   lost; the Bridge log names the time of each of its steps (the tree, the story's change window, the ledger).
 3. [`test_facts`](#the-answer-for-a-story-test_facts) and the close then count those lines exactly as C# lines. No receipt
    has to be linked in the row.
 

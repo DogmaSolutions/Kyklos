@@ -456,6 +456,102 @@
    "kind": "analysis",
    "body": "## Poka yoke\n- x\n",
    "analysis": false
+  },
+  {
+   "name": "R1 a development spec that quotes the analysis marker in a sentence stays a development spec",
+   "kind": "development",
+   "body": "<!-- spec:2a-2f -->\n## User story\nAs a, I want the reader to skip a body that holds <!-- spec:analysis --> in a sentence.\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 UC1 a development spec that quotes the analysis marker in inline code stays a development spec",
+   "kind": "development",
+   "body": "<!-- spec:2a-2f -->\n## User story\nAs a, I want `<!-- spec:analysis -->` read as a sample.\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a development spec that shows the analysis marker in fenced code stays a development spec",
+   "kind": "development",
+   "body": "<!-- spec:2a-2f -->\n## User story\nAs a, I want b.\n```\n<!-- spec:analysis -->\n```\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a development spec that shows the analysis marker in a tilde fence stays a development spec",
+   "kind": "development",
+   "body": "<!-- spec:2a-2f -->\n## User story\nAs a, I want b.\n~~~\n<!-- spec:analysis -->\n~~~\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 UC1 the analysis marker on its own line after up to three spaces and before trailing spaces marks an analysis spec",
+   "kind": "",
+   "body": "   <!-- spec:analysis -->  \nfree text\n",
+   "analysis": true
+  },
+  {
+   "name": "R1 the analysis marker indented four spaces is a code sample and marks nothing",
+   "kind": "development",
+   "body": "    <!-- spec:analysis -->\n## User story\nAs a, I want b.\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 FM1 the analysis marker on its own line after a closed fence still marks an analysis spec",
+   "kind": "",
+   "body": "```\nsample\n```\n<!-- spec:analysis -->\nfree text\n",
+   "analysis": true
+  },
+  {
+   "name": "R8 an analysis story that only quotes the development marker in a sentence is judged as analysis",
+   "kind": "analysis",
+   "body": "## Question (verbatim)\n> why does <!-- spec:2a-2f --> arm the close?\n",
+   "analysis": true
+  },
+  {
+   "name": "R1 a body with CRLF line breaks carries the analysis marker on its own line",
+   "kind": "",
+   "body": "<!-- spec:analysis -->\r\nfree text\r\n",
+   "analysis": true
+  },
+  {
+   "name": "R1 a stray carriage return joins the lines around it, so the marker after it is not on a line of its own",
+   "kind": "development",
+   "body": "a\r<!-- spec:analysis -->\rb\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a Unicode line separator does not start a new line for the shape rule",
+   "kind": "development",
+   "body": "a\u2028<!-- spec:analysis -->\n## User story\nAs a, I want b.\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a tab before the marker makes it a code sample",
+   "kind": "development",
+   "body": "\t<!-- spec:analysis -->\n## User story\nAs a, I want b.\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a marker inside an unclosed fence marks nothing",
+   "kind": "development",
+   "body": "## User story\nAs a, I want b.\n```\n<!-- spec:analysis -->\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 a fence of four backticks is not closed by three, so a marker after the three is still a sample",
+   "kind": "development",
+   "body": "## User story\nAs a, I want b.\n````\n```\n<!-- spec:analysis -->\n````\n",
+   "analysis": false
+  },
+  {
+   "name": "R1 FM1 a body that quotes the analysis marker in a sentence and also carries it on its own line is judged by the own-line marker",
+   "kind": "",
+   "body": "<!-- spec:analysis -->\n## Question (verbatim)\n> why does `<!-- spec:analysis -->` start the skeleton?\n",
+   "analysis": true
+  },
+  {
+   "name": "R1 AC1 a development spec whose requirement design quotes the analysis marker in inline code stays a development spec",
+   "kind": "development",
+   "body": "<!-- spec:2a-2f -->\n## User story\nAs an agent, I want the intent checked before the close.\n## Requirements\n- [x] R5 \u2014 the shape reader skips a body that starts with `<!-- spec:analysis -->` unless the marker stands on a line of its own.\n## Acceptance criteria (Given / When / Then)\n- [x] AC1 \u2014 Given a development spec, when the close runs, then it is judged as a development spec.\n",
+   "analysis": false
   }
  ]
 }

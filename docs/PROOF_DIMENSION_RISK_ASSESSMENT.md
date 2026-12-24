@@ -94,6 +94,9 @@ In words:
 - **Register items are specification items.** Items declared as bullets in the story's specification (`- **RA-01** ...`)
   must be cited as metric keys in a PROVEN row, like requirements and use cases. [`proof_draft`](PROOF_DIMENSION_COMPLETENESS.md#how-it-is-checked) counts a risk item as
   covered when the register states it handled, or when a clean [adversarial review](ADVERSARIAL_REVIEW.md) lists it as checked.
+  A proof cites only the items the description declares, so a register kept only in its note gives the row nothing to
+  cite: the draft then names each register item the description lacks and asks to move the register into the
+  description's `## Risk assessment` section.
 - **The markers.** When the row is PROVEN, every item whose register line claims a code mitigation is searched for in the
   repository (`[RiskMitigation RA-nn]`). A claimed mitigation with no marker is reported by name as a **warning**, not a
   refusal on its own, because some items are mitigated by process, not by code; the

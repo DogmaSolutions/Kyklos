@@ -34,8 +34,20 @@ story_issue_is_adopted() {
     [ -z "$missing" ]
 }
 
+# story_rule_unread <file> -> rc 5 (the story tool's install exit), after saying which of its own rule files it cannot
+# read: a broken install, never an answer. Every story reader that loads a rule file refuses through it, so no caller
+# takes a missing file for "nothing found" and writes on. [CySec] CWE-703: a broken install never rewrites a story.
+story_rule_unread() {
+    printf '[story] the story tool cannot read its rule file %s (a broken install), so nothing was written; reinstall or repin the kyklos plugin\n' "$1" >&2
+    return 5
+}
+
 # story_issue_vocabulary <issue-json> <jq-expression> -> the expression evaluated with the codec vocabulary
-# (story-adoption-vocabulary.jq) on the issue: the one way adoption reads the issue's type and status.
+# (story-adoption-vocabulary.jq) on the issue: the one way adoption reads the issue's type and status. rc 5 when the
+# vocabulary file cannot be read (story_rule_unread), so adoption never reads a broken install as an issue without a type,
+# a status or a header.
 story_issue_vocabulary() {
-    printf '%s' "$1" | jq -r -L "$(dirname "${BASH_SOURCE[0]}")" "include \"story-adoption-vocabulary\"; $2" 2>/dev/null
+    local here; here="$(dirname "${BASH_SOURCE[0]}")"
+    [ -r "$here/story-adoption-vocabulary.jq" ] || { story_rule_unread story-adoption-vocabulary.jq; return; }
+    printf '%s' "$1" | jq -r -L "$here" "include \"story-adoption-vocabulary\"; $2" 2>/dev/null
 }

@@ -138,10 +138,15 @@ the story branch, or the reviewer branch is deleted; a throwaway probe carries n
    its host-only key (a bridge serving several projects refuses a call without `project` with `PROJECT-REQUIRED`), then
    `advreview_post` (`iid`, `report`, `token`, `project`) posts the report **plus the token** as a comment on the
    story with the bridge's own GitLab token and answers `{note_id, url}`: the Proof row's Report link and token.
+   A mint slower than the bridge's wait answers `pending=true` with a `jobId`: neither a refusal nor a token. Call
+   `get_job_result` with that `jobId` until it is no longer pending; its text is the token (or the refusal). The same
+   mint asked again while the job runs joins it. Never post before the token is there.
    Fallback for a shell that cannot call the verbs: `advreview <story-id> <report-file>` (on PATH through the plugin's
-   `bin/`) makes the same calls and prints `Report=<comment-url>` and `Token=<token>`; its settings come from the
-   environment, else `.claude/standards.env`; the story project falls
-   back to `STORY_GITLAB_PROJECT`.
+   `bin/`) makes the same calls, collects a pending mint itself, and prints `Report=<comment-url>` and `Token=<token>`; its settings come from the
+   environment, else `.claude/standards.env`. The story's project is `KYKLOS_ADVREVIEW_PROJECT`, else a
+   `STORY_GITLAB_PROJECT` you set to another project than the one the session's workspace declares (none declared: not used), else the project of the repository you run
+   it in (the bridge's answer, then that repository's `STORY_GITLAB_PROJECT`). It says on stderr which project it chose
+   and why: a refusal that a story could not be read then names the project read and GitLab's answer.
 3. **If the report has findings:**
    - move the story back: `story phase <id> Implementation --reason "<the findings>"` (no skipping phases).
    - **fix ALL the findings you do not rebut, each as a whole class** (the review's list is a start, not the limit),

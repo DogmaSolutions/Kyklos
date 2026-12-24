@@ -119,6 +119,16 @@ flowchart TD
    Only a tick by one of the owner accounts counts, as GitLab records it; a tick by the agent covers nothing. The note must be
    newer than the last push of the delivered work, so a later change needs a new check. For each item, the newest ticked
    note decides. No test and no review can take the place of this check.
+
+   **An item proven in a consumer project's pipeline.** A shared CI template or a released tool is proven where it is used:
+   in the pipeline of a project that consumes it, where no test of the story's own repository runs. The specification marks
+   such an item `(real environment: consumer <group/project> job <job name>)` on its own line, for example
+   `- [x] **UC5** — the template runs on a real runner (real environment: consumer group/app job generate-sbom)`. The draft
+   reads the time the deliverable's merged head was committed and the jobs of that project's newest pipelines updated after
+   it; the item is covered only by a run of that very job (its name compared exactly) that passed and started after that
+   time. A run of another job or project, a failed run, a run that started before the change was delivered, or pipelines that
+   cannot be read cover nothing, and the row says which of these it found and the run to make. No test and no review can
+   take the place of this run.
 4. **The signed draft record.** Next to the proof, the Bridge stores a record of the rows it proved and of the items no evidence
    covers. It signs that record with the proof signing key: HMAC-SHA256 over `proof-draft:` + story + project + a generation
    number + the record. Each new draft gets the next generation, and only the signed record with the highest generation counts,

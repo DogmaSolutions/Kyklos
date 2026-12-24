@@ -30,9 +30,18 @@
 #                                  -> the final reply of a verb the bridge ran as a job: while <reply> is pending with a
 #                                     job id, it is collected with get_job_result, each call waiting at most <call_seconds>
 #                                     and never past what is left of <budget> seconds (measured by the function <clock>,
-#                                     default bridge_mcp_clock); rc 4 when the job is still pending when the budget ends,
-#                                     else bridge_mcp_call's code. The ONE collector: the bridge command and the story
-#                                     engine both call it.
+#                                     default bridge_mcp_clock); rc 4 when the job is still pending when the budget ends
+#                                     (a last call the budget itself cut short included), else bridge_mcp_call's code; on
+#                                     either, the last pending answer is printed, so the caller can name the job. The ONE
+#                                     collector: the bridge command, the story engine and bridge_mcp_answer call it.
+#   bridge_mcp_answer <verb> <json> <seconds> [collect_seconds]
+#                                  -> the final reply of a verb the bridge may run as a job: the call waits at most <seconds>,
+#                                     and a pending answer is collected within what is left of them, or within
+#                                     <collect_seconds> when given. bridge_mcp_collect_pending's codes. The ONE way a command
+#                                     or a hook asks for a write that runs as a job (both mints, both receipt writes).
+#   bridge_mcp_still_running <reply> <rc> <seconds>
+#                                  -> when <reply> (what bridge_mcp_answer printed with <rc>) is a job still pending: the words
+#                                     that say so, naming the job and what asking again does; rc 1 and no words otherwise.
 #
 #   bridge_mcp_record_session <dir> -> remember <dir>/.mcp.json as this session's endpoint file (SessionStart)
 #
@@ -282,15 +291,40 @@ bridge_mcp_collect_seconds() {
 bridge_mcp_clock() { printf '%s' "$SECONDS"; }
 
 bridge_mcp_collect_pending() {
-    local resp="$1" budget="$2" call_seconds="$3" clock_fn="${4:-bridge_mcp_clock}" started job left rc
+    local resp="$1" budget="$2" call_seconds="$3" clock_fn="${4:-bridge_mcp_clock}" started job left rc next
     started="$("$clock_fn")"
     while printf '%s' "$resp" | json_test '.result.pending == true and (.result.jobId | type == "string")'; do
         left=$((budget - ($("$clock_fn") - started)))
         if [ "$left" -le 0 ]; then printf '%s' "$resp"; return 4; fi
         job="$(printf '%s' "$resp" | jq -r '.result.jobId')"
         # Each collection's own wait counts against the budget: it never waits past what is left of it.
-        resp="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < call_seconds ? left : call_seconds))")"; rc=$?
-        if [ "$rc" -ne 0 ]; then printf '%s' "$resp"; return "$rc"; fi
+        next="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < call_seconds ? left : call_seconds))")"; rc=$?
+        if [ "$rc" -ne 0 ]; then
+            printf '%s' "$resp"
+            # The bridge holds a collection for its own wait, so the last one is usually ended by the budget, not by a
+            # bridge that is gone: the job is still pending then.
+            if [ "$rc" -eq 3 ] && [ "$(($("$clock_fn") - started))" -ge "$budget" ]; then return 4; fi
+            return "$rc"
+        fi
+        resp="$next"
     done
     printf '%s' "$resp"
+}
+
+bridge_mcp_answer() {
+    local verb="$1" args="$2" seconds="$3" collect="${4:-}" started="$SECONDS" reply rc=0
+    reply="$(bridge_mcp_call "$verb" "$args" "$seconds")" || rc=$?
+    if [ "$rc" -ne 0 ]; then printf '%s' "$reply"; return "$rc"; fi
+    [ -n "$collect" ] || collect=$((seconds - (SECONDS - started)))
+    bridge_mcp_collect_pending "$reply" "$collect" "$seconds"
+}
+
+bridge_mcp_still_running() {
+    local reply="$1" rc="$2" seconds="$3" job how collect_arguments
+    printf '%s' "$reply" | json_test '.result.pending == true and (.result.jobId | type == "string")' || return 1
+    job="$(printf '%s' "$reply" | jq -r '.result.jobId')"
+    collect_arguments="$(jq -cn --arg j "$job" '{jobId:$j}')"
+    if [ "$rc" -eq 4 ]; then how="was still running on the bridge when the wait of ${seconds}s ended"
+    else how="was still running when the connection to the bridge was lost (bridge client rc $rc)"; fi
+    printf 'the request was accepted as job %s, which %s; it goes on there. Ask again to go on waiting: while the job runs, the same request joins it and nothing is written twice; or read its answer with get_job_result %s' "$job" "$how" "$collect_arguments"
 }
