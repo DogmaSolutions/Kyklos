@@ -5,12 +5,13 @@
 # word (Requirement, Use case, Failure mode, Acceptance criterion, Criterion, Risk). Prints that span with the marks
 # removed (for example "R2-R4" or "R3, R4"), one per declaring line, for proof-item-tokens.awk -v ranges=1 to read; a
 # line that does not open with an id prints nothing. An id later in a line is a reference (often to another story's
-# item, as in "(was R54 of an earlier story)") and declares nothing.
+# item, as in "(was R54 of an earlier story)") and declares nothing. A CT id (an item of the Contract section) always
+# declares alone: what follows it names the requirement it classifies, never the end of a range or a second item.
 # The numbered prefixes are the bridge's one list (SpecItemCoverage.NumberedPrefixes); a bridge test holds this file to
 # it. Shared cases: plugins/kyklos/tests/fixtures/spec-item-declaration-cases.txt.
 BEGIN {
     en_dash = "\342\200\223"; em_dash = "\342\200\224"
-    id = "(UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?"
+    id = "(CT|UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?"
 }
 {
     line = $0
@@ -31,7 +32,7 @@ BEGIN {
     while (1) {
         rest = substr(line, total + 1)
         sep = list_separator_length(rest)
-        if (sep == 0) break
+        if (sep == 0 || declares_alone(line) || declares_alone(substr(rest, sep + 1))) break
         more = item_length(substr(rest, sep + 1))
         if (more == 0) break
         total += sep + more
@@ -54,10 +55,15 @@ function id_length(s,    n) {
     return substr(s, n + 1, 1) ~ /[A-Za-z0-9]/ ? 0 : n
 }
 
+# declares_alone(s) -> 1 when s opens with the id of a Contract item, which joins no range and no list.
+function declares_alone(s) {
+    return s ~ /^CT[0-9]/
+}
+
 # item_length(s) -> the length of the id or range of ids s opens with; else 0.
 function item_length(s,    n, tail, m, sep, after, k) {
     n = id_length(s)
-    if (n == 0) return 0
+    if (n == 0 || declares_alone(s)) return n
     tail = substr(s, n + 1)
     m = marks_length(tail)
     sep = range_separator_length(substr(tail, m + 1))
@@ -65,7 +71,7 @@ function item_length(s,    n, tail, m, sep, after, k) {
     after = substr(tail, m + sep + 1)
     k = marks_length(after)
     after = substr(after, k + 1)
-    return id_length(after) > 0 ? n + m + sep + k + id_length(after) : n
+    return id_length(after) > 0 && !declares_alone(after) ? n + m + sep + k + id_length(after) : n
 }
 
 # range_separator_length(s) -> the length of a range separator s opens with (a dash with optional spaces or tabs

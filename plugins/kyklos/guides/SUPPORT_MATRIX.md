@@ -21,10 +21,80 @@ English.
 | The agent's instructions: engineering policy, [skills](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) | English | Written in English. The agent also talks and writes in English unless you explicitly ask for another language; review reports and the fixed words the tools read stay in English even then. |
 | Messages of the [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides), the [Bridge](COMPONENTS.md#kyklos-bridge) and the [Launcher](COMPONENTS.md#kyklos-launcher)'s control panel | English | No translation is shipped. |
 | Rules that read the agent's own words | English, Italian, Spanish | Two rules read what the agent writes: the stop rule and the rule on questions asked through Claude Code's question tool. Both refuse a question that hands the agent's routine choice back to you ("which one next?", "should I continue?", "do you want me to X or Y?"); with open work the stop rule also refuses a closing statement that leaves the work to your go ("on your go I'll start", "ready when you are"); both check every claim that something waits on you, in English, Italian and Spanish, in the informal and the formal address, with or without accents. The setting `KYKLOS_CONVERSATION_LANGUAGES` (default `en;it;es`) narrows the list for a project; English is always recognised. The stop rule counts a turn as waiting for your answer when its text ends with a question mark (`?` or the full-width `？`), or when it carries the owner-blocker question (a line that starts `Blocked on you:`, or its Italian or Spanish form, and ends its question with a question mark); a question that ends with another mark (for example `؟`) is not seen as a question. Another language: [Adding a language](HOOKS_AND_SKILLS.md). |
-| Stories, the [Proof Table](PROOF.md) and the risk register | Fixed English headings and words, any language under them | The tools write and read fixed English headings (`## Requirements`, `## Use cases`, `## Risk assessment`, ...), field names, verdict words (`PROVEN`, `NOT_PERTINENT`, ...) and item numbers (`R1`, `UC2`, `RA-01`). What you write under them may be in any language. |
+| Stories, the [Proof Table](PROOF.md), the risk register, review reports and notes | Fixed English headings and words, any language under them | The tools write and read fixed English headings, labels, verdict words and item numbers, listed one by one in [Fixed words the tools read](#fixed-words-the-tools-read). What you write under them may be in any language. |
 | Everything else the rules check | Any | Commands, file and branch names, tool calls and commit messages (beyond their fixed type words such as `feat` or `fix` and the `Refs:` footer) work whatever language you write in. |
 | The [audience lint](PROOF_DIMENSION_DOCUMENTATION.md) on public documents | Mostly any | Its patterns for addresses, story numbers, dates and secret locations work in any language; a few of its phrase patterns (for example "do not edit") are English. |
 | Manuals built by the Bridge (`doc_build`) | Any | One manual per language code (`en`, `it`, `pt-BR`, ...). The cover and contents titles the Bridge adds itself exist in English and Italian; another language gets the English ones. |
+
+### Fixed words the tools read
+
+The tools find their way through a story, a proof table, a review report or a note by the exact English words below.
+Write them as they are, in any language around them, and keep their letter case and punctuation: a translated word is
+not read. What follows depends on the word: a missing story section or review heading, an unknown dimension, metric
+line or verdict, and a review item named outside the `Checked:` and `Not checked:` labels are refused, naming what the
+tool expects; a story whose request sits under a translated heading is reported as having no request section, naming
+the English heading; a translated note that settles or retires, or a translated class section, is ignored, so the
+finding or the question stays open and the class stays empty; and an item line with a task box under a
+heading that is not one of the story sections below is not read as a spec item. A test compares this list with the
+bridge's own sources: every heading and label its story and review readers declare, the field of every read or write
+of the story header (taken from the compiler's view of the code, and refused when it is not a constant the test can
+evaluate), and every word the regular expressions of those readers match literally. A word of a regular expression
+that no person has to write (a file path, a branch name, a marker or line the tools write themselves, the shape of a
+secret) is named in the test with its reason. Some readers also look for English wording in free prose as an extra
+safety net, for example a review that says an item was not tested outside the `Not checked:` label, or a request
+that limits itself with "only" or "except"; in another language that net does not catch it, so write the fixed forms
+listed here.
+
+- **Story sections**, the level-two headings of the story description:
+  `## User story`, `## Requirements`, `## Use cases to test — and how (2a)`, `## Failure modes handled — and how (2b)`,
+  `## Fail-open vs fail-hard (2c)`, `## Poka-yoke — prevent agent misuse (2d)`, `## Enforcement — the agent MUST use it (2e)`,
+  `## Anti-circumvention / anti-reinvention (2f)`, `## Acceptance criteria (Given / When / Then)`,
+  `## Out of scope / non-goals`, `## Risk assessment`, `## Original request (verbatim)` and `## Tasks` (the block check
+  also reads a task section titled `Task list`, `Tasklist`, `Todo`, `Remaining work`, `Open work` or `<word> tasks`); the
+  optional `## Class` section with its fields `Invariant` and `Files` (each written as a bold field name and a colon),
+  and a fix story's `## Fix the class` section with its field `Invariant violated` and the labels `Invariants`,
+  `Sweep`, `Call sites` and `Choke point`; for an analysis
+  story `## Question (verbatim)`, `## Stated premises`, `## Sources of truth`, `## Scope`, `## Deliverable`, `## Criteria`
+  and `## Open questions for the requester`.
+- **Story header fields**, the bullets at the top of the story description, each written as a bold field name and a
+  colon (for example a `Status` line): `Status`, `Story-Type`, `Epic`, `Kind`, `Target repo`, `Branch`, `Summary`,
+  `Parent`, `Archived`, `Coverage-Floor`, `Phase-History`, `Assignee` and `Blocked-On`, and in a story kept as a file
+  `Block-Kind`. The story tool's field write takes these names in any letter case (and the short forms type, target and
+  coverage floor), except the status, which has its own verbs, and the phase history, the blocker and the block kind,
+  which the adopt and block verbs write.
+- **Spec item codes**, in bold at the start of an item line: `R1`, `UC1`, `FM1`, `AC1`, `RA-01`, and the markers
+  `FAIL-HARD` and `FAIL-OPEN`; a range written `R1 through R3` (or with "to" or a dash); after an item, the mark
+  `(real environment: <where>)`, and for an item proven in another project's pipeline
+  `(real environment: consumer <group/project> job <job name>)`; an item set aside with `**Moved to …**`,
+  `moved to #<n>`, `moved to story <n>`, `<id>: dropped` or `<id> was dropped`; and a waived risk register with the line
+  `Risk-Assessment-Waived:`.
+- **Contract section**, for a story that starts with the Contract line: the section `## Contract`; on each item line,
+  one class after the requirement (IS, `PART`, `TOUCH` or `NONE`), then parts separated by a bar: `standing:`,
+  `residual:`, `searches:`, `verified by`, or one verdict `no violation:`, `conditional risk:` or `hard violation:`.
+  The whole line is shown in the [Contract dimension guide](PROOF_DIMENSION_CONTRACT.md#the-contract-section-of-the-story).
+- **Proof Discipline**, the section `# Proof Discipline`, its dimension names `Completeness`, `Feature Availability`,
+  `Input Validation`, `Robustness`, `Resilience`, `Security Posture`, `Defense in Depth`, `Observability`,
+  `Thread Safety`, `Configurability`, `Test Discipline`, `Non-Duplication`, `Documentation`, `Poka-Yoke`,
+  `Performance`, `Risk Assessment`, `Contract`, `i18n` and `Adversarial Review`, and its metric lines
+  `Max CRAP Score`, `Min Coverage`, `Min Changed-Line Coverage`, `Mutation Level`, `Min Mutation Score` and
+  `Blocking Severity`. The proof table uses the same dimension names.
+- **Proof table**: the section `## Proof`; its verdicts `PROVEN`, `UNPROVEN` and `NOT_PERTINENT`.
+- **Review reports**: the headings `### Summary`, `### Mechanisms considered`, `### Findings`, `### Hygiene`,
+  `### New adversarial tests`, `### Noted for later` and `### Checked, no finding`; the labels `Reviewed head:`,
+  `Checked:`, `Not checked:` and `Repeat in mechanism:`; the severities `blocker`, `major` and `minor`; the counts
+  `hygiene items` in the summary; a mechanism line that names the check in code, then `— looked for:` and
+  `; verdict:`, with `captured:` for a kept hand-written check, or the single line `- none — <why>`; a new test marked `expected to FAIL` or `expected to PASS`; and the
+  token line `Adversarial-Review-Token:` the review tool adds. A design review starts with
+  `## Independent design review (round <k>)`.
+- **Class matrix and design notes**: the first lines `Class matrix after review round` and
+  `Design note for the repeat in review round`, the headings `### Fixes` and `### Input classes`, a fix line
+  `- F<n> · class: … · sweep: …`, and the label `Authoritative source:`.
+- **Notes that settle or retire**: `Finding F2 of review round 3 accepted`, `Finding F2 of review round 3 moved to #45`
+  and `Finding F2 of review round 3 fixed in <commit>` (with your own numbers), `Retired:` at the start of a retired
+  question, `Override cause:` before the cause of an override, and `Reopen-Root-Cause:` in the note that says why a
+  closed story was reopened.
+- **Owner answers**: `Owner check R1: <what you saw>` for a check by a person, and the ticked boxes
+  `- [x] I saw this` and `- [x] accept this finding`.
 
 ## Programming languages at a glance
 

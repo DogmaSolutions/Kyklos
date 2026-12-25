@@ -18,7 +18,9 @@ the `Kyklos Bridge` drafts itself from the remote, merged state of the work.
   failure modes in [Robustness](PROOF_DIMENSION_ROBUSTNESS.md), fail-open and fail-hard choices in
   [Resilience](PROOF_DIMENSION_RESILIENCE.md), risk items in [Risk Assessment](PROOF_DIMENSION_RISK_ASSESSMENT.md)), each item
   must be cited as a metric key in **some** PROVEN row. When the story's kind has no row for an item family (an analysis
-  story has no Feature Availability row, for example), Completeness answers for those items too.
+  story has no Feature Availability row, for example), Completeness answers for those items too. The `CT` items of a
+  [Contract section](PROOF_DIMENSION_CONTRACT.md#the-contract-section-of-the-story) are the exception: only the Contract row
+  answers for them, and a story whose Proof Discipline does not tick Contract is not asked for them.
 - **The deliverable is real.** The work the story cites (a merge request, a pushed branch or commits) is on the remote, and its
   pipeline is green. The pipeline judged is the newest one of the deliverable's commit when it is green; otherwise the newest
   green pipeline of that same commit (a later run of the same commit, such as a push of it to another branch, can fail or
@@ -88,7 +90,7 @@ flowchart TD
    not. Comments, descriptions and test-case arguments never count. The scanner lives in the Bridge
    (`TestSourceScanner`, `SpecItemCoverage`).
 3. **What else can cover an item.** A host tool receipt whose inputs name it; the newest adversarial review whose token the
-   Bridge verifies, for `AC`, `R`, `FAIL-` and `RA-` items its `Checked, no finding` section names, unless the item is named in a finding,
+   Bridge verifies, for `AC`, `R`, `CT`, `FAIL-` and `RA-` items its `Checked, no finding` section names, unless the item is named in a finding,
    under a `Not checked` label or heading, or in a bullet or paragraph that says `(not checked)` or another fixed not-checked phrase (use cases and failure
    modes need a test); the risk register, for `RA-` items. A kind with no tests (documentation, analysis, operations) is the
    exception: there, the review also covers use case and failure mode items. Other wording is not read: a line that says

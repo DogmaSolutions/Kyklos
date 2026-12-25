@@ -1,5 +1,5 @@
 # proof-item-tokens.awk -- the one spec-item token rule of the shell proof code, the same as the bridge's
-# (SpecItemCoverage.ItemForms): an exact upper-case R<n>, UC<n>, FM<n>, AC<n>, RA-<n>, FAIL-OPEN or FAIL-HARD, the number
+# (SpecItemCoverage.ItemForms): an exact upper-case R<n>, UC<n>, FM<n>, AC<n>, CT<n>, RA-<n>, FAIL-OPEN or FAIL-HARD, the number
 # optionally followed by one letter of an older story's lettered id (R7b, printed upper-cased as R7B), with no letter or
 # digit touching it on either side ('_', '-' and punctuation do not touch). Prints each token found, one per line, in
 # order. A hash or an advisory id (9fp8-r4x6, abcR4, R4xy) names nothing. A lettered id is never a range end.
@@ -15,7 +15,7 @@ BEGIN { max_span = 50; max_end = "2147483647"; en_dash = "\342\200\223"; em_dash
 {
     rest = $0
     before = ""
-    while (match(rest, /(UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?|FAIL-(OPEN|HARD)/)) {
+    while (match(rest, /(CT|UC|FM|AC|RA-|R)[0-9]+[A-Za-z]?|FAIL-(OPEN|HARD)/)) {
         start = RSTART; len = RLENGTH
         token = substr(rest, start, len)
         prev = start > 1 ? substr(rest, start - 1, 1) : substr(before, length(before), 1)

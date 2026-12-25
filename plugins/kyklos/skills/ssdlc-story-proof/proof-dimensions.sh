@@ -641,6 +641,7 @@ proof_correlation_map() {
     "Feature Availability|## Requirements|R$PROOF_ID_NUMBER" \
     "Completeness|## Acceptance criteria|AC$PROOF_ID_NUMBER" \
     "Risk Assessment|## Risk assessment|RA-$PROOF_ID_NUMBER" \
+    "Contract|## Contract|CT$PROOF_ID_NUMBER" \
     "Test Discipline|## Use cases|UC$PROOF_ID_NUMBER" \
     "Robustness|## Failure modes|FM$PROOF_ID_NUMBER" \
     'Resilience|## Fail-open|FAIL-OPEN|FAIL-HARD'
@@ -648,7 +649,8 @@ proof_correlation_map() {
 
 # proof_section_text <body> <section-'## ' prefix> -> the lines of the FIRST '## <prefix>...' section (heading
 # excluded) up to the next '## ' heading; empty if absent. Prefix match is a leading-substring on the heading, so
-# "## Use cases" matches "## Use cases to test — and how (2a)".
+# "## Use cases" matches "## Use cases to test — and how (2a)"; only "## Contract" must be the whole heading, because a
+# story about contracts may have a section "## Contracts we depend on".
 proof_section_text() {
   printf '%s\n' "$1" | awk -v pre="$2" -f "$_PROOF_DIM_DIR/proof-section-text.awk"
 }

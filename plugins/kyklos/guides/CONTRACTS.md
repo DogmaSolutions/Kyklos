@@ -4,8 +4,8 @@
 
 > **This feature is in Beta.**
 >
-> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it. New stories also carry a [Contract row](PROOF_DIMENSION_CONTRACT.md) in their [proof](PROOF.md).
-> - **Not built yet:** everything that would compare a story with the graph. Today the row is the agent's own judgement: a story cannot close while nobody has written it, but no program checks whether it is right.
+> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it. New stories also carry a `## Contract` section, in which each requirement is classified, and a [Contract row](PROOF_DIMENSION_CONTRACT.md) in their [proof](PROOF.md).
+> - **Not built yet:** everything that would compare a story with the graph. Today the section and the row are the agent's own judgement: a story cannot close while a requirement is not classified, but no program checks whether its class is right.
 > - **May still change:** the part that is not built. It is described, as a plan, in [How it will work](#how-it-will-work-when-it-is-finished-planned). Do not rely on it yet.
 
 Some products are bound by a contract: service levels, security clauses, amendments that suspend an obligation for a while, laws the contract refers to. A change that looks local can break an obligation two or three steps away, and nobody notices until the customer does.
@@ -340,7 +340,13 @@ The best moment is while a story's requirements and design are being written, be
 2. **Trace the impact.** `contract_trace_impact` reaches `REQ-104` and `REQ-210`.
 3. **Resolve what is in force.** `contract_check_overrides` says that both bind today.
 4. **Look for loops and missed links.** `contract_find_cycles` shows that the two move together.
-5. **Write the verdict** into the story, citing every node it relied on:
+5. **Write the verdict** into the story, citing every node it relied on. In a story it is the `## Contract` section, with [one line for each requirement](#every-requirement-classified):
+
+```text
+- [x] **CT1** — R1 TOUCH REQ-104, REQ-210 | hard violation: MFA would become optional where both obligations ask for it today
+```
+
+A check made outside a story, or for an analysis story, ends with five lists instead:
 
 ```text
 hard_violations:
@@ -374,33 +380,27 @@ Run `/kyklos:contract-graph-author` again with the new amendment and choose **up
 With a contract file declared:
 
 - **A reminder.** When a story moves into the Requirements or Design [phase](WORKFLOW.md), the Bridge's answer reminds the agent to check the change against the contract and to cite the nodes it relied on.
-- **A written verdict.** The agent's impact check leaves its five lists in the story, where you and the [adversarial reviewer](ADVERSARIAL_REVIEW.md) can read and question them.
+- **A written verdict.** The agent's impact check writes the `## Contract` section of the story, [one line for each requirement](#every-requirement-classified), where you and the [adversarial reviewer](ADVERSARIAL_REVIEW.md) can read and question it. A story that stays in Requirements or cannot close for a missing line says which requirement it is.
 - **A row in the proof.** Every new story has a **Contract** row in its [Proof Table](PROOF.md), whatever its kind, and cannot close until the row says how each of its requirements relates to the contract. "Not pertinent" needs a reason. Stories written before you declared the file do not get the row. `KYKLOS_CONTRACT_PROOF_SUSPENDED=1` leaves it out of new stories, only an owner can untick it on a single story, and a Bridge that serves several projects applies it to its own project only. See [the Contract dimension](PROOF_DIMENSION_CONTRACT.md).
 - **Better requirements.** A violation found this early becomes a requirement, a risk or a question to you, instead of a defect.
 
 And, just as important, what does **not** happen today:
 
-- No phase move or merge is refused because the check was skipped, and nothing is refused because its verdict is bad.
+- No merge is refused because the check was skipped, and nothing is refused because its verdict is bad.
 - Nothing compares the ids a story cites with the graph.
 
 If a contract obligation must hold, write it as a requirement of the story. Requirements are proven, whatever this feature does.
 
-## How it will work when it is finished (planned)
+### Every requirement classified
 
-> **Planned, not built.** This part describes a design whose main decisions are taken but whose code is not written. Names, texts and details may change. When a piece is delivered, its description moves out of this section.
-
-The aim is that a story in a contract-bound project cannot close until its author has stated how each requirement relates to the contract. The work comes in three pieces, each built on the one before. The first, the [Contract row](PROOF_DIMENSION_CONTRACT.md), is delivered; the other two are the plan below.
-
-### Second piece: every requirement classified
-
-A story with the Contract row will also get a `## Contract` section, in which **each requirement of the story** is given one of four classes. A requirement left out will be named and refused, when the story leaves the Requirements phase and again when it closes. The examples use the contract shown [above](#the-example-used-on-this-page); each line is what the agent would write.
+A new story with the Contract row also gets a `## Contract` section, in which **each requirement of the story** is given one of four classes. A requirement left out is named and refused, when the story leaves the Requirements phase and again when it closes. An analysis story has the row and no section, because it has no requirements. The examples use the contract shown [above](#the-example-used-on-this-page); each line is what the agent writes. What each line must have is on the page of [the Contract dimension](PROOF_DIMENSION_CONTRACT.md#the-contract-section-of-the-story).
 
 **IS: the requirement is the obligation.** Doing it meets the obligation in full. The line names the node and the use case or acceptance criterion that proves it.
 
 *Story: "End an administrative session after 15 idle minutes, and ask for MFA again to renew it."*
 
 ```text
-CT1 - R1 IS REQ-210 | standing: in force | verified by UC1
+- [x] **CT1** — R1 IS REQ-210 | standing: in force | verified by UC1
 ```
 
 **PART: the requirement does some of it.** The line says where the rest is done, or `none` with a reason.
@@ -408,15 +408,15 @@ CT1 - R1 IS REQ-210 | standing: in force | verified by UC1
 *Story: "Require phishing-resistant MFA in the web console." The obligation covers every administrative session, so the programming interface is still missing.*
 
 ```text
-CT1 - R1 PART REQ-104 | standing: in force | residual: <link to the story that covers the programming interface> | verified by AC1
+- [x] **CT1** — R1 PART REQ-104 | standing: in force | residual: <link to the story that covers the programming interface> | verified by AC1
 ```
 
-**TOUCH: the requirement does not do it, but changes something connected to it.** The line gives a verdict: no violation and why, a risk with its condition, or a hard violation.
+**TOUCH: the requirement does not do it, but changes something connected to it.** The line gives a verdict: no violation and why, a risk with its condition, or a hard violation. A hard violation keeps the Contract row unproven until an owner accepts it, by ticking an owner-check note `Owner check CT1: <the violation>` posted once the review is finished.
 
 *Story: "Shorten the sign-in log to who, when and result." The full log is waived, on a condition.*
 
 ```text
-CT1 - R1 TOUCH REQ-305 | conditional risk: waived by AMEND-1 only while metadata-only logging stays enabled; this story keeps it enabled
+- [x] **CT1** — R1 TOUCH REQ-305 | conditional risk: waived by AMEND-1 only while metadata-only logging stays enabled; this story keeps it enabled
 ```
 
 **NONE: the requirement has nothing to do with the contract.** The line lists the searches that found nothing.
@@ -424,10 +424,16 @@ CT1 - R1 TOUCH REQ-305 | conditional risk: waived by AMEND-1 only while metadata
 *Story: "Add a dark mode to the settings page."*
 
 ```text
-CT1 - R1 NONE | searches: "dark mode", "theme" (nothing found)
+- [x] **CT1** — R1 NONE | searches: "dark mode", "theme" (nothing found)
 ```
 
-Two more things come with this piece. The skill `/kyklos:contract-impact-check` will write this section. And a line that copies a long passage of the contract into a story will be refused, since stories are more widely visible than contracts.
+The skill `/kyklos:contract-impact-check` writes this section. The Bridge refuses to store a section that repeats 12 or more words in a row of a node's text, since stories are more widely visible than contracts; it names the line and the node, never the words.
+
+## How it will work when it is finished (planned)
+
+> **Planned, not built.** This part describes a design whose main decisions are taken but whose code is not written. Names, texts and details may change. When a piece is delivered, its description moves out of this section.
+
+The aim is that a story in a contract-bound project cannot close until its author has stated how each requirement relates to the contract. The work comes in three pieces, each built on the one before. The first two, the [Contract row](PROOF_DIMENSION_CONTRACT.md) and the [section that classifies every requirement](#every-requirement-classified), are delivered; the third is the plan below.
 
 ### Third piece: the Bridge checks the citations
 

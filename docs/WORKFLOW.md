@@ -49,6 +49,8 @@ Before we start, let's clarify some terms used in the diagrams below:
   edited directly: the branch is pushed with a merge request that is created already *armed* (set to merge automatically as soon as the pipeline is green), and CI merges it into the trunk only when the pipeline is green. Arming is refused unless the branch
   already contains the trunk's current head (or the trunk's new commits touch none of the branch's files), so what the pipeline tested is what lands. A repository with no pipeline merges the
   request through the [Bridge](COMPONENTS.md#kyklos-bridge) once it is mergeable; a project where the agent may not push has a person push it (see the diagrams below).
+  Only the push that arms the merge request runs the pipeline: a push that only saves work (a backup, a review fix, a merge of the trunk) carries `-o ci.skip`, and a commit
+  already pushed that way gets its pipeline from the Bridge's `ci_pipeline_trigger` (see Quiet push in [Hooks and skills](HOOKS_AND_SKILLS.md)).
 - **Documentation generation**: before the review, a documentation pass finds every document the change affects (README, user manual, API and configuration references) and brings it up to date; a
   lint then checks that each document suits its audience, so a public document never carries internal details.
 - **[Adversarial review](ADVERSARIAL_REVIEW.md)**: a fresh reviewer, preferably on a different model, tries to break the change. Findings send the work back to development; the loop runs at most **3 rounds** (see [Adversarial
@@ -118,7 +120,7 @@ last change to that code**. That moment is taken from the merge request that car
 
 Two consequences:
 
-- a fix pushed after the review needs a new review before the close, unless the review report names the commit it reviewed (`Reviewed head:` with the full commit id), that commit belongs to the story's own merge request, and it contains the later commit: work reviewed before it was pushed then counts as reviewed;
+- a fix pushed after the review needs a new review before the close, unless the review report names the commit it reviewed (`Reviewed head:` with the full commit id), that commit belongs to the story's own merge request, and it contains the later commit: work reviewed before it was pushed then counts as reviewed. With such a head, a commit pushed while the review was running that the head does not contain needs a review too, even though the remote received it before the review note;
 - such code must reach the trunk **through a merge request**: a code commit that arrived on the trunk without one has no recorded arrival time, and the close refuses it.
 
 ### Rule 5: A merge request merges itself, and only on the merged result

@@ -106,6 +106,9 @@ replacing the text does not switch the hook off.
     the same push (`-o merge_request.create -o merge_request.merge_when_pipeline_succeeds`; with nothing new to push,
     `mr_create` then `mr_auto_merge`). Never merge it by hand (`kyklos-mr-hands-off-guard`). Watch the pipeline about
     once a minute and close the story only when green: red, fix and push again; hung, keep it In-progress and say so.
+  - **Quiet push:** a push not meant to prove the branch (a backup, a review fix, a merge of the trunk) carries
+    `-o ci.skip`; the push that arms the merge request, or a later `ci_pipeline_trigger`, starts the one pipeline that
+    proves it. Pushing the same commit again starts nothing (`kyklos-quiet-push`).
   - **Companion topology:** the companion is committed straight to its trunk (and pushed after each meaningful commit
     when `KYKLOS_CI_MONITOR=1`); the nested source follows the rules above.
   - **Credentials:** the one the Launcher wired, or a bridge-served token handed to git inside the one push command

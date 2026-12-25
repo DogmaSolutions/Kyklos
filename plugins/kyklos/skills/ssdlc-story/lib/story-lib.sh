@@ -954,7 +954,8 @@ story_body_is_analysis() {
 # be named by the spec: a development spec in its User story, Requirements or Out of scope sections, an analysis spec in
 # its Sources of truth or Scope sections. A story with no original request, or a request that names no path, has
 # nothing to compare: it passes, and the note says so.
-STORY_REQUEST_NO_REQUEST_NOTE='request check: no original request section, nothing to compare'
+# The bridge's StoryRequestScope.NoRequestNote holds the same text (a bridge test compares the two).
+STORY_REQUEST_NO_REQUEST_NOTE="request check: no '## Original request (verbatim)' section (a translated heading is not read), nothing to compare"
 STORY_REQUEST_NO_PATH_NOTE='request check: the original request names no path'
 # The sections that keep a requested path (the bridge's StoryRequestScope.DevelopmentKeepingSections and
 # AnalysisKeepingSections); test-story-spec-parity.sh keeps both equal to data/spec-parity.json.

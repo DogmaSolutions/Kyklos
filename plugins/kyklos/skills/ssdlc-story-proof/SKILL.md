@@ -63,11 +63,11 @@ skipped) `[Test]`, `[TestCase]`, `[Fact]`, `[Theory]`, `[TestMethod]`... method 
 in `[Category]`, `[Trait]` or `[Property]` on the method or an enclosing class. In a shell suite, the label of a check
 it calls. In Pester, an `It` block not marked `-Skip` or `-Pending`, or a `-Tag` on it or its `Describe` / `Context`.
 The item is an exact upper-case token with no letter or digit touching it (an underscore is fine): `UC<n>`, `FM<n>`,
-`AC<n>`, `R<n>`, `RA-<n>`, `FAIL-OPEN`, `FAIL-HARD` (`AC1_band_starts_at_edge` counts; `SampleAC3Strips`, `ac4` and
+`AC<n>`, `CT<n>`, `R<n>`, `RA-<n>`, `FAIL-OPEN`, `FAIL-HARD` (`AC1_band_starts_at_edge` counts; `SampleAC3Strips`, `ac4` and
 `AC_1` do not). An older story's lettered id (`R7b`, read as `R7B`) is an item too; a spec write refuses a new one, so
 number new items plainly. Doc comments, `//` comments, `[Description]`, `[TestCase]` arguments and helper methods never count. A
 range in a proof citation or spec section (`R1 to R4`, `UC5-UC8`; same prefix, ascending, at most 50) names every item
-in it; a test name never does. A verified adversarial review covers the `AC`, `R`, `FAIL-` and `RA-` items its
+in it; a test name never does. A verified adversarial review covers the `AC`, `R`, `CT`, `FAIL-` and `RA-` items its
 `Checked, no finding` section names; use cases and failure modes need a test, except in a kind with no tests.
 What to cite as `--branch`: `group/project!<n>` (a merge request); `group/project@<commit>` (a commit not yet on the
 trunk stands for its whole branch, a commit on the trunk for itself); `group/project@<branch>` (a pushed story branch,
@@ -163,7 +163,8 @@ counts toward the required set.
     while the project declares a contract graph file and `KYKLOS_CONTRACT_PROOF_SUSPENDED` is not `1`. The evidence states
     how **each requirement** of the story relates to the contract: the nodes it fulfils in whole or in part, the ones it
     may affect and whether any is violated, or the searches that found none. Cite node ids, never their text. The
-    [`contract-impact-check`] skill is the **doer**. **Reasoning-signal**; `NOT_PERTINENT` **with a reason** when no
+    [`contract-impact-check`] skill is the **doer**: it writes the story's `## Contract` section, whose every `CT<n>` item a
+    PROVEN row cites as a metric. Only this row answers for the `CT` items. **Reasoning-signal**; `NOT_PERTINENT` **with a reason** when no
     requirement touches the contract.
 
 18. **i18n** — *development stories only.* Every user-facing string the story **added or changed** (GUI text,
