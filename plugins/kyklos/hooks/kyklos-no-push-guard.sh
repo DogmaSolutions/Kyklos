@@ -47,10 +47,9 @@ INPUT="$(cat || true)"
 # [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
 hook_input_refuse_json "$INPUT" && exit 0
-CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope
 # (in the envelope a `git push` sits inside a quoted string, correctly NOT a command position). An input that is
-# not a JSON object was refused above (lib/hook-input.sh). CMD (envelope) is kept for the target-repo/dir parsing below (unchanged).
+# not a JSON object was refused above (lib/hook-input.sh). The envelope is never judged: a line break in it is no line break.
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 # The shell's ACTUAL working directory for the command, from the hook input (.cwd). A bare `git push`
 # (no -C/cd) runs HERE, which is NOT necessarily PROJECT_DIR (CLAUDE_PROJECT_DIR may be unset/inner).
@@ -78,7 +77,7 @@ git_cmd_invokes "$CMD_REAL" push || exit 0
 # repo's pipeline, NEVER hand-pushed. This wires the artifact-facade check the guard's comments already claimed.
 # _np_block REASON [ANCHOR] -> print the block decision, its last line naming the guide's section (push-refused by default).
 _np_block() { local r; r="$(kyklos_json_escape "$1")"; printf '{"decision":"block","reason":"%s%s"}' "$r" "$(kyklos_help_json_suffix "${2:-push-refused}")"; exit 0; }
-_np_tgt="$(target_repo_dir "$CMD")"
+_np_tgt="$(target_repo_dir "$CMD_REAL")"
 
 # _np_parse_refspec <checked-out branch>: what the command pushes, read from the words after the last `git ... push`
 # (up to the next command separator). Sets _np_rs_remote (the first positional word, may be empty), _np_rs_branch
@@ -217,7 +216,7 @@ _np_shell_words() {
 # [CySec] Enforces least-privilege push (CWE-284): dropping a text as data never drops a push that runs (CWE-184).
 # A text inside such a text is the documented limit of the shared reader (lib/cmd-strip.sh), which does not see that push.
 _np_whole_command() { _gtd_drop_message_text "$1"; printf '\n'; _cmd_extract_shell_c "$1"; }
-_NP_PUSH="$(_np_shell_words "$(_np_push_text "${CMD_REAL:-}" "$(_np_whole_command "${CMD_REAL:-$CMD}")")")"
+_NP_PUSH="$(_np_shell_words "$(_np_push_text "${CMD_REAL:-}" "$(_np_whole_command "$CMD_REAL")")")"
 
 # The push classes that rewrite or remove history, detected ONCE for both paths below.
 # Git's options are case-sensitive, so the force and delete tests are too: the -F of `git commit -F` or the -D of
@@ -318,7 +317,7 @@ fi
 # [RiskMitigation RA-01] the current-branch-must-be-feature/hotfix gate + explicit deny of trunk/tag/force/
 # release/support destinations keeps a too-permissive push impossible even under an adversarial refspec.
 if [ "${KYKLOS_CI_MONITOR:-0}" = "1" ]; then
-    _tgt="$(target_repo_dir "$CMD")"
+    _tgt="$(target_repo_dir "$CMD_REAL")"
     push_branch="$(git -C "$_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
     # Force/tag pushes are NEVER bookkeeping and stay denied regardless of workflow.
     _forcetag=0
@@ -343,8 +342,8 @@ if [ "${KYKLOS_CI_MONITOR:-0}" = "1" ]; then
     printf '%s' "$_NP_PUSH" | grep -ciE '(release|support)/[^[:space:]"]*(:|[[:space:]"]|$)' >/dev/null && deny=1
     # A push the closed loop cannot tie to the checked-out feature branch: a trunk named by its full ref, or every
     # branch at once (--all, --branches, --mirror), on the whole line as on the push alone.
-    printf '%s\n%s' "$_NP_PUSH" "$CMD" | grep -ciE '(^|[[:space:]"+:])refs/heads/(master|main|develop)([[:space:]"]|$)' >/dev/null && deny=1
-    printf '%s\n%s' "$_NP_PUSH" "$CMD" | grep -ciE '(^|[[:space:]])--(all|branches|mirror)([[:space:]"=]|$)' >/dev/null && deny=1
+    printf '%s\n%s' "$_NP_PUSH" "$CMD_REAL" | grep -ciE '(^|[[:space:]"+:])refs/heads/(master|main|develop)([[:space:]"]|$)' >/dev/null && deny=1
+    printf '%s\n%s' "$_NP_PUSH" "$CMD_REAL" | grep -ciE '(^|[[:space:]])--(all|branches|mirror)([[:space:]"=]|$)' >/dev/null && deny=1
     _np_push_long "$_NP_PUSH" all branches && deny=1
     if [ "$deny" = 0 ]; then
         case "$push_branch" in

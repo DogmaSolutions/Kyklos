@@ -15,10 +15,11 @@
 #   dotnet_cmd_strip "<command-string>"    -> echoes the command with heredoc bodies + quoted substrings removed
 #                                             (the shared normalization; a caller may add its own match, e.g. *.sln).
 
+_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT=""
 # The heredoc/quote strip is the SHARED normalization (lib/cmd-strip.sh), so the git + dotnet detectors cannot drift
 # on the mention-vs-invocation rule. dotnet_cmd_strip is kept as the public name its callers already use.
 # shellcheck source=cmd-strip.sh
-. "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT="${_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/cmd-strip.sh: the file is missing or failed to load}}"
 
 dotnet_cmd_strip() { cmd_strip "$1"; }
 
@@ -30,3 +31,11 @@ dotnet_cmd_invokes() {
     # "dotnet" (a path) is not caught.
     printf '%s' "$m" | grep -ciE "(^|[^[:alnum:]_./-])dotnet[[:space:]]+(${verbs})([[:space:]\"';&|]|\$)" >/dev/null
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT"
+    return 1
+fi

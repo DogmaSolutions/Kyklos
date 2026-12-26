@@ -55,7 +55,6 @@ INPUT="$(cat || true)"
 # [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
 hook_input_refuse_json "$INPUT" && exit 0
-CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope.
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 # The shell's ACTUAL working directory for the command, from the hook input (.cwd). A bare `git merge`

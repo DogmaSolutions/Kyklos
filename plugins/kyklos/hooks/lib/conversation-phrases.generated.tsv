@@ -19,18 +19,10 @@ merge-arm-request	es	\b(fusionar|fusiona|fusione|mergear|armar|arma|arme|merge (
 deferral-statement	en	on your (go|go-ahead|signal|word|ok|okay|green light)\b|(once|when|as soon as) you (give|send|say)( me)? (the |your )?(go|go-ahead|word|ok|okay|green light|signal)\b|(waiting|wait) for your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|awaiting your (go|go-ahead|ok|okay|green light|signal|word|confirmation)\b|ready when you are|say the word|just say (go|the word)|let me know (and|when) i('ll| will| can)|give me the (go|go-ahead|ok|okay|green light|word)\b|standing by|i'm idle|i am idle
 deferral-statement	it	al tuo (via|ok|segnale)|appena mi (dai|dici|confermi)|(attendo|aspetto) (il tuo|la tua|un tuo|una tua) (ok|via|segnale|conferma|via libera)|resto in attesa (del tuo|della tua|di un tuo|di una tua)|fammi sapere e (parto|comincio|procedo|inizio|vado|continuo)|dammi (l'ok|il via|il segnale|conferma) e|quando (vuoi|sei pront(o|a))|sono fermo in attesa|in attesa del tuo (ok|via)
 deferral-statement	es	cuando me (des|digas) (luz verde|el ok|el visto bueno|la se(ñ|n)al|el s(í|i))|en cuanto me (digas|des|confirmes)|av(í|i)same y (empiezo|sigo|arranco|contin(ú|u)o|comienzo|procedo)|quedo a la espera de (tu|su)|(espero|aguardo) (tu|su) (ok|visto bueno|luz verde|confirmaci(ó|o)n|se(ñ|n)al)|d(í|i)me y (empiezo|sigo|arranco|contin(ú|u)o|comienzo|procedo)|con tu (visto bueno|luz verde|ok) (empiezo|sigo|arranco)|cuando quieras
-@engines	trailing-question	grep
-trailing-question	en	\?[[:space:]"'`*)]*$
-trailing-question	it	？[[:space:]"'`*)]*$
-trailing-question	es	？[[:space:]"'`*)]*$
 @engines	owner-claim-hint	grep
 owner-claim-hint	en	(on|for) you\b|your (decision|answer|tick|agreement|call|choice|review)
 owner-claim-hint	it	(da|su|per) (te|lei)\b|(la tua|la sua|il tuo|il suo) (decisione|risposta|spunta|approvazione|scelta|revisione|conferma)|tocca a (te|lei)
 owner-claim-hint	es	(de|por|para) (ti|usted)\b|(tu|su) (decisi(o|ó)n|respuesta|aprobaci(o|ó)n|elecci(o|ó)n|revisi(o|ó)n|confirmaci(o|ó)n)|te toca|le toca
-@engines	always-stop-action	grep
-always-stop-action	en	publish|nuget\.org|make .*(public|private)|public (mirror|github)|revoke|destroy|delete .*(project|token|branch|tag|subgroup|repo)|drop .*(project|token|branch|tag)|rename .*(project|subgroup)|move .*(project|subgroup)|fleet-wide (block|gate|hard)|new .*blocking gate|irreversib|break-glass|production (deploy|secret)|force[- ]?push
-always-stop-action	it	pubblic|nuget\.org|rend(i|ere) .*(pubblic|privat)|revoc(a|are|o|hi)\b|distrugg|(elimin|cancell)(a|are|o|i|ino|iamo|ato|ata|ati|ando)\b .*(progett|token|branch|ramo|tag|sottogrupp|repo)|rinomin[a-z]* .*(progett|sottogrupp)|spost[a-z]* .*(progett|sottogrupp)|(deploy|rilascio|rilasciare|rilascia|rilascio) in produzione|irreversibil|push forzato
-always-stop-action	es	public(ar|o|a|amos|aci(o|ó)n)\b|publiqu(e|emos)|nuget\.org|ha(cer|ce|go|ga|gamos) .*(p(u|ú)blic|privad)|revoc(a|ar|o)\b|destru(i|ye)|(elimin|borr)(a|ar|o|amos|e|emos|ado|ada|ando)\b .*(proyecto|token|rama|branch|etiqueta|tag|subgrupo|repo)|renombr[a-z]* .*(proyecto|subgrupo)|mov(er|e)[a-z]* .*(proyecto|subgrupo)|irreversibl|(despliegue|desplegar|despliego|desplegamos) en producci(o|ó)n|push forzado|forzar (el )?push
 @engines	question-end	perl
 question-end	en	\?["')*_\]]*\s*$
 question-end	it	？["')*_\]]*\s*$

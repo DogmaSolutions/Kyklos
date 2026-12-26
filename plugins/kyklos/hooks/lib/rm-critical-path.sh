@@ -32,9 +32,6 @@ readonly RMC_MAX_DEPTH=8
 readonly RMC_TOP_LEVEL_NAMES=' bin boot dev etc home lib lib32 lib64 libx32 media mnt opt proc root run sbin srv sys tmp usr var Users Library System Applications Volumes private Windows '
 # Marks a `$` the shell does not expand (single-quoted or escaped) in a scanned word, so it is never read as a variable.
 readonly RMC_LITERAL_DOLLAR=$'\x01'
-# wrapper:option pairs where the option takes the next word as its value (sudo -u root, xargs -I {}, exec -a name).
-# The long spellings count the same: sudo --user git rm ... must not read the user name as the command.
-readonly RMC_WRAPPER_VALUE_OPTION_RE='^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp]|exec:-a|stdbuf:-[ioe])$|^strace:-[oepsuEPI]$|^parallel:-[jSa]$|^(sudo|doas):--(user|group|chdir|close-from|host|prompt|role|type|other-user|chroot|command-timeout|login-class)$|^xargs:--(max-args|max-procs|delimiter|arg-file|max-chars|process-slot-var)$|^timeout:--(signal|kill-after)$|^nice:--adjustment$|^ionice:--(class|classdata|pid)$|^stdbuf:--(input|output|error)$|^strace:--(output|attach|user|string-limit|env|trace-path)$|^parallel:--(jobs|sshlogin|arg-file)$'
 readonly RMC_VAR_RE='\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*]|\{[#!]?([A-Za-z_][A-Za-z0-9_]*|[0-9]+)([:]?[-?=+%#/^,][^}]*)?\})'
 
 RMC_REASON=""
@@ -124,97 +121,14 @@ _rmc_simple() {
     local depth="$1"; shift
     local -a a=()
     _rmc_shell_words a "$@"
-    local k=0 n=${#a[@]} cmd
-    # leading assignments
-    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
-    # wrappers
-    while (( k < n )); do
-        cmd="${a[k]##*/}"
-        case "$cmd" in
-            sudo|doas|command|builtin|exec|nohup|time|nice|ionice|stdbuf|timeout|xargs|setsid|busybox|coproc|strace|parallel|fakeroot|pkexec|unbuffer|systemd-run|then|do|else|elif|if|while|until|'!')
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-                    # An option that takes the next word as its value (sudo -u root, xargs -I {}, timeout -s KILL).
-                    [[ "$cmd:${a[k]}" =~ $RMC_WRAPPER_VALUE_OPTION_RE ]] && k=$((k + 1))
-                    k=$((k + 1))
-                done
-                [ "$cmd" = timeout ] && (( k < n )) && [[ "${a[k]}" =~ ^[0-9.]+[smhd]?$ ]] && k=$((k + 1))
-                # [CySec] CWE-73: the assignments sudo and the shell skip before the command are skipped here too, so
-                # `sudo A=/git rm $x` is judged as the rm it runs, never as a tool named by an assignment's value.
-                if [[ "$cmd" =~ $SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE ]]; then
-                    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done
-                fi ;;
-            chroot)
-                # chroot [--userspec u:g] [--groups g] <root> <command...>: the root is an operand, never the command.
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-                    [[ "${a[k]}" =~ ^--(userspec|groups)$ ]] && k=$((k + 1))
-                    k=$((k + 1))
-                done
-                k=$((k + 1)) ;;
-            taskset)
-                # taskset [options] <mask> <command...>, or taskset -c <cpu list> <command...>; -p acts on a process.
-                local listed=0
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-                    [[ "${a[k]}" =~ ^-[A-Za-z]*p|^--pid$ ]] && return 0
-                    [[ "${a[k]}" =~ ^(-[A-Za-z]*c|--cpu-list)$ ]] && { listed=1; k=$((k + 1)); }
-                    [[ "${a[k]}" =~ ^-[A-Za-z]*c.+|^--cpu-list= ]] && listed=1   # the list attached: -c0-3, --cpu-list=0-3
-                    k=$((k + 1))
-                done
-                # The mask is skipped only when it has a mask's shape (hex, with or without 0x): any other word stays
-                # judged as the command, so an unexpected form errs toward refusing.
-                (( ! listed )) && (( k < n )) && [[ "${a[k]}" =~ ^(0[xX])?[0-9a-fA-F]+$ ]] && k=$((k + 1)) ;;
-            runuser)
-                # runuser -u <user> [--] <command...>; the other form (runuser <user> -c '<command>') is read like su.
-                local w has_c=0
-                for w in "${a[@]:k+1}"; do [[ "$w" =~ ^(-[A-Za-z]*c[A-Za-z]*|--command(=.*)?)$ ]] && has_c=1; done
-                (( has_c )) && break
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]] && [ "${a[k]}" != -- ]; do
-                    [[ "${a[k]}" =~ ^(-[ugGsw]|--user|--group|--supp-group|--shell|--whitelist-environment)$ ]] && k=$((k + 1))
-                    k=$((k + 1))
-                done
-                [ "${a[k]:-}" = -- ] && k=$((k + 1)) ;;
-            flock)
-                # flock [options] <file|fd> <command...>, or flock [options] <file> -c '<command>'.
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-                    [[ "${a[k]}" =~ ^(-[wE]|--timeout|--wait|--conflict-exit-code)$ ]] && k=$((k + 1))
-                    k=$((k + 1))
-                done
-                k=$((k + 1))   # the lock file or descriptor
-                if (( k < n )) && [[ "${a[k]}" =~ ^(-c|--command)$ ]]; then
-                    (( k + 1 < n )) && _rmc_scan_script "${a[k+1]}" "$depth"
-                    return 0
-                fi ;;
-            watch)
-                # watch joins its arguments into one script that a shell runs.
-                k=$((k + 1))
-                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-                    [[ "${a[k]}" =~ ^(-n|--interval|-q|--equexit)$ ]] && k=$((k + 1))
-                    k=$((k + 1))
-                done
-                local watched="${a[*]:k}"
-                _rmc_scan_script "${watched}" "$depth"
-                return 0 ;;
-            env)
-                k=$((k + 1))
-                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }; do
-                    if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]] || [[ "${a[k]}" =~ ^(-S.+|--split-string=.*)$ ]]; then
-                        # env -S '<command line>': the string is split into the command and its arguments.
-                        local split
-                        if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]]; then split="${a[*]:k+1}"; else split="${a[k]#-S}"; split="${split#--split-string=} ${a[*]:k+1}"; fi
-                        _rmc_scan_script "${split}" "$depth"
-                        return 0
-                    fi
-                    # An option that takes the next word as its value (env -u NAME, env -C dir).
-                    [[ "${a[k]}" =~ ^(-u|-C|--unset|--chdir)$ ]] && k=$((k + 1))
-                    [[ "${a[k]}" == -* ]] || _rmc_note_assignment "${a[k]}"; k=$((k + 1)); done ;;
-            *) break ;;
-        esac
-    done
-    (( k < n )) || return 0
+    local k n=${#a[@]} cmd
+    # Assignments, wrappers and the commands that only run another command (a -c string, eval, find -exec, ssh, sg,
+    # ip netns exec): the shared unwrapper (lib/shell-scan.sh) reads them, noting each assignment and judging each
+    # script and each command it runs here.
+    SHELL_SCAN_ASSIGNMENT_JUDGE=_rmc_note_assignment SHELL_SCAN_SCRIPT_JUDGE=_rmc_scan_script SHELL_SCAN_EXEC_JUDGE=_rmc_simple \
+        shell_scan_unwrap "$depth" "${a[@]}"
+    k=$SHELL_SCAN_CMD_INDEX
+    (( k >= 0 && k < n )) || return 0
     cmd="${a[k]##*/}"
     case "$cmd" in
         export|local|declare|typeset|readonly)
@@ -222,63 +136,6 @@ _rmc_simple() {
             for (( j = k + 1; j < n; j++ )); do [[ "${a[j]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]] && _rmc_note_assignment "${a[j]}"; done ;;
         rm|rmdir)
             _rmc_rm_args "$cmd" "${a[@]:k+1}" ;;
-        bash|sh|zsh|dash|ksh|su|runuser|script)
-            local j script_at=-1
-            for (( j = k + 1; j < n; j++ )); do
-                if [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" == --command=* ]]; then
-                    local su_script="${a[j]#--command=}"
-                    _rmc_scan_script "${su_script}" "$depth"
-                    break
-                fi
-                if [[ "${a[j]}" =~ ^-[A-Za-z]*c[A-Za-z]*$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [ "${a[j]}" = --command ]; }; then
-                    script_at=$((j + 1))
-                    [ "${a[script_at]:-}" = -- ] && script_at=$((script_at + 1))
-                    break
-                fi
-                # An option that takes the next word as its value hides nothing: skip the value and read on
-                # (bash -o pipefail -c, an option cluster ending in o or O such as -euo pipefail, bash -O extglob -c,
-                # bash --rcfile f -c, su -s /bin/sh -c). A cluster holding c was read above as the -c itself.
-                if [[ "${a[j]}" =~ ^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" =~ ^(-[sgGuw]|--shell|--group|--supp-group|--user|--whitelist-environment)$ ]]; }; then
-                    j=$((j + 1)); continue
-                fi
-                [[ "${a[j]}" == [-+]* ]] && continue
-                [[ "$cmd" =~ ^(su|runuser)$ ]] && continue   # the user name
-                break
-            done
-            # The shell that runs the -c string expands every $ in it, single-quoted outside or not.
-            (( script_at >= 0 && script_at < n )) && _rmc_scan_script "${a[script_at]}" "$depth" ;;
-        eval)
-            local script="${a[*]:k+1}"
-            _rmc_scan_script "${script}" "$depth" ;;
-        find)
-            # -exec / -execdir / -ok / -okdir run the words up to ';' or '+' as a command of their own.
-            local j m
-            local -a exec_words
-            for (( j = k + 1; j < n; j++ )); do
-                case "${a[j]}" in -exec|-execdir|-ok|-okdir) ;; *) continue ;; esac
-                exec_words=()
-                for (( m = j + 1; m < n; m++ )); do
-                    case "${a[m]}" in ';'|'+') break ;; esac
-                    exec_words+=("${a[m]}")
-                done
-                (( ${#exec_words[@]} )) && _rmc_simple "$depth" "${exec_words[@]}"
-                [ -n "$RMC_REASON" ] && return 0
-                j=$m
-            done ;;
-        ssh)
-            _rmc_ssh "$depth" "${a[@]:k+1}" ;;
-        sg)
-            # sg [-] <group> -c '<command>', or sg [-] <group> <command words> (run by a shell).
-            local j=$((k + 1)) sg_script
-            [ "${a[j]:-}" = - ] && j=$((j + 1))
-            j=$((j + 1))   # the group
-            if [ "${a[j]:-}" = -c ]; then sg_script="${a[j+1]:-}"; else sg_script="${a[*]:j}"; fi
-            [ -n "$sg_script" ] && _rmc_scan_script "${sg_script}" "$depth" ;;
-        ip)
-            # ip netns exec <name> <command...>: the command runs in that network namespace.
-            if [ "${a[k+1]:-}" = netns ] && [ "${a[k+2]:-}" = exec ] && (( k + 4 < n )); then
-                _rmc_simple "$depth" "${a[@]:k+4}"
-            fi ;;
         rg|ripgrep)
             _rmc_ripgrep_pre "${a[@]:k+1}" ;;
         git)
@@ -382,22 +239,6 @@ _rmc_embedded_rm() {
         return 0   # a plain word: a subcommand name, so the rm after it belongs to the command itself
     done
     return 0
-}
-
-# _rmc_ssh <depth> <arg>... - ssh [options] <host> <command words>: the remote shell runs the command words joined.
-_rmc_ssh() {
-    local depth="$1"; shift
-    local -a a=("$@")
-    local k=0 n=$# remote
-    while (( k < n )) && [[ "${a[k]}" == -* ]]; do
-        [[ "${a[k]}" =~ ^-[pilFoJLRDbcEeimOQSWwB]$ ]] && k=$((k + 1))
-        k=$((k + 1))
-    done
-    k=$((k + 1))   # the host
-    [ "${a[k]:-}" = -- ] && k=$((k + 1))   # ssh host -- <command>: the -- only ends ssh's options
-    (( k < n )) || return 0
-    remote="${a[*]:k}"
-    _rmc_scan_script "${remote}" "$depth"
 }
 
 # _rmc_rm_args <rm|rmdir> <arg>... - split options from targets and judge each target.

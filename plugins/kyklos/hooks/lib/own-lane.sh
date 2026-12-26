@@ -23,7 +23,7 @@
 #       the <names> of an other:<names> verdict.
 
 # shellcheck source=control-switch.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" 2>/dev/null || true   # sibling-load-ok: without kyklos_control_off (the one control-switch reader) the switch reads as on, the default
 own_lane_enabled() {
     ! kyklos_control_off "${STORY_OWN_LANE:-}"
 }

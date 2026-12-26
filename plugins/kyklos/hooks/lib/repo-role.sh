@@ -12,9 +12,9 @@
 
 _RR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=/dev/null
-. "$_RR_DIR/topology.sh" || return 2   # no rulebook, no resolver: the caller sees the failed load
+. "$_RR_DIR/topology.sh" || { REQUIRE_LIB_PROBLEM="${REQUIRE_LIB_PROBLEM:-cannot load $_RR_DIR/topology.sh: the file is missing or failed to load}"; return 2; }   # sibling-load-stops: no rulebook, no resolver; the caller sees the failed load and takes its own fallback
 # shellcheck source=/dev/null
-. "$_RR_DIR/same-repository.sh"
+. "$_RR_DIR/same-repository.sh" || { REQUIRE_LIB_PROBLEM="${REQUIRE_LIB_PROBLEM:-cannot load $_RR_DIR/same-repository.sh: the file is missing or failed to load}"; return 1; }   # sibling-load-stops: without the same-repository test no companion can be proven; the caller sees the failed load
 
 # _rr_getkey <file> <KEY> -> value of KEY (last assignment wins) on stdout; rc 1 if absent, empty or blank. PARSE
 # only, NO execution. Reads a line exactly as the shared settings library's standards-file reader does (the bridge's

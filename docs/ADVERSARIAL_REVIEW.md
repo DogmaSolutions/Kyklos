@@ -16,7 +16,9 @@ and the close verifies that token (see the [Proof Table](PROOF.md)): a story can
 change to that code** (the time the merge request carrying it received it, recorded by the server). In practice the review runs on the change once it is pushed with its merge request, and a fix
 pushed after the review needs a new review before the close (see [The Kyklos Workflow](WORKFLOW.md)). When the review names the head it reviewed (`Reviewed head:`), that head decides instead of the
 clock, for every commit of the story's work: a commit pushed later that the head contains counts as reviewed, and a commit the remote received while the review was running, before its note, that the head
-does not contain was never seen by the review, so the close names those commits and asks to have them reviewed (a short confirming review naming a head that contains them). A review that names no head
+does not contain was never seen by the review, so the close names those commits and asks to have them reviewed (a short confirming review naming a head that contains them). Once the story's own branch has
+merged, the head may also be a trunk commit that contains where that merge request landed: such a review of the merged
+result covers the delivered work it contains (see [The Adversarial Review dimension](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)). A review that names no head
 keeps the time rule; when whether the named head is the story's own work cannot be read, the close refuses until it can. Documentation, analysis and ops stories are not held to this timing, but still need their review.
 
 **Loops:** each finding is classified *blocker*, *major*, *minor* or *hygiene*. Every finding must be fixed or rebutted with evidence, and the next round reviews it; a hygiene item is listed only, at the default Blocking Severity (a story whose owner set the `Blocking Severity` line of its [Proof Discipline](PROOF.md#the-owners-proof-discipline) to `Hygiene` holds its close on every open hygiene item too, until it is fixed or settled with a note). The loop ends when a review finds nothing relevant to

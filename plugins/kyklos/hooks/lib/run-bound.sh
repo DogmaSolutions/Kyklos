@@ -24,8 +24,9 @@
 # machine; the rule keeps each run's own end in the command that starts it.
 
 _TRB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-. "$_TRB_DIR/cmd-strip.sh"    # _cmd_strip_heredocs: heredoc bodies are data
-. "$_TRB_DIR/shell-scan.sh"   # shell_scan: the simple commands of the text, words unquoted
+_KYKLOS_LOAD_PROBLEM_RUN_BOUND=""
+. "$_TRB_DIR/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-${REQUIRE_LIB_PROBLEM:-cannot load $_TRB_DIR/cmd-strip.sh: the file is missing or failed to load}}"  # _cmd_strip_heredocs: heredoc bodies are data
+. "$_TRB_DIR/shell-scan.sh" || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-${REQUIRE_LIB_PROBLEM:-cannot load $_TRB_DIR/shell-scan.sh: the file is missing or failed to load}}"  # shell_scan: the simple commands of the text, words unquoted
 
 # shellcheck disable=SC2034  # read by the guard and the reaper that source this file
 readonly TRB_DEFAULT_LIMIT=60m
@@ -464,3 +465,11 @@ test_run_bound_correct() {
     for at in "${places[@]}"; do text="${text:0:at}timeout ${limit} ${text:at}"; done
     printf '%s' "$text"
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_RUN_BOUND" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_RUN_BOUND"
+    return 1
+fi

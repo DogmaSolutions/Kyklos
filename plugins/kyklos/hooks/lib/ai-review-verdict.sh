@@ -21,9 +21,10 @@
 # The <api>/<pid>/<token-setting-name> arguments are accepted for backward compatibility; the transport (bridge vs
 # direct) and its scope are now decided by ci-access.sh from the container's configuration, not by these arguments.
 
+_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT=""
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
-. "$(dirname "${BASH_SOURCE[0]}")/ci-access.sh"   # the bridge-first CI seam; the token never leaves its helpers
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/ci-access.sh" || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/ci-access.sh: the file is missing or failed to load}}"  # the bridge-first CI seam; the token never leaves its helpers
 
 # The name of the GitLab CI job that runs the AI review.
 AI_REVIEW_JOB_NAME="ai-review"
@@ -64,3 +65,11 @@ ai_review_note() {
             printf 'The ai-review job on this pipeline is %s (not success) — view its report: %s and run the ssdlc-ai-fix-loop skill if it flagged findings.' "$status" "${url:-<the ai-review job page>}" ;;
     esac
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT"
+    return 1
+fi

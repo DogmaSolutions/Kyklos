@@ -237,9 +237,13 @@ fi
 CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope
 # (in the envelope a `git commit` sits inside a quoted string, correctly NOT a command position). CMD (envelope)
-# is kept for target_repo_dir parsing (unchanged). An unreadable input was refused above (lib/hook-input.sh).
+# is kept only for the inline -m message, whose lines it holds as one. An unreadable input was refused above
+# (lib/hook-input.sh).
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-printf '%s' "$CMD" | grep -ciE '\bgit\b' >/dev/null || exit 0
+# Read from the real command, never the envelope: there a line break before `git` is the two characters \n, which join the
+# word (`ngit`), so a git command on a later line was never judged. [CySec] CWE-184: incomplete list of disallowed inputs.
+# [RiskMitigation RA-02] A git call on a later line of the command is judged like one on the first.
+printf '%s' "$CMD_REAL" | grep -ciE '\bgit\b' >/dev/null || exit 0
 # strip heredoc bodies + quoted substrings before the branch-name match too, so a `git checkout -b …`
 # MENTION in prose/a heredoc is not read as a real branch creation (same class the commit check already avoids).
 CMD_BRANCH="$(git_cmd_strip "$CMD_REAL")"
@@ -260,7 +264,7 @@ if printf '%s' "$CMD_BRANCH" | grep -ciE 'git[[:space:]]+(checkout([[:space:]]+-
     # Enforce the GitFlow naming convention ONLY where the target repo's declared workflow is GitFlow — a
     # trunk-based repo (KYKLOS_SOURCE_WORKFLOW=trunk) may name branches freely (e.g. `git branch experiment`).
     # Resolve the target repo the same way the commit check does, so the naming rule reads the right repo.
-    _NTGT="$(target_repo_dir "$CMD")"; _GF_SCOPE_DIR="$_NTGT"
+    _NTGT="$(target_repo_dir "$CMD_REAL")"; _GF_SCOPE_DIR="$_NTGT"
     require_model "$_NTGT"   # no silent default: an undeclared repo must be interviewed before a branch is created
     if [ -n "$NEWNAME" ] && [ "$(repo_workflow "$_NTGT")" = "gitflow" ] \
        && ! printf '%s' "$NEWNAME" | grep -cE '^(feature|release|hotfix|support)/' >/dev/null; then
@@ -271,7 +275,7 @@ fi
 # 2) No commit on a protected branch (only when we can read the project's branch — never fail closed).
 # git_cmd_invokes anchors to a command position, so a `git commit` MENTION in a string does not trip this gate.
 if git_cmd_invokes "$CMD_REAL" commit; then
-    _TGT="$(target_repo_dir "$CMD")"; _GF_SCOPE_DIR="$_TGT"
+    _TGT="$(target_repo_dir "$CMD_REAL")"; _GF_SCOPE_DIR="$_TGT"
     require_model "$_TGT"   # no silent default: an undeclared repo must be interviewed before a commit is made
     CURRENT_BRANCH="$(branch_of "$_TGT")"
     # Block a commit on a protected branch ONLY when that repo runs GitFlow. A trunk-based repo (companion
@@ -303,6 +307,53 @@ if git_cmd_invokes "$CMD_REAL" commit; then
     if [ -n "$MSG" ] && ! printf '%s' "$MSG" | grep -cE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+' >/dev/null; then
         block "Conventional Commits: '${MSG}' must be '<type>(<scope>): <subject>' with type one of feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert (scope optional; '!' for breaking). Example: feat(auth): add token refresh."
     fi
+fi
+
+# 4) A list every worktree of the repository shares (the stash list, the worktree records), taken from or rewritten
+#    without naming the entry, in a repository of several worktrees (lib/shared-repo-state.sh). Reached only when no
+#    rule above refused the call, so the answer stays one JSON object. KYKLOS_SHARED_REPO_STATE_GUARD (any letter case):
+#    block (the default) refuses it, nudge tells the agent and lets the command run, off says nothing and leaves an
+#    audit record.
+#    A library that does not load leaves nothing here that can tell a safe command from a refused one, and this section
+#    holds no grammar of git commands of its own: every command that reached it (one naming stash or worktree anywhere,
+#    a commit message or a path included) is refused until the install is repaired, or named and let through at nudge.
+#    Only the library judges a form; a pattern added here would be a second, diverging copy of it.
+#    [CySec] CWE-362 (another worktree's stash entry taken in a race on one shared list), CWE-636 (no fail-open).
+# _srs_refuse <text> -> one JSON refusal on stdout, built by jq; should jq fail, a fixed refusal, so the answer is never
+# empty or broken whichever helper did not load.
+_srs_refuse() {
+    jq -nc --arg r "REFUSED: $1" '{decision:"block",reason:$r}' 2>/dev/null \
+        || printf '{"decision":"block","reason":"REFUSED: the shared repository list check could not answer (a broken install). Reinstall or repin the kyklos plugin; KYKLOS_SHARED_REPO_STATE_GUARD=nudge only warns meanwhile."}\n'
+}
+# The library is loaded only for a command that can name stash or worktree once the shell has removed its quotes and
+# backslashes (a quoted or split word is read as the shell runs it): a load gate, never a judgement of the form.
+if printf '%s' "$CMD_REAL" | tr -d "\"'\\\\" | grep -cE 'stash|worktree' >/dev/null; then
+    # Read in the plain form the derived control inventory knows (lib/control-inventory.awk), so the switch is listed.
+    _SRS_SWITCH="${KYKLOS_SHARED_REPO_STATE_GUARD:-block}"
+    _SRS_MODE="$(printf '%s' "$_SRS_SWITCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    _SRS_SAY=""
+    REQUIRE_LIB_PROBLEM="cannot load $_GD_HERE/lib/require-lib.sh"
+    if { . "$_GD_HERE/lib/require-lib.sh" && require_lib "$_GD_HERE/lib/shared-repo-state.sh" shared_repo_state_form shared_repo_state_classify shared_repo_state_judge cmd_word_invokes shell_scan; } 2>/dev/null; then   # sibling-load-ok: the elif below refuses (at nudge, warns) as a broken install when it did not load
+        if _SRS_TEXT="$(shared_repo_state_judge "$CMD_REAL" "$HOOK_CWD" "$PROJECT_DIR")"; then
+            if kyklos_control_off "$_SRS_SWITCH" 2>/dev/null; then
+                . "$_GD_HERE/lib/escape-audit.sh" 2>/dev/null || true   # sibling-load-ok: the audit trail is optional, the off setting is the person's either way
+                escape_audit "shared-repo-state-guard-off" "found=$(shared_repo_state_form "$CMD_REAL")" 2>/dev/null || true
+            elif [ "$_SRS_MODE" != nudge ]; then
+                _srs_refuse "$_SRS_TEXT"
+            else
+                _SRS_SAY="$_SRS_TEXT"
+            fi
+        fi
+    elif ! kyklos_control_off "$_SRS_SWITCH" 2>/dev/null; then
+        _SRS_BROKEN="the shared repository list check did not load ($REQUIRE_LIB_PROBLEM): a broken install. Reinstall or repin the kyklos plugin to repair it."
+        if [ "$_SRS_MODE" != nudge ]; then
+            _srs_refuse "$_SRS_BROKEN Until then every command naming stash or worktree is refused, a commit message or a path holding those words included, since nothing can tell a safe one from one that takes another worktree's entry. Meanwhile the person can set KYKLOS_SHARED_REPO_STATE_GUARD=nudge, which only warns."
+            exit 0
+        fi
+        _SRS_SAY="$_SRS_BROKEN This command, which names stash or worktree, was not checked for another worktree's stash entry or worktree record; KYKLOS_SHARED_REPO_STATE_GUARD=nudge lets it run."
+    fi
+    [ -z "$_SRS_SAY" ] || jq -nc --arg c "[kyklos] shared repository list: $_SRS_SAY" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}' 2>/dev/null \
+        || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"[kyklos] shared repository list: a warning was due for this command but could not be built (jq failed); it runs, since KYKLOS_SHARED_REPO_STATE_GUARD=nudge only warns."}}\n'
 fi
 
 exit 0

@@ -156,8 +156,12 @@ git_target_repo_dir() {
     if [ -z "$d" ]; then
         # <op> is a hardcoded subcommand literal (commit|push|merge) from the caller — no regex metacharacters, so
         # interpolating it into the strip pattern is safe. Strip from the FIRST `git <op>` so a `cd` after the
-        # operation is ignored (it did not move where the operation landed).
-        pre="$(printf '%s' "$cmd" | sed -E "s/git[[:space:]]+${op}.*//")"
+        # operation is ignored (it did not move where the operation landed), on a later line too: the whole command is
+        # one record (sed -z). <cmd> is the real command, never the hook's JSON input, where a line break is the two
+        # characters \n and joins the folder's name (`cd /a` + line break read as the folder `/a\ngit`).
+        # [CySec] CWE-184: a line break must not send a guard to another folder than the one git runs in.
+        # [RiskMitigation RA-02] A 'cd' that ends its line names the folder the git call on the next line runs in.
+        pre="$(printf '%s' "$cmd" | sed -zE "s/git[[:space:]]+${op}.*//")"
         d="$(cmd_last_cd_dir "$pre")"
     fi
     # UNDECIDABLE target (a command substitution feeds the dir): fail safe, never resolve a bogus path. [RiskMitigation RA-02]

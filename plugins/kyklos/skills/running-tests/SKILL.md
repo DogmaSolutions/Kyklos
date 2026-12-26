@@ -126,18 +126,21 @@ is that YOUR change caused it — you either broke it or implemented it poorly. 
 "it was already broken" is the easiest way to wrongly declare victory, and it is almost always wrong.
 
 To claim a failure predates your work you must *demonstrate* it, not assert it:
-1. `git stash` your changes.
-2. Run the same failing test against the clean tree (same filter).
+1. Check out the branch's last commit in a separate worktree (`git worktree add <folder> HEAD`): your own
+   changes stay where they are, and no stash entry is needed (a bare `git stash pop` in a repository of several
+   worktrees takes the newest entry, whoever made it, and is refused).
+2. Run the same failing test in that worktree (same filter).
 3. Show the output.
-4. `git stash pop`.
+4. Remove the worktree (`git worktree remove <folder>`).
 
 If it fails on the clean tree too, it is genuinely pre-existing — say so with that evidence attached. If
 it passes clean, it is your regression: fix it. The last commit on the branch is the baseline. Failing or
 flaky tests are never ignored, rerun-until-green, or waved through — a failure always has a cause (an
 ill-conceived test or fragile logic; both are bugs). Fix the real one.
 
-**`git stash` is for diagnosis, never exemption** — what a demonstrated pre-existing failure then requires is the
-managed policy's Tier-0 rule "No unexplained failures" (the `kyklos-zero-failures-gate` hook enforces it).
+**`git stash` is for diagnosis in your own worktree only, never exemption** (every worktree of a repository shares
+one stash list) — what a demonstrated pre-existing failure then requires is the managed policy's Tier-0 rule "No
+unexplained failures" (the `kyklos-zero-failures-gate` hook enforces it).
 
 ## Long-running suites
 

@@ -165,7 +165,7 @@ has no epic state or dates, so `close`, `reopen` and dates are refused there.
   refusal names each stranded commit. Answers, none typed by the closing agent alone: delete the branch of an
   abandoned commit; list its id in `KYKLOS_TRUNK_REACH_ABANDONED`, or set `KYKLOS_TRUNK_REACH=off`, in the
   `.claude/standards.env` committed on the trunk (an environment value never counts); or the owner's override label.
-  A missing worktree folder: run `git worktree prune`. A failed fetch refuses: retry when the remote answers.
+  A missing worktree folder: drop its record with `git worktree remove --force <path>`. A failed fetch refuses: retry when the remote answers.
 - **Merge-request evidence.** The close finds the story's commits through its branch, its merge request, or the
   `Refs: #<N>` trailer (policy Tier 2) when the branch name carries no number or the merge was squashed. Every place
   the story's own commits landed is judged; a docs-only commit cannot stand in for an earlier one that changed code.

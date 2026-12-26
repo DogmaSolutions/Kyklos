@@ -62,6 +62,7 @@
 # allow the stop when it cannot prove work remains  -  else an outage would wedge the agent forever. Logged, never silent.
 #
 # CONFIG (standards.env / env; all optional): CONTINUE_GUARD=on|off (default on) ; CONTINUE_GUARD_STUCK_TURNS (3) ;
+# CONTINUE_GUARD_CLAIM_REPEATS (3, at least 2), the refusals of one owner-waiting claim before its stop passes ;
 # CONTINUE_GUARD_WATCH_TTL_MINUTES (30) and CONTINUE_GUARD_AGENT_TTL_MINUTES (480), the live-worker bounds ;
 # CONTINUE_GUARD_STALE_NUDGE=on|off (default on), CONTINUE_GUARD_NUDGE_READ_MAX (20), CONTINUE_GUARD_NUDGE_TIME_BUDGET (15) ;
 # CONTINUE_GUARD_OWNER_REMINDER_HOURS (4), the window within which the same owner-blocker is accepted once ;
@@ -76,12 +77,45 @@
 # bridge (coordination_issues via lib/coordination-read.sh); KYKLOS_ISSUES_API + KYKLOS_ISSUES_TOKEN_ENV are only
 # the logged fallback for a bridge without that verb (the token referenced by env-var NAME, dereferenced in-place  -
 # [CySec] CWE-522, never on argv/log/disk). Wired in hooks.json under "Stop".
-# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
-# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+# _cg_pass_broken_install <what did not load> [detail] -> a broken install never holds the agent: the stop
+# passes, with one loud line (stderr and a systemMessage to the person) naming the missing file and the help link.
+# Never a silent pass. Defined before the first library is read, so it needs none: the help link and the escaper are
+# read here; without the escaper the person is still told, in a fixed sentence, and stderr names the file.
+# [CySec] CWE-636
+_cg_pass_broken_install() {
+    local msg="continue-guard: $1 did not load${2:+ ($2)} (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container." help
+    help="$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_line broken-install)"   # sibling-load-ok: without it the help link is left out, and the message still names the file
+    msg="$msg${help:+ $help}"
+    printf '[kyklos] %s\n' "$msg" >&2
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null   # sibling-load-ok: the next line falls back to a fixed sentence when it did not load
+    if command -v kyklos_json_escape >/dev/null 2>&1; then
+        printf '{"systemMessage":"%s"}\n' "$(kyklos_json_escape "[kyklos] $msg")"
+    else
+        printf '{"systemMessage":"[kyklos] a library of this guard did not load (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container."}\n'
+    fi
     exit 0
+}
+# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
+# and fall into a fail-open path unseen, so without it the hook names the missing file and lets the stop through
+# loudly (a broken install never holds the agent; it is never a silent pass). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v json_test >/dev/null 2>&1; then
+    _cg_pass_broken_install "the JSON reader hooks/lib/json-answer.sh"
+fi
+# The one reader of the session record (lib/session-record.sh): without it no check could read the closing turn, so the
+# hook never judges a record it cannot read: it names the missing file and lets the stop through loudly (a broken
+# install never holds the agent). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/session-record.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v session_record_read >/dev/null 2>&1 || ! command -v session_record_entries >/dev/null 2>&1 \
+    || ! command -v session_record_tail_unreadable >/dev/null 2>&1; then
+    _cg_pass_broken_install "the session-record reader hooks/lib/session-record.sh"
+fi
+# The one writer of the counts this guard keeps between stops (lib/stop-count.sh: the stuck-breaker, the claim repeat
+# limit, the free-stop budget): without it no count could release a refusal, so the stop passes loudly (a broken
+# install never holds the agent). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/stop-count.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v kyklos_count_record >/dev/null 2>&1; then
+    _cg_pass_broken_install "the repeat-count writer hooks/lib/stop-count.sh"
 fi
 set +e -uo pipefail
 
@@ -133,6 +167,7 @@ CNT_FILE="$STATE_DIR/continue-guard.count"
 WORK_FILE="$STATE_DIR/continue-guard.work"   # cumulative tool_use count at the last stop (progress fingerprint)
 WAKE_SIG_FILE="$STATE_DIR/continue-guard.wake-sig"   # the wake-state signature at the last block (no identical repeat)
 FREE_FILE="$STATE_DIR/continue-guard.free-stops"     # the run of stops let through on a wait: "<count> <since> <fingerprint>"
+CLAIM_FILE="$STATE_DIR/continue-guard.claim-refusal"  # the run of refused claims: "<message digest> <tool calls> <count>"
 
 # _cg_session_record <folder name> <session id> -> the path of this session's own record in that folder of the state
 # folder: one file per session, named by a digest of the session id, so sessions sharing a state folder never overwrite
@@ -162,13 +197,15 @@ _cg_end_allowed() {   # end the hook with the stop allowed; the advice, when the
     fi
     exit 0
 }
-allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" "$FREE_FILE" 2>/dev/null || true; _cg_end_allowed; }
+allow() { [ -n "${1:-}" ] && log "$1"; rm -f "$CNT_FILE" "$SIG_FILE" "$WAKE_SIG_FILE" "$FREE_FILE" "$CLAIM_FILE" 2>/dev/null || true; _cg_end_allowed; }
 # _cg_block_json <reason> -> prints the block decision (rc of the write) without ending the hook; emit_block ends it.
 _cg_block_json() {
     rm -f "$FREE_FILE" 2>/dev/null || true   # a block ends a run of stops let through on a wait (F4)
     local r="$1" advice; advice="$(_cg_advice)"; [ -n "$advice" ] && r="$r $advice"
     # An owner-blocker stop that was not accepted says why FIRST (the cause and the remedy), before the general doctrine.
     [ -n "${_CG_OWNER_BLOCK_PENDING:-}" ] && r="${_CG_OWNER_BLOCK_PENDING} $r"
+    # A record whose last line cannot be read had no closing message to judge: say so, so the agent knows why.
+    [ -n "${_CG_RECORD_UNREADABLE:-}" ] && r="$r ${_CG_RECORD_UNREADABLE}"
     r="$(kyklos_json_escape "$(printf '%s' "$r" | tr '\n' ' ')")"   # a reason stays one line; the shared escaper covers the rest
     printf '{"decision":"block","reason":"%s"}' "$r"
 }
@@ -186,8 +223,9 @@ emit_block() { _cg_block_json "$1"; exit 0; }
 _cg_wake_fingerprint() {
     local t="${_trans:-}" calls=0 prompts=0
     if [ -n "$t" ] && [ -f "$t" ]; then
-        calls="$(grep -c '"type":"tool_use"' "$t" 2>/dev/null)"
-        prompts="$(grep '"type":"user"' "$t" 2>/dev/null | grep -v '"tool_use_id"' | grep -v '"origin":{"kind":"task-notification"' | grep -vc '"isMeta":true')"
+        calls="$(session_record_read "$t" | LC_ALL=C grep -ac '"type":"tool_use"')"
+        prompts="$(session_record_read "$t" | LC_ALL=C grep -a '"type":"user"' | LC_ALL=C grep -av '"tool_use_id"' \
+            | LC_ALL=C grep -av '"origin":{"kind":"task-notification"' | LC_ALL=C grep -avc '"isMeta":true')"
     fi
     printf '%s:%s' "$(wake_int "$calls" 0)" "$(wake_int "$prompts" 0)"
 }
@@ -211,9 +249,10 @@ _cg_free_stop_or_block() {
     if [ "$count" -gt "$max" ] || [ $((now - since)) -ge $((mins * 60)) ]; then
         emit_block "$reverify ($((count - 1)) stop(s) over $(((now - since) / 60)) minute(s); the budget is ${max} stops or ${mins} minutes). For each wait, check that it is still running and will notify you (its process, its output file, its pipeline), re-arm or stop the ones you no longer need, and go on with the ${_count} open item(s) [${_sig}] meanwhile."
     fi
-    # A budget that cannot be recorded cannot be enforced: fail closed (F5).
-    printf '%s %s %s\n' "$count" "$since" "$fp" > "$FREE_FILE" 2>/dev/null \
-        || emit_block "$reverify (the wait budget could not be recorded in ${FREE_FILE}). Check each wait, and go on with the ${_count} open item(s) [${_sig}] meanwhile."
+    # A budget that cannot be recorded can never be spent, so a refusal here would repeat at every stop with no release.
+    # This was a fail-closed block (F5); under the owner's no-wedge rule the stop is let through loudly instead, by the
+    # one writer of the Stop guards' counts (lib/stop-count.sh), which tells the person what to fix.
+    kyklos_count_record "$FREE_FILE" "$count $since $fp" "continue-guard (Quiet Wait free-stop budget)"
     return 0
 }
 
@@ -327,6 +366,24 @@ kyklos_control_off "${CONTINUE_GUARD:-}" && exit 0
 #     CANNOT self-author: work-complete + awaiting-user (below). Outage => fail-open; genuine wedge => stuck-breaker.
 #     A CI wait is not a stop: work another story; if none is open, arm your OWN watch (Monitor) - nothing else wakes you.
 
+# _cg_last_assistant_entry <transcript> -> the last assistant entry among the record's last 800 lines, as one JSON line
+# (nothing, rc 1, with no record or no such entry). Each line is read on its own, so a line that is not JSON is skipped:
+# read as one stream, jq stops at the first bad line, and an older entry (an earlier question-tool call) would pass for
+# the closing turn. A record whose LAST line cannot be read (a closing message cut off mid-line) has no readable closing
+# turn at all: the reader then answers nothing, so no older entry stands in for it, and the block names that line.
+# [CySec] CWE-636 (Not Failing Securely): a corrupt line, before the closing turn or in its place, never makes an older
+# entry stand in for the closing turn.
+_cg_last_assistant_entry() {
+    local t="${1:-}"; [ -n "$t" ] && [ -f "$t" ] || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    session_record_tail_unreadable "$t" && return 1
+    session_record_read "$t" lines 800 | jq -Rc 'fromjson? // empty | objects | select(.type == "assistant"
+        or ((.message | type) == "object" and .message.role == "assistant") or .role == "assistant")' 2>/dev/null | tail -n 1
+}
+# _cg_entry_text <entry> -> the entry's own text blocks, line breaks kept (a tool input or result is no text).
+_cg_entry_text() {
+    printf '%s' "${1:-}" | jq -r '[(.message.content // .content) | if type == "string" then . else (.[]? | select(type == "object" and .type == "text") | .text // empty) end] | join("\n")' 2>/dev/null || true
+}
 # _cg_asked_with_tool <entry> -> 0 iff the transcript entry holds a real tool call (a tool_use block) of the question
 # tool. Only the harness-written block counts: the agent's own prose naming the tool ("I could not use AskUserQuestion")
 # is text, never a call. Read through the shared reader (json_test, lib/json-answer.sh). Fail closed: no jq, no reader,
@@ -357,14 +414,77 @@ _cg_arm_hint() {
     ref="$(grep -oE '![0-9]+' <<<"$line" | head -n 1)"
     _CG_ARM_HINT_TEXT="Hint (advice only, it refuses nothing): if $ref is yours, you can arm it yourself; ask the owner only for what only they can do."
 }
+# The fixed first words of the handover skills' closing message (skills/handover-*/SKILL.md; the skill tests hold them).
+_CG_HANDOVER_CLOSING='**Safe to stop.**'
+# The words that ask to end the session: an allow-list of request shapes, matched against the WHOLE of the person's own
+# message, lower-cased and trimmed, with a final full stop or exclamation mark and at most one trailing thanks left out.
+# The message asks for the handover only when it is exactly one of these shapes: an imperative to hand over or to end,
+# close, stop or wrap up the session ("hand over", "please end the session when convenient", "we stop now, hand over"),
+# "the session must or should end", or the Italian and Spanish imperatives ("chiudiamo la sessione", "cierra la
+# sesion"), each with an optional please and a word of when. Any other text in the message (another sentence, a list, a
+# code fence, a quote, a negation, a take-back) makes it ask for nothing, so there is nothing to negate and no sentence
+# to guess at. It fails closed: a request the list misses blocks the stop, and the person's slash command always works.
+_CG_HANDOVER_WHEN='(\s+(now|soon|very\s+soon|when\s+convenient|when\s+you\s+can|as\s+soon\s+as\s+possible|asap))?(,?\s+please)?'
+_CG_HANDOVER_WORDS='^((please,?\s+)?(hand\s+over|wrap\s+up)(\s+(the|this|our)\s+session)?'"$_CG_HANDOVER_WHEN"'|(please,?\s+)?(end|close|stop|finish|shut\s+down)\s+(the|this|our)\s+session'"$_CG_HANDOVER_WHEN"'|(we\s+)?stop\s+now,?\s+(and\s+)?hand\s+over'"$_CG_HANDOVER_WHEN"'|(the\s+)?session\s+(must|should|has\s+to|needs\s+to)\s+(end|stop|close)'"$_CG_HANDOVER_WHEN"'|(per\s+favore,?\s+)?((chiudi|chiudiamo|termina|terminiamo)\s+(la|questa)\s+sessione|(fai|facciamo)\s+il\s+passaggio\s+di\s+consegne)(\s+(ora|adesso|appena\s+puoi))?(,?\s+per\s+favore)?|(por\s+favor,?\s+)?(cierra|cerremos|termina|terminemos)\s+(la|esta)\s+sesi.n(\s+(ahora|cuando\s+puedas))?(,?\s+por\s+favor)?)$'
+# A trailing thanks the whole-message match leaves out, with the final full stop or exclamation mark.
+_CG_HANDOVER_TRAILER='([,.!]?\s+(thanks|thank\s+you|grazie|gracias))?[.!]?$'
+# The longest the handover check may read the session record, in seconds: one streamed pass of jq, well inside the
+# hook's own timeout (hooks.json). A read that does not finish in time finds no handover (fail closed).
+_CG_HANDOVER_READ_SECONDS=30
+# _cg_handover_closing <transcript> <closing text> -> 0 iff a line of the closing message starts with a handover's own
+# closing words and the person asked for the handover in their last message. Only the harness's own mark says an entry
+# is the person's: a user entry with "origin":{"kind":"human"}, or a reply they queued while tools ran (an attachment of
+# type queued_command whose attachment.origin.kind is "human"). No other entry counts, whatever its shape or text. The
+# last such entry is looked for over the whole record in one streamed pass, so a long turn never pushes it out of reach.
+# That message asks for the handover in one of two ways:
+#   - it is the skill's slash command (/kyklos:handover-gracefully or /kyklos:handover-aggressively): it runs the skill;
+#   - it asks in words to end the session, as the skills' descriptions name it (hand over, end or close the session, the
+#     session must or should end), and a handover skill ran after it (the agent's Skill call, or the skill's
+#     command-name tag in a user entry the harness writes; the same tag in the agent's own text is no run).
+# A handover skill the agent called on its own, after a message that asked for nothing of the kind, is no request.
+# A record with no such mark, a line after it that cannot be read (it may be a newer message of the person's), or a
+# record that cannot be read in time holds no request: the closing words are then no stop.
+# [CySec] CWE-636 (Not Failing Securely): the agent's own words and its own Skill calls never end a turn without the
+# person's marked request.
+_cg_handover_closing() {
+    [[ $'\n'"$2" == *$'\n'"$_CG_HANDOVER_CLOSING"* ]] || return 1
+    printf '%s' "$2" | tr '\r\n' '  ' | grep -cE '[?？][[:space:]*_")]*$' >/dev/null || return 1
+    command -v jq >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 && [ -f "$1" ] || return 1
+    [ "$(timeout "$_CG_HANDOVER_READ_SECONDS" jq -nR --arg ends "$_CG_HANDOVER_WORDS" --arg trailer "$_CG_HANDOVER_TRAILER" '
+        def handover: test("^/?kyklos:handover-(gracefully|aggressively)$");
+        def content: if (.message | type) == "object" then .message.content else null end;
+        def text: content | if type == "string" then . elif type == "array"
+            then [.[] | select(type == "object" and .type == "text") | .text | strings] | join(" ") else "" end;
+        def marked_human: (.origin | type) == "object" and .origin.kind == "human";
+        def persons: (.type == "user" and marked_human)
+            or (.type == "attachment" and (.attachment | type) == "object" and .attachment.type == "queued_command"
+                and (.attachment | marked_human));
+        def said: if .type == "attachment" then (.attachment.prompt | if type == "string" then . else "" end) else text end;
+        def command_name: test("<command-name>/?kyklos:handover-(gracefully|aggressively)</command-name>");
+        def slash_command: (text | command_name)
+            or (said | test("^\\s*/kyklos:handover-(gracefully|aggressively)(\\s|$)"));
+        def asks_to_end: ascii_downcase | gsub("^\\s+|\\s+$"; "") | sub($trailer; "") | test($ends);
+        def runs_handover: any((content | if type == "array" then .[] else empty end);
+                type == "object" and .type == "tool_use" and .name == "Skill"
+                and ((.input | if type == "object" then .skill else null end) | strings | handover))
+            or (.type == "user" and (text | command_name));
+        reduce (inputs | select(test("\\S")) | (fromjson? // "unreadable")) as $e (null;
+            if ($e | type) != "object" then (if . == null then null else false end)
+            elif ($e | persons) then
+                (if ($e | slash_command) then true elif ($e | said | asks_to_end) then "asked" else false end)
+            elif . == "asked" and ($e | runs_handover) then true
+            else . end)
+        | . == true' < <(session_record_read "$1") 2>/dev/null)" = true ]
+}
+
 _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant turn poses a question
     local t="${1:-}"; [ -n "$t" ] && [ -f "$t" ] || return 1
     command -v jq >/dev/null 2>&1 || return 1
     local last
-    last="$(tail -n 800 "$t" 2>/dev/null | jq -rc 'select((.type=="assistant") or (.message.role=="assistant") or (.role=="assistant"))' 2>/dev/null | tail -1)"
+    last="$(_cg_last_assistant_entry "$t")"
     [ -n "$last" ] || return 1
     # Only the assistant's own text blocks, line breaks kept: a tool input or result is never read as the closing message.
-    local text; text="$(printf '%s' "$last" | jq -r '[(.message.content // .content) | if type == "string" then . else (.[]? | select(type == "object" and .type == "text") | .text // empty) end] | join("\n")' 2>/dev/null || true)"
+    local text; text="$(_cg_entry_text "$last")"
     # A question is a VALID (awaiting-user) stop ONLY if it is a genuine blocker/decision the user MUST
     # answer — NOT a prohibited prioritization/permission-to-CONTINUE question ("keep rolling?", "which next?",
     # "should I continue/proceed?", "or review first?", "want me to keep going?"). Those violate the
@@ -390,7 +510,7 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
     # nor counted; while work the agent started still runs with no guaranteed wake, the refusal leads with the
     # arm-a-Monitor remedy; otherwise _cg_owner_blocker_decide (below) applies the one shared check
     # (lib/owner-block-check.sh, which fails closed), the same-turn re-read of each asking note and the reminder window.
-    # A refused owner-blocker stop is no awaiting-user stop at all (no trailing-question fallback either).
+    # A refused owner-blocker stop is no awaiting-user stop at all (no bare closing question counts either).
     if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text"; then
         # The whole closing message is checked for a prioritization question, so none can sit before or after the marker.
         if ! ask_prohibited_prioritization "$(printf '%s' "$text" | tr '\r\n' '  ' | tr 'A-Z' 'a-z')"; then
@@ -401,11 +521,20 @@ _cg_awaiting_user() {   # $1 = transcript path; return 0 iff the last assistant 
         fi
     fi
     _cg_asked_with_tool "$last" && return 0                                                                   # asked via the tool
-    kyklos_phrase_match trailing-question "$text" && return 0                                                 # trailing question mark
+    # A handover the person asked for ends on the skill's own closing question ("**Safe to stop.** ... May I consider
+    # this session closed?"): it asks the person about the session, not about a story, so it stays a stop. It counts only
+    # when a handover skill ran since the person's last message, so the words alone never end a turn.
+    _cg_handover_closing "$t" "$text" && return 0
+    # A question written at the end of the message ("Your decision: should I fix X?") is no stop on its own: a question
+    # to the owner is asked on its story with story ask, and the owner-blocker line above ends the turn once the story
+    # is blocked on that note. The question is kept so the block below can quote it and name the route.
+    # [RiskMitigation RA-01]
+    # The question need not end the message: "Your decision: should I fix X? Otherwise it stays a gap." asks too.
+    _CG_BARE_QUESTION="$(printf '%s' "$text" | tail -c 600 | tr '\r\n' '  ' | grep -oE '[^.!?:]{3,300}\?' | tail -n 1 | sed 's/^ *//')"
     return 1
 }
 _trans="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
-_CG_OWNER_BLOCK_PENDING=""; _CG_OB_TEXT=""
+_CG_OWNER_BLOCK_PENDING=""; _CG_OB_TEXT=""; _CG_BARE_QUESTION=""
 
 # (2b) OWNER-WAITING CLAIMS, with or without open work: a closing message that says something waits on the owner, in
 # any wording ("still wait on you", "your two decisions are still open", "needs your agreement", ...), is a stop only
@@ -419,6 +548,32 @@ _CG_OWNER_BLOCK_PENDING=""; _CG_OB_TEXT=""
 # stop is allowed; while a guaranteed wake is live the quiet wait answers and the line is not judged.
 # Fail closed: a check that does not load or cannot read refuses a message that reads as a claim.
 # [CySec] CWE-636 (Not Failing Securely): an owner-waiting claim that cannot be verified never ends a turn.
+# _cg_claim_repeat <text> <refusal> -> the repeat limit of a refused claim, so the check can never wedge the agent (a
+# tracker that is down, a claim the agent cannot reword): when the same closing message is refused for the K-th stop in a
+# row (CONTINUE_GUARD_CLAIM_REPEATS, default 3, never below 2, so the first refusal always reaches the agent; its own
+# setting, never the stuck-breaker's) with no tool call in between, the stop passes loudly: a systemMessage to
+# the person names the refusal, and the claim stays unverified. Any tool call, or another message, starts the count
+# again. Otherwise it returns with _CG_CLAIM_REPEAT set to "<count>/<K>" for the refusal text.
+_CG_CLAIM_REPEAT=""
+_cg_claim_repeat() {
+    local k="${CONTINUE_GUARD_CLAIM_REPEATS:-3}" digest work pdig="" pwork=0 pn=0 n=1 msg
+    case "$k" in ''|*[!0-9]*) k=3 ;; esac; [ "$k" -lt 2 ] && k=2
+    digest="$(printf '%s' "$1" | cksum 2>/dev/null | cut -d' ' -f1)"
+    work=0; [ -n "${_trans:-}" ] && [ -f "$_trans" ] && work="$(session_record_read "$_trans" | LC_ALL=C grep -ac '"type":"tool_use"')"
+    case "$work" in ''|*[!0-9]*) work=0 ;; esac
+    [ -f "$CLAIM_FILE" ] && read -r pdig pwork pn < "$CLAIM_FILE" 2>/dev/null
+    case "$pwork" in ''|*[!0-9]*) pwork=0 ;; esac; case "$pn" in ''|*[!0-9]*) pn=0 ;; esac
+    [ -n "$digest" ] && [ "$digest" = "$pdig" ] && [ "$work" -le "$pwork" ] && n=$((pn + 1))
+    if [ "$n" -ge "$k" ]; then
+        rm -f "$CLAIM_FILE" 2>/dev/null || true
+        msg="continue-guard: the same owner-waiting claim was refused for ${k} stops in a row with no tool call in between, so this stop passes (the check never wedges the agent). The claim is NOT verified:${2}"
+        log "$msg"
+        jq -nc --arg m "[kyklos] $msg" '{systemMessage:$m}' 2>/dev/null || true
+        exit 0
+    fi
+    kyklos_count_record "$CLAIM_FILE" "$digest $work $n" "continue-guard (owner-waiting claim)"
+    _CG_CLAIM_REPEAT="${n}/${k}"
+}
 # _cg_owner_claim_gate <text> <lead> -> returns when the text holds no claim or every claim holds; else blocks the stop.
 _cg_owner_claim_gate() {
     local text="$1" lead="$2"
@@ -426,17 +581,19 @@ _cg_owner_claim_gate() {
     if ! command -v owner_claim_verify >/dev/null 2>&1; then
         if ! { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_claim_verify owner_block_verify owner_block_judge owner_block_command; } 2>/dev/null; then
             # Without the check, a message that reads as addressed to the owner (or that cannot be read at all, the
-            # phrase reader missing too) is refused; any other passes.
+            # phrase reader missing too) passes loudly, naming the missing file (a broken install never holds the agent);
+            # any other passes on.
             if command -v kyklos_phrase_match >/dev/null 2>&1; then
                 kyklos_phrase_match owner-claim-hint "$text"
                 [ "$?" -eq 1 ] && return 0
             fi
-            emit_block "$lead the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so the claim cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
+            _cg_pass_broken_install "the shared owner-block check" "hooks/lib/owner-block-check.sh: ${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}"
         fi
     fi
     owner_claim_verify "$text" && return 0
     log "owner-waiting claim NOT accepted:${OWNER_CLAIM_REFUSAL}"
-    emit_block "$lead${OWNER_CLAIM_REFUSAL} The owner sees what waits on them as the items blocked on them in the tracker, so a claim is true only when each item it names is blocked on the owner on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and sets that block in one step) and the message links each asking note in full. Fix that, or remove the claim from the message, then end the turn again."
+    _cg_claim_repeat "$text" "${OWNER_CLAIM_REFUSAL}"
+    emit_block "$lead${OWNER_CLAIM_REFUSAL} The owner sees what waits on them as the items blocked on them in the tracker, so a claim is true only when each item it names is blocked on the owner on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and sets that block in one step) and the message links each asking note in full. Fix that, or remove the claim from the message, then end the turn again. (repeat ${_CG_CLAIM_REPEAT}: the same message with no tool call in between passes at the last one, unverified, and the person is told.)"
 }
 # A stop with no transcript, or none with an assistant entry, has no closing message to read, so there is no claim to
 # check and the check passes. It does not fail closed there: every stop of a harness that gives no transcript would then
@@ -444,9 +601,9 @@ _cg_owner_claim_gate() {
 _cg_owner_claim_check() {
     local t="${1:-}" last text
     [ -n "$t" ] && [ -f "$t" ] || return 0
-    last="$(tail -n 800 "$t" 2>/dev/null | jq -rc 'select((.type=="assistant") or (.message.role=="assistant") or (.role=="assistant"))' 2>/dev/null | tail -1)"
+    last="$(_cg_last_assistant_entry "$t")"
     [ -n "$last" ] || return 0
-    text="$(printf '%s' "$last" | jq -r '[(.message.content // .content) | if type == "string" then . else (.[]? | select(type == "object" and .type == "text") | .text // empty) end] | join("\n")' 2>/dev/null || true)"
+    text="$(_cg_entry_text "$last")"
     command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$text" && return 0   # judged with that form
     _cg_owner_claim_gate "$text" "BLOCKED (continue-guard): your closing message says something waits on the owner, and that claim does not hold now:"
 }
@@ -457,25 +614,19 @@ _cg_owner_blocker_claims() {
     _cg_owner_claim_gate "$_CG_OB_TEXT" "Your 'Blocked on you:' stop was not accepted:"
 }
 # (2a) BROKEN RULEBOOK (its data missing, empty or cut short, or its reader missing): no closing message can be judged, and
-# every command and edit is refused as well, so the agent could change nothing. The stop is refused once per session,
-# naming the broken install, and the next ones pass. A stop that names no session, or a state folder that keeps no
-# record, passes at once.
+# every command and edit is refused as well, so the agent could change nothing. The stop passes, with one loud line
+# naming the missing file (a broken install never holds the agent).
 _cg_broken_rulebook_once() {
-    local sid record=""
-    sid="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"
-    [ -z "$sid" ] || record="$(_cg_session_record continue-guard-broken-rulebook "$sid")"
-    if [ -n "$record" ] && [ ! -e "$record" ] && { : > "$record"; } 2>/dev/null; then
-        command -v kyklos_rulebook_or_refuse >/dev/null 2>&1 && kyklos_rulebook_or_refuse
-        emit_block "BLOCKED (continue-guard): the rulebook reader hooks/lib/rulebook.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.$(. "$_CG_HERE/lib/help-link.sh" 2>/dev/null && printf ' ' && kyklos_help_line broken-install)"
-    fi
-    log "the rulebook did not load (broken install: reinstall or repin the kyklos plugin); no closing message can be judged, so this stop passes."
-    _cg_end_allowed
+    _cg_pass_broken_install "the rulebook reader (hooks/lib/rulebook.sh)"
 }
 # Judged by the reader's end flag, never by the status of the load: an empty reader loads with status 0.
 _kyklos_rulebook_reader_whole=0
 . "$_CG_HERE/lib/rulebook.sh" 2>/dev/null || :
 [ "$_kyklos_rulebook_reader_whole" = 1 ] || _cg_broken_rulebook_once
 
+_CG_RECORD_UNREADABLE=""
+session_record_tail_unreadable "$_trans" \
+    && _CG_RECORD_UNREADABLE="The last line of the session record cannot be read (cut off or not JSON), so your closing message could not be read from it; end the turn again with a complete message."
 _cg_owner_claim_check "$_trans"
 if _cg_awaiting_user "$_trans"; then allow "awaiting-user (a question was posed this turn)  -  allowing this stop."; fi
 
@@ -486,9 +637,8 @@ if _cg_awaiting_user "$_trans"; then allow "awaiting-user (a question was posed 
 # re-run clears the record; a bridge that cannot answer leaves the record as the session started with it), and the agent's
 # closing message names at least one of them, so the person was told.
 _cg_last_assistant_text() {   # $1 = transcript path -> the text blocks of the last assistant turn
-    local t="${1:-}"; [ -n "$t" ] && [ -f "$t" ] || return 1
-    tail -n 800 "$t" 2>/dev/null | jq -rc 'select((.type=="assistant") or (.message.role=="assistant") or (.role=="assistant"))' 2>/dev/null | tail -1 \
-        | jq -r '[(.message.content // .content) | if type == "string" then . else (.[]? | select(type == "object" and .type == "text") | .text // empty) end] | join("\n")' 2>/dev/null
+    local last; last="$(_cg_last_assistant_entry "${1:-}")" && [ -n "$last" ] || return 1
+    _cg_entry_text "$last"
 }
 _cg_doctor_red_reds=""
 # _cg_names_red <closing message> <check ids> -> rc 0 and sets _cg_doctor_red_reds when a sentence of the message that is not a
@@ -999,7 +1149,7 @@ _cg_live_watch() {
     cutoff="$(date -u -d "@$((now - ttl * 60))" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" || return 0
     acutoff="$(date -u -d "@$((now - attl * 60))" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" || return 0
     [ -n "$cutoff" ] && [ -n "$acutoff" ] || return 0
-    tail -c "$win" "$t" 2>/dev/null | awk -v cutoff="$cutoff" -v acutoff="$acutoff" '
+    session_record_read "$t" bytes "$win" | LC_ALL=C awk -v cutoff="$cutoff" -v acutoff="$acutoff" '
         function mark(id, v, k) { if (!(id in st)) order[++n] = id; st[id] = v; at[id] = ts; kind[id] = k }
         {
             ts = ""
@@ -1176,7 +1326,12 @@ _cg_no_scope() {
         _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed, reported once as a block this session): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
         allow "configuration error, already reported this session: ${_CG_SCOPE_WHY}"
     fi
-    : > "$marker" 2>/dev/null || true
+    # The block is remembered only through this record: when it cannot be written, a block would repeat at every stop of
+    # the session, so every stop is let through instead, with the error and the cause of the failed write shown.
+    if ! kyklos_state_write "$marker" ""; then
+        _CG_NUDGE_TEXT="[kyklos] continue-guard configuration error (stop allowed: its once-per-session record ${marker} cannot be written; check the state folder's owner and free space, or this error is shown at every stop): $msg${_CG_NUDGE_TEXT:+ $_CG_NUDGE_TEXT}"
+        allow "configuration error, its once-per-session record ${marker} cannot be written (check the state folder's owner and free space): ${_CG_SCOPE_WHY}"
+    fi
     emit_block "BLOCKED (continue-guard): CONFIGURATION ERROR - $msg This block appears once per session; your next stop is allowed. Tell the person who configures this agent what to add (opt out of the guard entirely: CONTINUE_GUARD=off)."
 }
 if [ -z "${CONTINUE_GUARD_TEST_OPEN+x}" ]; then
@@ -1485,9 +1640,7 @@ _cg_owner_blocker_decide() {
     fi
     if ! command -v owner_block_verify >/dev/null 2>&1; then
         if ! { . "$_CG_HERE/lib/require-lib.sh" && require_lib "$_CG_HERE/lib/owner-block-check.sh" owner_block_verify owner_block_judge owner_block_command; } 2>/dev/null; then
-            _CG_OWNER_BLOCK_PENDING="$lead the shared owner-block check did not load (${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}), so whether its items are blocked on you cannot be checked (a broken install: reinstall or repin the kyklos plugin)."
-            log "owner-blocker stop NOT accepted: the shared owner-block check did not load."
-            return 0
+            _cg_pass_broken_install "the shared owner-block check" "hooks/lib/owner-block-check.sh: ${REQUIRE_LIB_PROBLEM:-lib/require-lib.sh missing}"
         fi
     fi
     # The one shared verification (lib/owner-block-check.sh): an item named, each blocked on the user in its own project,
@@ -1510,13 +1663,15 @@ _cnt="$(cat "$CNT_FILE" 2>/dev/null || echo 0)"; case "$_cnt" in ''|*[!0-9]*) _c
 # pile up but nothing has CLOSED, so the set-signature is unchanged — the mis-fire that let a busy agent stop).
 # Fingerprint = cumulative tool_use count in the transcript; if it grew since the last stop, work happened this
 # turn -> reset the streak. Only a TRUE spin (set unchanged AND no new tool calls between stops) counts toward K.
-_work=0; [ -n "$_trans" ] && [ -f "$_trans" ] && _work="$(grep -c '"type":"tool_use"' "$_trans" 2>/dev/null || echo 0)"
+_work=0; [ -n "$_trans" ] && [ -f "$_trans" ] && _work="$(session_record_read "$_trans" | LC_ALL=C grep -ac '"type":"tool_use"')"
 case "$_work" in ''|*[!0-9]*) _work=0 ;; esac
 _prevwork="$(cat "$WORK_FILE" 2>/dev/null || echo 0)"; case "$_prevwork" in ''|*[!0-9]*) _prevwork=0 ;; esac
-printf '%s' "$_work" > "$WORK_FILE" 2>/dev/null || true
 if [ "$_sig" = "$_prev" ] && [ "$_work" -le "$_prevwork" ]; then _cnt=$((_cnt+1)); else _cnt=1; fi
-printf '%s' "$_sig" > "$SIG_FILE" 2>/dev/null || true
-printf '%s' "$_cnt" > "$CNT_FILE" 2>/dev/null || true
+# The streak is recorded through the one writer of the Stop guards' counts (lib/stop-count.sh). Any of the three records
+# that cannot be written keeps the streak at 1, so the breaker could never release: that stop is let through loudly.
+kyklos_count_record "$WORK_FILE" "$_work" "continue-guard (stuck-breaker)"
+kyklos_count_record "$SIG_FILE" "$_sig" "continue-guard (stuck-breaker)"
+kyklos_count_record "$CNT_FILE" "$_cnt" "continue-guard (stuck-breaker)"
 if [ "$_cnt" -ge "$K" ]; then
     rm -f "$CNT_FILE" "$SIG_FILE" "$WORK_FILE" 2>/dev/null || true
     log "STUCK-BREAKER  -  the open scope story set [$_sig] is unchanged AND no new tool calls happened across $K stops (a genuine spin, not active work). Allowing this stop and surfacing it. If mid-implementation, keep going next turn; if truly stuck, ASK the user."
@@ -1547,13 +1702,20 @@ printf '%s' "$_QW_STATE" > "$WAKE_SIG_FILE" 2>/dev/null || true
 if [ -n "$_prev" ] && [ "$_sig" = "$_prev" ] && [ "$_QW_STATE" = "$_prevwake" ]; then
     _plural="s"; [ "$_count" = 1 ] && _plural=""
     _ns_short=""; [ -n "${_CG_NONSTORY:-}" ] && _ns_short=" (non-story to triage: ${_CG_NONSTORY})"
+    # R6: the short form quotes a bare closing question too, with its route.
+    [ -n "${_CG_BARE_QUESTION:-}" ] && _ns_short="${_ns_short} (your question \"${_CG_BARE_QUESTION}\" is on no asking note: post it with story ask <id>, or decide it yourself)"
     emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short} — the set is unchanged; keep working it (full doctrine in this set's first block; stuck-breaker ${_cnt}/${K}).${_cg_slow_note}${_qw_note}"
 fi
 if [ "$_mode" = directive ]; then _why="a standing continue-directive (any open scope item is fair game  -  keep rolling)"; else _why="an in-progress story you started (story + status::doing) still open"; fi
 _plural="s"; [ "$_count" = 1 ] && _plural=""
 # a NON-STORY open issue is WORK TO TRIAGE, not to ignore — teach the four sanctioned paths.
 _ns_hint=""
-if [ -n "${_CG_NONSTORY:-}" ]; then
-    _ns_hint=" NON-STORY issue(s) among them [${_CG_NONSTORY}]: an open issue with no story label is STILL work — TRIAGE each: adopt it into the lifecycle ('story adopt <iid> --type <t> --epic <E0N>', with '--kind analysis|documentation' for a lightweight research/docs item), ROUTE it to its owner ('agent-msg route <iid> --to <agent>'), PARK it (the parked label), or CLOSE it with a disposition label (wontfix/duplicate/invalid). Silence is not an option: an unlabeled issue never goes invisible again."
+# R6: a closing question to the owner with no asking note is named, so the agent posts it or decides it, and never
+# reads the owner's next words as an answer to a question the owner was never asked in the tracker.
+if [ -n "${_CG_BARE_QUESTION:-}" ]; then
+    _ns_hint=" Your message asks the owner \"${_CG_BARE_QUESTION}\" but no asking note on GitLab holds that question, so nothing waits on the owner: post it on its story with story ask <id> --file <file> --searched \"<what you looked at>\" (that blocks the story on it), or decide it yourself and say what you decided."
 fi
-emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status); while that watch is verifiably running, your stop then passes quietly (Quiet Wait)  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (the ask-user guard also accepts that form in AskUserQuestion, with no override). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'. (stuck-breaker ${_cnt}/${K}: it auto-releases only if the open set is unchanged AND you make NO tool calls for ${K} stops — doing real work resets it, so this is not an escape.)${_cg_slow_note}${_qw_note}"
+if [ -n "${_CG_NONSTORY:-}" ]; then
+    _ns_hint="${_ns_hint} NON-STORY issue(s) among them [${_CG_NONSTORY}]: an open issue with no story label is STILL work — TRIAGE each: adopt it into the lifecycle ('story adopt <iid> --type <t> --epic <E0N>', with '--kind analysis|documentation' for a lightweight research/docs item), ROUTE it to its owner ('agent-msg route <iid> --to <agent>'), PARK it (the parked label), or CLOSE it with a disposition label (wontfix/duplicate/invalid). Silence is not an option: an unlabeled issue never goes invisible again."
+fi
+emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status); while that watch is verifiably running, your stop then passes quietly (Quiet Wait)  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (ask it on the story first: story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and blocks the story on it; the line then links that note). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'. (stuck-breaker ${_cnt}/${K}: it auto-releases only if the open set is unchanged AND you make NO tool calls for ${K} stops — doing real work resets it, so this is not an escape.)${_cg_slow_note}${_qw_note}"

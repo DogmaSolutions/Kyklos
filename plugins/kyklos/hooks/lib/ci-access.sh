@@ -47,14 +47,18 @@
 # exercise a path is to make that path's transport answer, so a test cannot accidentally certify a path that never ran.
 
 _CI_ACCESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+# Without the bridge client no bridge is declared, and CI is read through the direct fallback
+# (ci_access_bridge_declared below): the client's absence is a known state, not a crash.
+_CI_ACCESS_NO_BRIDGE_CLIENT=""
 # shellcheck source=lib/bridge-mcp.sh
-. "$_CI_ACCESS_DIR/bridge-mcp.sh"
+. "$_CI_ACCESS_DIR/bridge-mcp.sh" || _CI_ACCESS_NO_BRIDGE_CLIENT=1
+_KYKLOS_LOAD_PROBLEM_CI_ACCESS=""
 # shellcheck source=lib/gitlab-curl.sh
-. "$_CI_ACCESS_DIR/gitlab-curl.sh"
+. "$_CI_ACCESS_DIR/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/gitlab-curl.sh: the file is missing or failed to load}}"
 # shellcheck source=lib/gitlab-paged.sh
-. "$_CI_ACCESS_DIR/gitlab-paged.sh"   # gitlab_paged_walk: the one rule for reading a whole list
+. "$_CI_ACCESS_DIR/gitlab-paged.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/gitlab-paged.sh: the file is missing or failed to load}}"  # gitlab_paged_walk: the one rule for reading a whole list
 # shellcheck source=lib/json-answer.sh
-. "$_CI_ACCESS_DIR/json-answer.sh"     # json_test: an empty or cut answer is never a valid one
+. "$_CI_ACCESS_DIR/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/json-answer.sh: the file is missing or failed to load}}"  # json_test: an empty or cut answer is never a valid one
 
 # --- configuration (read from the environment the launcher/standards.env already provide) ----------------------
 # The DIRECT path still needs an instance + project + token NAME, exactly as the pre-migration hooks did. The
@@ -85,6 +89,7 @@ ci_access_direct_declared() {
 # live bridge or any network. The stub replaces only the innermost transport; all of ci-access's selection logic runs.
 ci_access_bridge_declared() {
     [ -n "${CI_ACCESS_STUB_DIR:-}" ] || [ -n "${CI_ACCESS_STUB_BRIDGE:-}" ] && return 0
+    [ -z "$_CI_ACCESS_NO_BRIDGE_CLIENT" ] || return 1
     bridge_mcp_endpoint >/dev/null 2>&1
 }
 
@@ -417,3 +422,11 @@ _ci_access_direct_write() {
     code="$(gitlab_curl "$tv" "${args[@]}" "$api/projects/$pid/$path" 2>/dev/null || true)"
     case "$code" in 2*) return 0 ;; *) return 4 ;; esac
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_CI_ACCESS" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_CI_ACCESS"
+    return 1
+fi

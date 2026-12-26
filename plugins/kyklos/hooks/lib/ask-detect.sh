@@ -5,8 +5,8 @@
 # prohibited question asked as PLAIN PROSE (which the AskUserQuestion hook never sees) is still caught at Stop.
 #
 # WHY: the standing directive is "prioritize autonomously, keep rolling — the USER intervenes proactively, the agent
-# does NOT defer via questions." A question to the user is sanctioned ONLY for a genuine ALWAYS-STOP authorization
-# (a DIRECT yes/no on ONE irreversible/outward action) or a hard blocker the agent cannot self-resolve. Everything
+# does NOT defer via questions." A question to the user is asked on its story first (story ask); the terminal
+# question tool takes only the owner-blocker line below, once the story is blocked on that note. Everything
 # else — "which next?", "in what order?", "your preference?", "keep rolling or…?", "do you want me to X or Y?",
 # "where should I point next?", "…or step back?" — is a DISGUISED stop and must be refused.
 #

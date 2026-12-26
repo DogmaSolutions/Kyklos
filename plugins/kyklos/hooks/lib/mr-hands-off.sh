@@ -43,8 +43,9 @@
 # the target's new commits touch none of its files; lib/merged-result.sh) still applies.
 # Whenever the answer cannot be read, the project counts as having CI, so the usual refusals stand.
 
+_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF=""
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF="${_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 # GitLab ignores a value on these options (`merge_request.create=1` still creates), so a value never hides the option.
 # shellcheck disable=SC2034  # read by the guards that source this file
 MR_CREATE_VALUE_RE='^merge_request\.create(=.*)?$'
@@ -79,9 +80,9 @@ MR_PUSH_OPT_WORD_RE='(-[A-Za-z]*o|--pu[a-z-]*)'
 MR_TEXT_ONLY_COMMANDS=' git echo printf true false : cd glab cat grep '
 _MR_HO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=git-cmd-detect.sh
-command -v git_cmd_invokes >/dev/null 2>&1 || . "$_MR_HO_DIR/git-cmd-detect.sh"   # also brings cmd_strip
+command -v git_cmd_invokes >/dev/null 2>&1 || . "$_MR_HO_DIR/git-cmd-detect.sh" || _KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF="${_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF:-${REQUIRE_LIB_PROBLEM:-cannot load $_MR_HO_DIR/git-cmd-detect.sh: the file is missing or failed to load}}"  # also brings cmd_strip
 # shellcheck source=push-refspec.sh
-command -v push_option_values >/dev/null 2>&1 || . "$_MR_HO_DIR/push-refspec.sh"   # the one push-option reader
+command -v push_option_values >/dev/null 2>&1 || . "$_MR_HO_DIR/push-refspec.sh" || _KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF="${_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF:-${REQUIRE_LIB_PROBLEM:-cannot load $_MR_HO_DIR/push-refspec.sh: the file is missing or failed to load}}"  # the one push-option reader
 
 # git subcommands that record or show text and run nothing the line names (hooks aside); any other word may be an alias.
 MR_GIT_TEXT_SUBCOMMANDS='add am blame branch checkout cherry-pick clone commit config describe diff fetch grep init log ls-files ls-remote merge merge-base mv notes pull push rebase reflog remote reset restore revert rev-list rev-parse rm shortlog show stash status switch tag worktree'
@@ -598,3 +599,11 @@ mr_project_has_no_ci() {
         "$api/projects/$proj/repository/files/$(jq -rn --arg p "$path" '$p|@uri')?ref=$(jq -rn --arg r "$ref" '$r|@uri')" 2>/dev/null)"
     [ "$code" = 404 ]
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_MR_HANDS_OFF"
+    return 1
+fi

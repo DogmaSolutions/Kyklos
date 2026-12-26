@@ -25,10 +25,11 @@
 # one repository it was set for, so that fallback never lets an override of one repository pass another's arm.
 
 _IP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT=""
 # shellcheck source=/dev/null
-. "$_IP_DIR/repo-facts.sh"
+. "$_IP_DIR/repo-facts.sh" || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-${REQUIRE_LIB_PROBLEM:-cannot load $_IP_DIR/repo-facts.sh: the file is missing or failed to load}}"
 # shellcheck source=/dev/null
-command -v bridge_mcp_call >/dev/null 2>&1 || . "$_IP_DIR/bridge-mcp.sh"
+command -v bridge_mcp_call >/dev/null 2>&1 || . "$_IP_DIR/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-${REQUIRE_LIB_PROBLEM:-cannot load $_IP_DIR/bridge-mcp.sh: the file is missing or failed to load}}"
 
 # _ip_limit -> the seconds one bridge read of a lookup may take: 30, or what is left of the one budget a caller set for its
 # whole lookup (ITEM_LOOKUP_DEADLINE, in epoch seconds), so a lookup of several reads never takes 30 seconds per read;
@@ -261,5 +262,19 @@ item_trunk_refs_of() {
 }
 
 if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
+    # Run as a command on a broken install: say so and stop before doing anything; the library's own answer below
+    # (return 1 to its loader) cannot end a script run with bash.
+    if [ -n "$_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT" ]; then
+        echo "item-project: a broken install: $_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT. Nothing was done; reinstall or repin the kyklos plugin." >&2
+        exit 9
+    fi
     item_project_of "$@"
+fi
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT"
+    return 1
 fi

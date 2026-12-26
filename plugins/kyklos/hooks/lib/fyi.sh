@@ -27,12 +27,13 @@
 # /mcp URL, so a project that wires the bridge at all gets the FYI channel for free.
 
 # shellcheck source=control-switch.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" 2>/dev/null || true   # sibling-load-ok: without kyklos_control_off (the one control-switch reader) the switch reads as on, the default
 _fyi_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_FYI=""
 # shellcheck source=bridge-mcp.sh
-. "$_fyi_here/bridge-mcp.sh"
+. "$_fyi_here/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-${REQUIRE_LIB_PROBLEM:-cannot load $_fyi_here/bridge-mcp.sh: the file is missing or failed to load}}"
 # shellcheck source=same-repository.sh
-. "$_fyi_here/same-repository.sh"
+. "$_fyi_here/same-repository.sh" || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-${REQUIRE_LIB_PROBLEM:-cannot load $_fyi_here/same-repository.sh: the file is missing or failed to load}}"
 
 # The ONE fail-open warning: any reason the display post did not land prints this and the caller continues. One place,
 # so the message can never drift between the failure paths.
@@ -122,3 +123,11 @@ fyi_emit() {
     # ANY transport/HTTP failure is swallowed -- the GUI is a convenience, never a dependency. One warning, rc 0.
     [ "$rc" -eq 0 ] || _fyi_unreached; return 0
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_FYI" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_FYI"
+    return 1
+fi

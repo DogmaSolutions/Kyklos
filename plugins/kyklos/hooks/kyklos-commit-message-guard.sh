@@ -147,6 +147,42 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
             [ -r "$_rr_file" ] && _rr_filetext="$(cat "$_rr_file" 2>/dev/null)"
         fi
     fi
+    # --- (5) TRIAGE BUFFER (lib/triage-refs-rule.sh): a new commit never cites a triage list, and is never made on a story
+    # branch whose number is one; the fix goes to a story for its class. Judged before the one-item rule, so a commit citing
+    # a story and a triage list together is refused for the triage list. The bridge alone tells a triage item (verb
+    # triage_item). Off with KYKLOS_TRIAGE_REFS=off.
+    # [CySec] CWE-1188: on by default; an answered triage item always refuses. A lookup the bridge does not answer lets the
+    # commit through with a visible line instead of stopping every commit during an outage (the next commit asks again).
+    _tr_notice=""
+    if kyklos_control_off "${KYKLOS_TRIAGE_REFS:-}"; then
+        _tr_notice="[kyklos] triage buffer: the rule that refuses a commit citing a triage list is off (KYKLOS_TRIAGE_REFS=off), so this commit was not checked against it."
+    else
+        # shellcheck source=lib/triage-refs-rule.sh
+        . "$_GD_HERE/lib/triage-refs-rule.sh"   # sibling-load-ok: the command -v test below refuses when it did not load
+        if ! command -v triage_refs_judgement >/dev/null 2>&1; then
+            printf '{"decision":"block","reason":"BLOCKED (%s): the triage-buffer reader hooks/lib/triage-refs-rule.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(kyklos_help_json_suffix broken-install)"
+            exit 0
+        fi
+        _tr_line="$(triage_refs_judgement "$_rr_tgt" "$(git -C "$_rr_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$cmd" command "$_rr_filetext")"
+        case "$_tr_line" in
+            "refuse "*)
+                reason="$(kyklos_json_escape "BLOCKED: ${_tr_line#refuse }")"
+                printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked-triage-buffer)"
+                exit 0 ;;
+            "notice "*) _tr_notice="${_tr_line#notice }" ;;
+        esac
+    fi
+    # A notice does not stop the commit: it goes on to the other rules, and their answer, if any, is the one printed. Only
+    # when every rule lets it through is the line shown, as the hook's message (never on stderr, which nobody reads here).
+    if [ -n "$_tr_notice" ] && _tr_out="$(mktemp 2>/dev/null)"; then
+        exec 3>&1 1>"$_tr_out"
+        _tr_flush() {
+            exec 1>&3
+            if [ -s "$_tr_out" ]; then cat "$_tr_out"; else jq -cn --arg m "$_tr_notice" '{systemMessage:$m,hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'; fi
+            rm -f "$_tr_out"
+        }
+        trap _tr_flush EXIT
+    fi
     # the command line is read as a command, the -F file as a message (a footer starts a line there)
     _rr_why="$(refs_rule_message_refusal "$_rr_tgt" "$(git -C "$_rr_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$cmd" command "$_rr_filetext")"
     if [ -n "$_rr_why" ]; then

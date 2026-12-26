@@ -29,7 +29,10 @@ require_lib() {
   [ -z "$_rl_bad" ] || { _require_lib_fail "cannot load $_rl_lib: loading it failed (its definition of${_rl_bad} cannot be made: a read-only function of that name exists)"; return 1; }
   # shellcheck source=/dev/null
   . "$_rl_lib"; _rl_rc=$?
-  [ "$_rl_rc" -eq 0 ] || { _require_lib_fail "cannot load $_rl_lib: loading it failed (exit $_rl_rc)"; return 1; }
+  # A library that reports why it failed (a sibling it loads is missing) leaves the reason in REQUIRE_LIB_PROBLEM.
+  # [RiskMitigation RA-01] a library whose sibling failed to load fails here with that reason, so the guard refuses
+  # instead of running with a missing check (fail closed on a broken install).
+  [ "$_rl_rc" -eq 0 ] || { _require_lib_fail "cannot load $_rl_lib: loading it failed (exit $_rl_rc)${REQUIRE_LIB_PROBLEM:+: $REQUIRE_LIB_PROBLEM}"; return 1; }
   for _rl_fn in "$@"; do
     case "$_rl_fn" in
       var:*) _rl_var="${_rl_fn#var:}"

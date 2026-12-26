@@ -42,13 +42,31 @@
 #
 # Off-switch (greppable): KYKLOS_STORY_ASK_CHECK=off (environment or .claude/standards.env). Wired in hooks.json
 # under "Stop".
-# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
-# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+# _sag_pass_broken_install <what did not load> [detail] -> a broken install never holds the agent: the stop
+# passes, with one loud line (stderr and a systemMessage to the person) naming the missing file and the help link.
+# Never a silent pass. Defined before the first library is read, so it needs none: the help link and the escaper are
+# read here; without the escaper the person is still told, in a fixed sentence, and stderr names the file.
+# [CySec] CWE-636
+_sag_pass_broken_install() {
+    local msg="story-ask guard: $1 did not load${2:+ ($2)} (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container." help
+    help="$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_line broken-install)"   # sibling-load-ok: without it the help link is left out, and the message still names the file
+    msg="$msg${help:+ $help}"
+    printf '[kyklos] %s\n' "$msg" >&2
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null   # sibling-load-ok: the next line falls back to a fixed sentence when it did not load
+    if command -v kyklos_json_escape >/dev/null 2>&1; then
+        printf '{"systemMessage":"%s"}\n' "$(kyklos_json_escape "[kyklos] $msg")"
+    else
+        printf '{"systemMessage":"[kyklos] a library of this guard did not load (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container."}\n'
+    fi
     exit 0
+}
+# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
+# and fall into a fail-open path unseen, so without it the hook names the missing file and lets the stop through
+# loudly (a broken install never holds the agent). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v json_test >/dev/null 2>&1; then
+    _sag_pass_broken_install "the JSON reader hooks/lib/json-answer.sh"
 fi
 set +e -uo pipefail
 
@@ -67,19 +85,32 @@ STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"
 SID="$(printf '%s' "$INPUT" | jq -r '.session_id // "nosession"' 2>/dev/null | tr -c 'A-Za-z0-9_-' '_')"
 COUNT_FILE="$STATE_DIR/story-ask-guard.${SID:-nosession}"
 clean_stop() { rm -f -- "$COUNT_FILE" 2>/dev/null; exit 0; }
-cannot_tell() { printf '[kyklos] story-ask guard: could not check whether the closing message asks the owner about a story without a note on it (%s); this stop is let through.\n' "$1" >&2; exit 0; }
+# tell_person <text> -> the text on stderr and, as a systemMessage, to the person: a stop let through unchecked is never
+# silent. The JSON is built without jq (cannot_tell runs when jq is missing too), through the one escaper.
+tell_person() {
+    printf '[kyklos] story-ask guard: %s\n' "$1" >&2
+    printf '{"systemMessage":"[kyklos] story-ask guard: %s"}\n' "$(kyklos_json_escape "$1")"
+}
+cannot_tell() { tell_person "could not check whether the closing message asks the owner about a story without a note on it ($1); this stop is let through."; exit 0; }
 
 command -v jq >/dev/null 2>&1 || cannot_tell "jq is not installed"
 command -v perl >/dev/null 2>&1 || cannot_tell "perl is not installed"
 TRANSCRIPT="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)"
 [ -n "$TRANSCRIPT" ] || cannot_tell "the stop names no transcript"
 [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] || cannot_tell "the transcript cannot be read"
+# The one reader of the session record (lib/session-record.sh): raw bytes, filtered under LC_ALL=C, so a line holding a
+# cut multi-byte character or a NUL is never dropped by the session's locale.
+# shellcheck source=lib/session-record.sh
+. "$HERE/lib/session-record.sh" 2>/dev/null && command -v session_record_entries >/dev/null 2>&1 \
+    || cannot_tell "the session-record reader lib/session-record.sh is missing or did not load (broken install): reinstall the plugin or relaunch the container"
 
 # The closing message: the text of the assistant entries after the last user entry (a prompt or a tool answer).
 # A tool input is never read as the closing message. `tail -n 400` bounds the window: the closing message is the end of
 # the transcript, and a turn whose closing text spans more than 400 transcript lines is read only in its last 400, so
-# a long transcript is never loaded whole.
-CLOSING="$(tail -n 400 -- "$TRANSCRIPT" 2>/dev/null | jq -rs '
+# a long transcript is never loaded whole. The lines go through session_record_entries, which skips a line that is not
+# one complete JSON object, so one cut line in the window never makes the whole read fail and let a question through.
+# [CySec] CWE-636: a corrupt line is skipped, never a reason to fail open.
+CLOSING="$(session_record_entries "$TRANSCRIPT" lines 400 | jq -rs '
     (map((.type // .message.role // .role // "") as $r | if $r == "user" then "user" elif $r == "assistant" then "assistant" else "other" end) ) as $roles
     | ([range(0; length) | select($roles[.] == "user")] | last // -1) as $cut
     | [.[($cut + 1):][] | select((.type // .message.role // .role) == "assistant")
@@ -93,9 +124,12 @@ printf '%s\n' "$DETECTED" | grep -c '^ask ' >/dev/null || clean_stop
 # project (a "<group>/<project>#<n>" reference, or a link in the message to the issue or a note on it); an unqualified
 # number means the session's own project.
 # shellcheck source=lib/owner-block-check.sh
-. "$HERE/lib/require-lib.sh" 2>/dev/null || cannot_tell "the library loader lib/require-lib.sh did not load"
+# The one writer of the repeat count (lib/stop-count.sh): without it the repeat limit could not release a refusal.
+. "$HERE/lib/stop-count.sh" 2>/dev/null && command -v kyklos_count_record >/dev/null 2>&1 \
+    || cannot_tell "the repeat-count writer lib/stop-count.sh is missing or did not load (broken install): reinstall the plugin or relaunch the container"
+. "$HERE/lib/require-lib.sh" 2>/dev/null || cannot_tell "the library loader lib/require-lib.sh is missing or did not load (broken install): reinstall the plugin or relaunch the container"
 require_lib "$HERE/lib/owner-block-check.sh" owner_block_items owner_block_pending owner_block_command 2>/dev/null \
-    || cannot_tell "the shared owner-block check did not load: ${REQUIRE_LIB_PROBLEM:-unknown reason}"
+    || cannot_tell "the shared owner-block check did not load: ${REQUIRE_LIB_PROBLEM:-unknown reason} (broken install): reinstall the plugin or relaunch the container"
 ASKED="$(owner_block_items "$CLOSING")" || cannot_tell "the question reader failed"
 [ -n "$ASKED" ] || clean_stop
 LINKED="$(printf '%s\n' "$DETECTED" | awk '$1 == "linked" { print $2 "\t" $3 }')"
@@ -108,16 +142,16 @@ HOME_PROJECT="${STORY_GITLAB_PROJECT:-}"
 # environment assignments, a wrapper such as `timeout 60` or `bash -c '...'`, a path; inside `$(...)` too, see
 # posting_segments), so a command that merely mentions them (`agent-msg show 42`, `grep "story ask"`) never does, and
 # its note link or "replied on" line must name the item the command was given.
-CALLS="$(grep -E '"tool_use"' -- "$TRANSCRIPT" 2>/dev/null | grep -E 'story_note|coordination_reply|agent-msg|story.{0,40}ask' \
-    | jq -c '(.message.content // .content) | if type == "array" then .[] else empty end
+CALLS="$(session_record_read "$TRANSCRIPT" | LC_ALL=C grep -aE '"tool_use"' | LC_ALL=C grep -aE 'story_note|coordination_reply|agent-msg|story.{0,40}ask' \
+    | jq -Rc 'fromjson? // empty | objects | (.message.content // .content) | if type == "array" then .[] else empty end
              | select(type == "object" and .type == "tool_use")
              | {id, name, cmd: (.input.command // ""), project: ((.input.project // "") | tostring), item: ((.input.id // .input.iid // "") | tostring)}
              | select((.name | test("(^|__)(story_note|coordination_reply)$")) or .name == "Bash")' 2>/dev/null)"
 POSTED=""
 if [ -n "$CALLS" ]; then
     IDS="$(printf '%s\n' "$CALLS" | jq -r '.id // empty' 2>/dev/null)"
-    ANSWERS="$(grep -F -- "$IDS" "$TRANSCRIPT" 2>/dev/null | grep -E '"tool_result"' \
-        | jq -c '(.message.content // .content) | if type == "array" then .[] else empty end
+    ANSWERS="$(session_record_read "$TRANSCRIPT" | LC_ALL=C grep -aF -- "$IDS" | LC_ALL=C grep -aE '"tool_result"' \
+        | jq -Rc 'fromjson? // empty | objects | (.message.content // .content) | if type == "array" then .[] else empty end
                  | select(type == "object" and .type == "tool_result")
                  | {id: .tool_use_id, error: (.is_error // false),
                     text: (.content | if type == "string" then . else ([.[]? | select(type == "object") | .text // empty] | join("\n")) end)}' 2>/dev/null)"
@@ -229,7 +263,7 @@ while IFS=$'\t' read -r iid qp; do
 done <<<"$ASKED"
 # refuse_or_let_through <signature> <let-through note> <reason>: the repeat limit. The same refusal (the same signature)
 # is given at most STORY_ASK_GUARD_REPEAT_LIMIT times in a row in this session; the next identical stop is let through
-# with the note on stderr.
+# with the note on stderr and to the person (a systemMessage), so the guard never wedges the agent.
 refuse_or_let_through() {
     local sig="$1" note="$2" reason="$3" last_sig="" count=0
     mkdir -p "$STATE_DIR" 2>/dev/null || true
@@ -237,10 +271,12 @@ refuse_or_let_through() {
     if [ "$sig" = "$last_sig" ]; then count=$((count + 1)); else count=1; fi
     if [ "$count" -gt "$STORY_ASK_GUARD_REPEAT_LIMIT" ]; then
         rm -f -- "$COUNT_FILE" 2>/dev/null
-        printf '[kyklos] story-ask guard: LET THROUGH after %s identical refusals: %s\n' "$STORY_ASK_GUARD_REPEAT_LIMIT" "$note" >&2
+        tell_person "LET THROUGH after $STORY_ASK_GUARD_REPEAT_LIMIT identical refusals: $note"
         exit 0
     fi
-    printf '%s %s\n' "$sig" "$count" > "$COUNT_FILE" 2>/dev/null
+    # The count goes through the one writer of the Stop guards' counts: a count that cannot be written would stay at 1
+    # and the refusal would repeat for ever, so a failed write lets this stop through loudly (lib/stop-count.sh).
+    kyklos_count_record "$COUNT_FILE" "$sig $count" "story-ask guard"
     reason="$(kyklos_json_escape "$reason")"
     printf '{"decision":"block","reason":"%s"}' "$reason"
     exit 0

@@ -4,9 +4,9 @@
 
 > **This feature is in Beta.**
 >
-> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it. New stories also carry a `## Contract` section, in which each requirement is classified, and a [Contract row](PROOF_DIMENSION_CONTRACT.md) in their [proof](PROOF.md).
-> - **Not built yet:** everything that would compare a story with the graph. Today the section and the row are the agent's own judgement: a story cannot close while a requirement is not classified, but no program checks whether its class is right.
-> - **May still change:** the part that is not built. It is described, as a plan, in [How it will work](#how-it-will-work-when-it-is-finished-planned). Do not rely on it yet.
+> - **Ready to use today:** the contract graph file, the Doctor's check of it, the seven `contract_` verbs of the [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge), and two [skills](HOOKS_AND_SKILLS.md): one writes the graph from your documents, the other checks a change against it. New stories also carry a `## Contract` section, in which each requirement is classified, and a [Contract row](PROOF_DIMENSION_CONTRACT.md) in their [proof](PROOF.md). The Bridge [checks the section against the graph](#the-bridge-checks-the-citations): as advice, or as a refusal at the close when the owner asks for it.
+> - **What no program checks:** whether a class is right. The review is asked it, by line; see [What it does not do](#what-it-does-not-do).
+> - **May still change:** the names and texts of the check's findings.
 
 Some products are bound by a contract: service levels, security clauses, amendments that suspend an obligation for a while, laws the contract refers to. A change that looks local can break an obligation two or three steps away, and nobody notices until the customer does.
 
@@ -19,7 +19,7 @@ This page covers:
 - [The questions the agent can ask](#the-questions-the-agent-can-ask), one worked example for each verb
 - [The workflows, step by step](#the-workflows-step-by-step)
 - [How it affects your stories today](#how-it-affects-your-stories-today)
-- [How it will work when it is finished (planned)](#how-it-will-work-when-it-is-finished-planned)
+- [The Bridge checks the citations](#the-bridge-checks-the-citations)
 - [Limits](#limits)
 - [Why a custom format instead of a standard one?](#why-a-custom-format-instead-of-a-standard-one)
 - [Why not use Graphify as a source?](#why-not-use-graphify-as-a-source)
@@ -429,31 +429,27 @@ A new story with the Contract row also gets a `## Contract` section, in which **
 
 The skill `/kyklos:contract-impact-check` writes this section. The Bridge refuses to store a section that repeats 12 or more words in a row of a node's text, since stories are more widely visible than contracts; it names the line and the node, never the words.
 
-## How it will work when it is finished (planned)
+## The Bridge checks the citations
 
-> **Planned, not built.** This part describes a design whose main decisions are taken but whose code is not written. Names, texts and details may change. When a piece is delivered, its description moves out of this section.
-
-The aim is that a story in a contract-bound project cannot close until its author has stated how each requirement relates to the contract. The work comes in three pieces, each built on the one before. The first two, the [Contract row](PROOF_DIMENSION_CONTRACT.md) and the [section that classifies every requirement](#every-requirement-classified), are delivered; the third is the plan below.
-
-### Third piece: the Bridge checks the citations
-
-The Bridge will compare the section with the graph:
+Every proof draft compares a story's `## Contract` section with the graph, as it stands today (in UTC):
 
 - every node cited exists, and is of a kind that can oblige (`IS` and `PART` cannot cite a feature);
-- the standing written in the story is the standing today, and a replaced obligation is not cited in place of its successor;
+- the standing written in the story is the standing today (a node that is not simply in force needs one), and a replaced obligation, or one that binds nothing yet or any more, is not cited by an `IS` or `PART`;
 - a waived obligation comes with a verdict on the waiver's condition;
-- every direct neighbour of a cited node is classified too, so that a linked obligation is not silently dropped;
-- the searches behind a `NONE` are run again, and anything they now find is listed.
+- every direct neighbour of a node an `IS` or `PART` cites is classified too, so that a linked obligation is not silently dropped;
+- the searches behind a `NONE` are run again, and anything in force, amended or waived that they now find is listed with its standing.
 
-**These findings will be advice by default.** They will appear in the draft of the proof and refuse nothing. An owner who wants them to refuse the close will tick a sub-item, "Checks the cited contract nodes", under the Contract dimension of that story.
+Each finding names the line, the node and what differs, never the node's text. The draft also gives the Contract row's figures as the Bridge counts them.
 
-The [adversarial review](ADVERSARIAL_REVIEW.md) will be asked, by name, what no tool can decide: whether each `IS` really is the whole obligation, whether each `TOUCH` and `NONE` is right, and whether each waiver's condition holds. No story will wait for a person to confirm an `IS`.
+**These findings are advice by default.** They appear in the draft of the proof, and a proof write whose Contract figures differ from the Bridge's is told so, but nothing is refused. An owner who wants them to refuse the close sets the line `Checks the cited contract nodes` under the Contract dimension of that story's Proof Discipline to `on`; the agent may turn it on too, and only an owner turns it off again. The details are on the page of [the Contract dimension](PROOF_DIMENSION_CONTRACT.md#how-it-is-checked).
 
-### What it will not do
+The [adversarial review](ADVERSARIAL_REVIEW.md) is asked, by line, what no tool can decide: whether each `IS` really is the whole obligation, whether each `TOUCH` and `NONE` is right, and whether each waiver's condition holds. No story waits for a person to confirm an `IS`.
 
-- **It will not read the contract for you.** The graph is as good as its nodes and edges.
-- **It will not prove that the code meets an obligation.** It will prove that the relation was stated, cited and reviewed. That the requirement works is proven by the rest of the [Proof Table](PROOF.md).
-- **It will not follow the rest of a `PART`.** If the other story closes without delivering it, the first story does not reopen.
+### What it does not do
+
+- **It does not read the contract for you.** The graph is as good as its nodes and edges.
+- **It does not prove that the code meets an obligation.** It proves that the relation was stated, cited and reviewed. That the requirement works is proven by the rest of the [Proof Table](PROOF.md).
+- **It does not follow the rest of a `PART`.** If the other story closes without delivering it, the first story does not reopen.
 
 ## Limits
 

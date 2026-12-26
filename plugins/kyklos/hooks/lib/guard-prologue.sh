@@ -7,9 +7,15 @@
 # that prints the guard's block decision unless the guard reached a deliberate allow or block (guard_done), and
 # re-arms it after every library load, so a library's own trap cannot replace it.
 #
+# Which answer a broken install gets depends on the hook's event. A guard on a tool call (PreToolUse, PostToolUse,
+# PostToolUseFailure, PermissionRequest) refuses. A guard on any other event (Stop, SubagentStop, UserPromptSubmit,
+# SessionStart, ...) lets the turn or the prompt through and shows the same broken-install text, so a broken install never
+# traps the session: the agent can still end its turn and tell the owner, and the owner can still reach the agent.
+#
 # Use, before any other library is loaded (the inline trap covers this file itself being missing or ending the shell):
 #   trap '...inline block...; exit 0' EXIT
-#   . "$HERE/lib/guard-prologue.sh" 2>/dev/null && guard_arm "the epic gate" || exit 0
+#   . "$HERE/lib/guard-prologue.sh" 2>/dev/null && guard_arm "the epic gate" PreToolUse || exit 0
+#   (a guard registered on several events reads the event of each call: guard_event_from_input "$PAYLOAD")
 #   guard_load "$HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE iad_normalize_cmd ... || exit 0   # refused by the trap
 #   ...
 #   guard_done                       # every deliberate allow and every printed block ends this way
@@ -19,13 +25,22 @@
 # each guard covers it being missing or ending the shell, not it replacing that trap.
 # [CySec] Fails closed when a security check cannot run (CWE-636 Not Failing Securely). [RiskMitigation RA-03]
 
-. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
+. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null || true   # sibling-load-ok: _guard_json_text below escapes without it (kyklos_json_escape: the one escaper for text inside a JSON answer)
+# _guard_json_text TEXT -> TEXT escaped for a JSON string: kyklos_json_escape when json-escape.sh loaded; else (that
+# library is the missing one) a fallback that escapes backslashes and quotes and drops control characters, enough for
+# the fixed broken-install text, so the answer is still valid JSON.
+_guard_json_text() {
+  if declare -F kyklos_json_escape >/dev/null; then kyklos_json_escape "$1"; return; fi
+  printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
 _GUARD_PROLOGUE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 # shellcheck disable=SC2120  # WHAT is optional: a re-arm after a load keeps the name given first
-# guard_arm WHAT -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"); clear a RETURN trap.
+# guard_arm WHAT [EVENT] -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"), registered on the
+# hook event EVENT (see guard_event_is_tool; empty keeps the one given before); clear a RETURN trap.
 guard_arm() {
   _KYKLOS_GUARD_WHAT="${1:-${_KYKLOS_GUARD_WHAT:-a kyklos guard}}"
+  _KYKLOS_GUARD_EVENT="${2:-${_KYKLOS_GUARD_EVENT:-}}"
   _KYKLOS_GUARD_DECIDED="${_KYKLOS_GUARD_DECIDED:-0}"
   # The guard's own shell is the one that armed first. A load inside a subshell of it (a function run in $(...)) must
   # not arm the trap there: that subshell's end is not the guard's end, and the trap would print a false refusal into
@@ -53,25 +68,61 @@ trap() {
   builtin trap "$@"
 }
 
-# _guard_on_exit -> the EXIT trap: nothing when the guard decided; otherwise print the block decision and exit 0 (a
-# hook's decision is read only from a 0 exit).
+# guard_event_is_tool EVENT -> 0 when EVENT is a tool-call event, where a guard that cannot run refuses; 1 for every
+# other event (Stop, SubagentStop, UserPromptSubmit, SessionStart, ...), where it lets the turn through with the text.
+# An empty or unknown event counts as a tool call: refusing is the safe answer for a guard that never said its event.
+guard_event_is_tool() {
+  case "${1:-}" in
+    Stop|SubagentStop|UserPromptSubmit|SessionStart|SessionEnd|Notification|PreCompact) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# guard_event_from_input JSON -> set the guard's event from the hook input's hook_event_name, for a guard registered
+# on several events. Read with sed, so it works when every other library is missing; no event in the input keeps the
+# event given to guard_arm.
+guard_event_from_input() {
+  local _gefi_event
+  _gefi_event="$(printf '%s' "${1:-}" | tr -d '\n' | sed -nE 's/.*"hook_event_name"[[:space:]]*:[[:space:]]*"([A-Za-z]+)".*/\1/p' | head -n 1)"
+  [ -n "$_gefi_event" ] && _KYKLOS_GUARD_EVENT="$_gefi_event"
+  return 0
+}
+
+# guard_broken_install WHY -> print the broken-install answer of the guard for its event, and mark the guard decided:
+# on a tool call the block decision; on any other event a systemMessage that lets the turn through, so a broken install
+# never traps the session. The text names what failed and the repair the owner does. The caller exits 0.
+guard_broken_install() {
+  local why="${1:-it ended before it decided}" who="${_KYKLOS_GUARD_WHAT:-a kyklos guard}" r
+  if guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+    r="BLOCKED (broken kyklos install): the Kyklos install is broken, so $who cannot run its check: $why. Until it can, it refuses every command it checks, because it cannot tell a safe one from one it must stop. Edit and Write still work, so a library can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin), and report a library that keeps breaking to the kyklos owner."
+    printf '[kyklos] %s\n' "$r" >&2
+    printf '{"decision":"block","reason":"%s"}' "$(_guard_json_text "$r")"
+  else
+    r="[kyklos] broken kyklos install: the Kyklos install is broken, so $who did not run its check: $why. This ${_KYKLOS_GUARD_EVENT} was let through UNCHECKED, so the session can go on; tell the owner. Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin)."
+    printf '%s\n' "$r" >&2
+    printf '{"systemMessage":"%s"}' "$(_guard_json_text "$r")"
+  fi
+  _KYKLOS_GUARD_DECIDED=1
+}
+
+# _guard_on_exit -> the EXIT trap: nothing when the guard decided; otherwise print the guard's broken-install answer for
+# its event (guard_broken_install) and exit 0 (a hook's decision is read only from a 0 exit).
 _guard_on_exit() {
   [ "${_KYKLOS_GUARD_DECIDED:-0}" = 1 ] && return 0
   local why="${REQUIRE_LIB_PROBLEM:-}" r
   if [ "${_KYKLOS_GUARD_STOPPED:-0}" = 1 ]; then
+    if ! guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+      guard_broken_install "it was stopped before it decided (it ran past the hook's time limit)"
+      exit 0
+    fi
     r="BLOCKED: ${_KYKLOS_GUARD_WHAT:-a kyklos guard} was stopped before it decided (it ran past the hook's time limit), so this command is refused this time. Retry it; if it keeps happening, split the command (a long script it runs is read in full)."
     printf '[kyklos] %s\n' "$r" >&2
-    r="$(kyklos_json_escape "$r")"
-    printf '{"decision":"block","reason":"%s"}' "$r"
+    printf '{"decision":"block","reason":"%s"}' "$(_guard_json_text "$r")"
     _KYKLOS_GUARD_DECIDED=1
     exit 0
   fi
   [ -n "$why" ] || why="it ended before it decided (a library it loads ended the shell while loading)"
-  r="BLOCKED (broken kyklos install): ${_KYKLOS_GUARD_WHAT:-a kyklos guard} cannot run its check: $why. Until it can, it refuses every command, because it can no longer tell a raw API write from any other command. Edit and Write still work, so a library can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again, or report the broken library to the kyklos owner."
-  printf '[kyklos] %s\n' "$r" >&2
-  r="$(kyklos_json_escape "$r")"
-  printf '{"decision":"block","reason":"%s"}' "$r"
-  _KYKLOS_GUARD_DECIDED=1
+  guard_broken_install "$why"
   exit 0
 }
 
@@ -81,7 +132,7 @@ guard_load() {
   local _gl_rc
   if ! declare -F require_lib >/dev/null; then
     # shellcheck source=require-lib.sh
-    . "$_GUARD_PROLOGUE_DIR/require-lib.sh" 2>/dev/null
+    . "$_GUARD_PROLOGUE_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: the declare -F test below refuses when it did not load
     guard_arm
     declare -F require_lib >/dev/null \
       || { REQUIRE_LIB_PROBLEM="cannot load $_GUARD_PROLOGUE_DIR/require-lib.sh"; return 1; }

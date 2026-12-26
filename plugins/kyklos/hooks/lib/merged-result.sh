@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_MERGED_RESULT=""
 # merged-result.sh - the one rule for "may a branch behind its target arm auto-merge or be merged through the API".
 # Source it; it defines functions only.
 # shellcheck source=/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/branch-trunk.sh"   # branch_trunk_kind / branch_trunk_integration
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/branch-trunk.sh" || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/branch-trunk.sh: the file is missing or failed to load}}"  # branch_trunk_kind / branch_trunk_integration
 # shellcheck source=/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh"  # kyklos_control_off: the one switch reader
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/control-switch.sh: the file is missing or failed to load}}"  # kyklos_control_off: the one switch reader
 #
 # GitLab CE has no merged-results pipelines: a merge request pipeline tests the branch head, not the merge into the
 # current target. A branch that contains the target's current head lands exactly what its pipeline tested. A branch
@@ -371,3 +372,11 @@ merged_result_target_choice() {
     [ "${#cands[@]}" -eq 1 ] && { printf 'decided\n%s\n' "${cands[0]}"; return 0; }
     printf 'strict\n'; printf '%s\n' "${cands[@]}"
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_MERGED_RESULT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_MERGED_RESULT"
+    return 1
+fi

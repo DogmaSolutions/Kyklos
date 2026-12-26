@@ -7,7 +7,7 @@
 # itself, so a consumer need not maintain a project-local hook (which cannot source the version-numbered plugin
 # libraries and re-implements a weaker target resolver). It refuses commit / merge / rebase / cherry-pick / revert /
 # am when the command's resolved target repo is an agent-readonly source. `git stash` (and any read-only verb) is
-# NEVER refused, so the running-tests diagnosis procedure (stash -> run -> pop) keeps working.
+# NEVER refused here; a stash for diagnosis belongs in the agent's own worktree (every worktree shares one stash list).
 #
 # DEFAULT-ON: the moment a project declares a source as agent-readonly, this enforcement is active — there is no
 # separate enable flag. The SINGLE greppable opt-out is KYKLOS_SOURCE_READONLY_GUARD=0. A single sanctioned
@@ -54,10 +54,9 @@ INPUT="$(cat || true)"
 # [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
 hook_input_refuse_json "$INPUT" && exit 0
-CMD="${INPUT//\\\"/\"}"
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope (in the
 # envelope a `git commit` sits inside a quoted string, correctly NOT a command position). An input that is not a
-# JSON object was refused above (lib/hook-input.sh). CMD (envelope) is kept for the target-dir parsing.
+# JSON object was refused above (lib/hook-input.sh).
 CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 # The shell's ACTUAL working directory (hook input .cwd) — resolves a bare `git commit` (no -C/cd) to the repo it
 # really runs in, rather than a possibly-inner/unset PROJECT_DIR.
@@ -171,7 +170,7 @@ RO_HELP="This source is declared agent-readonly (KYKLOS_SOURCE_WORKFLOW=agent-re
 
 for _v in $_RO_VERBS; do
     git_cmd_invokes "$CMD_REAL" "$_v" || continue
-    _tgt="$(git_target_repo_dir "$CMD" "$HOOK_CWD" "$PROJECT_DIR" "$_v" 2>/dev/null || echo "")"
+    _tgt="$(git_target_repo_dir "$CMD_REAL" "$HOOK_CWD" "$PROJECT_DIR" "$_v" 2>/dev/null || echo "")"
     if [ "$_tgt" = "__UNDECIDABLE__" ]; then
         # Fail-SAFE only where a read-only source is actually at stake: the target is opaque (a command
         # substitution), so it MIGHT land in the read-only source. [RiskMitigation RA-02]

@@ -163,10 +163,10 @@ trunk_reach_trunks() {
 
 # _tr_worktree_heads <repo> -> "<sha> <path>" for every worktree of the repository whose HEAD is detached (a worktree on
 # a branch is walked through the branch already). A worktree whose folder is gone still counts (its commit would
-# otherwise be lost silently); its line says to run git worktree prune.
+# otherwise be lost silently); its line names the command that drops its record (git worktree remove --force <path>).
 _tr_worktree_heads() {
     git -C "$1" worktree list --porcelain 2>/dev/null | awk '
-        function emit() { if (head != "" && detached) print head, path (gone ? " (its folder is gone: run git worktree prune)" : "") }
+        function emit() { if (head != "" && detached) print head, path (gone ? " (its folder is gone: run git worktree remove --force " path ")" : "") }
         /^worktree / { emit(); path = substr($0, 10); head = ""; detached = 0; gone = 0; next }
         /^HEAD /     { head = $2; next }
         /^detached/  { detached = 1; next }

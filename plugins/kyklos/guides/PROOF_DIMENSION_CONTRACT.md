@@ -105,15 +105,52 @@ written and the answer says that this check did not run.
   `IS`, `PART` or `TOUCH` needs a PROVEN row that cites it, so no line is left to nobody.
 - **The row is checked like every row.** A PROVEN or NOT_PERTINENT row needs real evidence text, and a story whose
   Contract row is still UNPROVEN cannot close.
-- **What no program checks.** The Bridge does not compare the section with the contract graph: it does not verify that a cited
-  id exists, or that the class is right. The [adversarial review](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md) and the
-  people who read the story do.
+- **The Bridge checks the citations against the graph.** Every [proof draft](PROOF.md) compares the section with the
+  contract graph, judged on today's date in UTC, and lists what differs, each naming the line, the node and the difference,
+  never the node's text:
+  - a cited id the graph has no node of;
+  - an `IS` or `PART` that cites a node which is no obligation (a feature), a superseded node instead of its successor, or a
+    node that binds nothing today (`draft`, `expired`, `not_yet_in_force`);
+  - a `standing:` the graph no longer gives, in its own words and with the node that gives it (`waived by AMEND-1`), and a
+    line that cites a node not simply in force without a `standing:` (a negated word such as "not waived" names no state:
+    it is true of a node in force and never stands for the state it negates);
+  - a waived node whose line gives the waiver's condition no verdict;
+  - a direct neighbour of a node an `IS` or `PART` cites that no line classifies (a node named in a line's standing counts
+    as classified by it; the neighbours of a node only `TOUCH` cites are not asked for; past 20, the rest are counted);
+  - a node a `NONE` line's searches now find, in force, amended or waived (a waiver can lapse), and classified by no
+    line, named with its standing.
+
+  The draft also gives the row's metrics as the Bridge computes them (see below).
+- **Advice, unless the owner asks for more.** A new story's Proof Discipline carries, under Contract, the line
+  `Checks the cited contract nodes: off`. While it is off, the check refuses nothing, and a proof write whose Contract
+  metrics differ from the Bridge's is taken with the differences shown as advice. Set to `on`, the close refuses each
+  difference, a contract file that cannot be read or is not declared at all, and a PROVEN row whose metrics are missing or differ from the Bridge's;
+  the proof write refuses such a row too. Like every line of the section, turning it on stays whoever does it, and only an
+  owner turns it off again. A section written before the line existed reads as off and is left as it was signed. A hard
+  violation the owner has not accepted holds the row whether the line is on or off.
+- **What no program checks.** Whether a class is right: whether an `IS` is the same obligation in whole, whether a `TOUCH`
+  or `NONE` call is right, and whether a waiver's condition holds. The [review brief](PROOF_DIMENSION_ADVERSARIAL_REVIEW.md)
+  asks the reviewer each of these by line, and says which hard violations an owner accepted, so the reviewer judges the
+  verdict and not the owner's decision.
 
 ## Metrics enforced
 
 One metric per `CT` item of the story's Contract section, its label naming the item and how it was judged, for example
 `<kbd>CT1 (review):</kbd>` with the link of the review. A verified [adversarial review](ADVERSARIAL_REVIEW.md) may cover the
-items, in every kind of story. No figure is required.
+items, in every kind of story.
+
+With `Checks the cited contract nodes: on`, a PROVEN row also carries six figures, exactly as the proof draft gives them:
+
+| Metric | What it counts |
+|---|---|
+| `Classified` | the requirements the section classifies |
+| `Cited` | the distinct node ids the section cites |
+| `Unresolved` | the cited ids the graph has no node of |
+| `Neighbours` | the distinct direct neighbours of the nodes `IS` and `PART` lines cite |
+| `Dispositioned` | those neighbours some line classifies; a line with a hard violation no owner accepted counts only once accepted |
+| `GraphRevision` | the revision of the graph read |
+
+With the line off, no figure is required, and a figure that differs is shown in the draft and refuses nothing.
 
 ## Practical examples
 

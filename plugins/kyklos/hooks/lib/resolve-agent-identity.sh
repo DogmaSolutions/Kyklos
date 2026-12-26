@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY=""
 # resolve-agent-identity.sh — determine THIS agent's own GitLab username (its identity), MECHANICALLY, so the
 # coordination logic can tell whether an Issue's last reply is OURS. Hardcoding a name ("claude") is wrong on any
 # container whose token belongs to a different GitLab user (e.g. another project's bot), so the identity is resolved,
@@ -31,8 +32,8 @@
 # referenced by the NAME of its env var (KYKLOS_ISSUES_TOKEN_ENV) and dereferenced in-place for the single /user
 # call — never on argv, never logged, never written to disk. [CySec] Mitigates CWE-290 "Authentication Bypass by Spoofing": the identity is bound to the
 # token (unforgeable), not an agent-writable env var. bash + curl + jq only.
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh"   # gitlab_curl / gitlab_token_present: the token never leaves the helper
-. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh"   # coordination_read: the bridge answers with its own token
+. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
+. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/coordination-read.sh: the file is missing or failed to load}}"  # coordination_read: the bridge answers with its own token
 
 resolve_agent_identity() {
     # 1) cache — the cache file is AGENT-WRITABLE, so it is a performance artifact, never an authority: honor it
@@ -100,3 +101,11 @@ resolve_agent_identity() {
     # 5) could not resolve (no token/identity, no env fallback).
     return 1
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY"
+    return 1
+fi

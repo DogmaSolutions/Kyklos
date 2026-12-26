@@ -20,6 +20,19 @@
 #       which a judge may read as the standard input of the command (a shell runs it).
 #       SHELL_SCAN_PIPE_IN holds the words of the simple command piped into this one (`a | b`: a's words when b is
 #       judged; empty when none), and SHELL_SCAN_STDIN_FILE the file a plain `< file` redirects into it (empty when none).
+#       SHELL_SCAN_ENDED_BY holds the separator that ended the simple command: `;`, `&&`, `||`, `|`, `&`, `newline`,
+#       `(` (a subshell starts right after it), `)`, `{`, `}`, or `end` (the end of the text read). SHELL_SCAN_SCOPE is
+#       the id of the read the command belongs to: 0 for the top-level text, a new id for each ( ... ) subshell,
+#       $( ... ), `...` or <( ... ) body and for each script a judge reads again; SHELL_SCAN_SCOPE_PARENT is the id of
+#       the read that started it (-1 at the top). A body is read when the scanner reaches it, before the command that
+#       holds it is handed out, so a judge that keeps state per scope can start a new scope from its parent's state at
+#       that moment. A command ended by `|` or `&`, or one with SHELL_SCAN_PIPE_IN set, runs in a shell of its own.
+#       Nesting deeper than SHELL_SCAN_MAX_DEPTH is not read: SHELL_SCAN_TRUNCATED is then 1 (a top-level read, depth
+#       0, sets it back to 0 first), so a judge that must not miss a command can refuse instead.
+#   shell_scan_unwrap <depth> <word>...
+#       The command a simple command really runs, read through assignments, wrappers and the commands that hand on a
+#       script or a command (see the function's own comment): SHELL_SCAN_CMD_INDEX is the index of the command word,
+#       or -1.
 #   shell_scan_match_close <text> <index-of-opening-char> <open> <close>
 #       SHELL_SCAN_POS = the index of the matching close character (quotes and nesting respected), or the text length
 #       when the text is unbalanced.
@@ -70,7 +83,16 @@ _shell_scan_stopped() { [ -n "${SHELL_SCAN_STOP_VAR:-}" ] && [ -n "${!SHELL_SCAN
 
 shell_scan() {
     local s="$1" depth="$2" base="${3:--1}"
-    (( depth > ${SHELL_SCAN_MAX_DEPTH:-8} )) && return 0
+    # A top-level read starts with no truncation and scope ids from 0; a deeper one past the limit is cut short, and says
+    # so, so a judge that must not miss a command can refuse instead of answering on a partial read.
+    (( depth == 0 )) && { SHELL_SCAN_TRUNCATED=0; _SHELL_SCAN_SCOPE_NEXT=0; }
+    (( depth > ${SHELL_SCAN_MAX_DEPTH:-8} )) && { SHELL_SCAN_TRUNCATED=1; return 0; }
+    # This read is one scope: the top level is 0, every body and script read below it gets a new id; its parent is the
+    # scope of the read that started it (the caller's _ssc_scope, seen through bash's dynamic scoping), -1 at the top.
+    local _ssc_parent=-1
+    (( depth > 0 )) && _ssc_parent="${_ssc_scope:-0}"
+    local _ssc_scope=0
+    if (( depth > 0 )); then _SHELL_SCAN_SCOPE_NEXT=$(( ${_SHELL_SCAN_SCOPE_NEXT:-0} + 1 )); _ssc_scope=$_SHELL_SCAN_SCOPE_NEXT; fi
     local -a words=() offs=() heres=() pipein=()
     local w="" inw=0 i=0 n=${#1} c nx body end skipnext=0 wstart=0 herenext=0 stdinnext=0 stdinfile="" piping=0
     _flush_word() {
@@ -84,6 +106,12 @@ shell_scan() {
     _flush_cmd() {
         _flush_word
         if (( ${#words[@]} )); then
+            # shellcheck disable=SC2034  # read by the judge
+            SHELL_SCAN_ENDED_BY="$1"
+            # shellcheck disable=SC2034  # read by the judge
+            SHELL_SCAN_SCOPE=$_ssc_scope
+            # shellcheck disable=SC2034  # read by the judge
+            SHELL_SCAN_SCOPE_PARENT=$_ssc_parent
             # shellcheck disable=SC2034  # read by the judge
             SHELL_SCAN_OFFSETS=("${offs[@]}")
             # shellcheck disable=SC2034  # read by the judge
@@ -158,13 +186,16 @@ shell_scan() {
                 shell_scan "$body" $((depth + 1)) $(( base < 0 ? -1 : base + i + 1 )); w+="\$($body)"; inw=1; i=$((end + 1)) ;;
             ' '|$'\t'|$'\r')
                 _flush_word; i=$((i + 1)) ;;
-            ';'|'|'|$'\n')
-                # A single | pipes this command's output into the next one (|| is a logical or).
-                [ "$c" = '|' ] && [ "$nx" != '|' ] && [ "${s:i-1:1}" != '|' ] && piping=1
-                _flush_cmd; i=$((i + 1)) ;;
+            ';') _flush_cmd ';'; i=$((i + 1)) ;;
+            $'\n') _flush_cmd newline; i=$((i + 1)) ;;
+            '|')
+                # A single | pipes this command's output into the next one; || is a logical or.
+                if [ "$nx" = '|' ]; then _flush_cmd '||'; i=$((i + 2))
+                else piping=1; _flush_cmd '|'; i=$((i + 1)); fi ;;
             '&')
                 if [ "$nx" = '>' ]; then _flush_word; skipnext=1; i=$((i + 2)); [ "${s:i:1}" = '>' ] && i=$((i + 1))
-                else _flush_cmd; i=$((i + 1)); fi ;;
+                elif [ "$nx" = '&' ]; then _flush_cmd '&&'; i=$((i + 2))
+                else _flush_cmd '&'; i=$((i + 1)); fi ;;
             '<'|'>')
                 if [ "$nx" = '(' ] && ! { (( inw )) && [[ "$w" =~ ^[0-9]+$ ]]; }; then
                     # A process substitution, <(cmd) or >(cmd), also glued to text before it (x<(cmd), a=<(cmd)): its
@@ -189,7 +220,7 @@ shell_scan() {
             '(')
                 if (( inw )); then w+="$c"; i=$((i + 1))
                 else
-                    _flush_cmd
+                    _flush_cmd '('
                     shell_scan_match_close "$s" "$i" '(' ')'; end=$SHELL_SCAN_POS; body="${s:i+1:end-i-1}"
                     shell_scan "$body" $((depth + 1)) $(( base < 0 ? -1 : base + i + 1 )); i=$((end + 1))
                     # A redirection operator right before a subshell has no target word: it never takes the next word.
@@ -199,7 +230,7 @@ shell_scan() {
                 # '{' opens a group only as a word of its own; '{}' or '{a,b}' is an ordinary word (find -exec ... {}).
                 if [ "$c" = '{' ] && (( ! inw )) && [ -n "$nx" ] && [[ "$nx" != [[:space:]\;\&\|] ]]; then
                     wstart=$i; w+="$c"; inw=1; i=$((i + 1))
-                elif (( inw )) && [ "$c" != ')' ]; then w+="$c"; i=$((i + 1)); else _flush_cmd; i=$((i + 1)); fi ;;
+                elif (( inw )) && [ "$c" != ')' ]; then w+="$c"; i=$((i + 1)); else _flush_cmd "$c"; i=$((i + 1)); fi ;;
             '#')
                 if (( inw )); then w+="$c"; i=$((i + 1))
                 else local rest="${s:i}"; local cm="${rest%%$'\n'*}"; i=$((i + ${#cm})); fi ;;
@@ -210,6 +241,206 @@ shell_scan() {
                 inw=1 ;;
         esac
     done
-    _flush_cmd
+    _flush_cmd end
+    return 0
+}
+
+# wrapper:option pairs where the option takes the next word as its value (sudo -u root, xargs -I {}, exec -a name).
+# The long spellings count the same: sudo --user git rm ... must not read the user name as the command.
+SHELL_SCAN_WRAPPER_VALUE_OPTION_RE='^(sudo|doas):-[ugCDhprtU]$|^xargs:-[IndPLsEa]$|^(timeout:-[sk]|nice:-n|ionice:-[cnp]|exec:-a|stdbuf:-[ioe])$|^strace:-[oepsuEPI]$|^parallel:-[jSa]$|^(sudo|doas):--(user|group|chdir|close-from|host|prompt|role|type|other-user|chroot|command-timeout|login-class)$|^xargs:--(max-args|max-procs|delimiter|arg-file|max-chars|process-slot-var)$|^timeout:--(signal|kill-after)$|^nice:--adjustment$|^ionice:--(class|classdata|pid)$|^stdbuf:--(input|output|error)$|^strace:--(output|attach|user|string-limit|env|trace-path)$|^parallel:--(jobs|sshlogin|arg-file)$'
+
+# _shell_scan_ssh <depth> <arg>... - ssh [options] <host> <command words>: the remote shell runs the command words joined.
+_shell_scan_ssh() {
+    local depth="$1"; shift
+    local -a a=("$@")
+    local k=0 n=$# remote
+    while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+        [[ "${a[k]}" =~ ^-[pilFoJLRDbcEeimOQSWwB]$ ]] && k=$((k + 1))
+        k=$((k + 1))
+    done
+    k=$((k + 1))   # the host
+    [ "${a[k]:-}" = -- ] && k=$((k + 1))   # ssh host -- <command>: the -- only ends ssh's options
+    (( k < n )) || return 0
+    remote="${a[*]:k}"
+    "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${remote}" "$depth"
+}
+
+# shell_scan_unwrap <depth> <word>... - the command a simple command really runs, read through what only runs another
+# command: the leading NAME=value assignments, the wrappers and shell keywords (sudo, env, timeout, nice, xargs, flock,
+# taskset, chroot, runuser, watch, then, do, if, !, ... with their own options and the values those options take), and
+# the commands that hand a script or a command of their own to be run (bash/sh/zsh/dash/ksh/su/runuser/script -c, eval,
+# env -S, watch, flock -c, sg, ssh, find -exec/-execdir/-ok/-okdir, ip netns exec). The words are the judge's own,
+# already unquoted. It sets SHELL_SCAN_CMD_INDEX to the index of the command word, or -1 when the simple command runs
+# no command of its own beyond the ones it handed on. Three seams, each optional (a no-op when unset):
+#   SHELL_SCAN_ASSIGNMENT_JUDGE <word>          each assignment word skipped before the command, in order (env's too);
+#   SHELL_SCAN_SCRIPT_JUDGE <script> <depth>    each string a shell runs as a script (a -c string, an eval argument,
+#                                               env -S, watch, flock -c, sg, a remote ssh command);
+#   SHELL_SCAN_EXEC_JUDGE <depth> <word>...     each command run as words of its own (find -exec, ip netns exec).
+# A judge that sets SHELL_SCAN_STOP_VAR's variable stops the reading of a find with several -exec.
+# [CySec] CWE-436 (Interpretation Conflict): one reading of what a wrapper runs, shared by every guard that judges a
+# command, so no guard reads a wrapper the others see through.
+shell_scan_unwrap() {
+    local _ssu_k=-1
+    _shell_scan_unwrap_body "$@"
+    SHELL_SCAN_CMD_INDEX=$_ssu_k
+}
+
+# _shell_scan_unwrap_body <depth> <word>... - the reading of shell_scan_unwrap; it sets the caller's _ssu_k (a judge it
+# calls may unwrap again, so the answer is set only once every judge has returned).
+_shell_scan_unwrap_body() {
+    local depth="$1"; shift
+    local -a a=("$@")
+    local k=0 n=$# cmd
+    # leading assignments
+    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do "${SHELL_SCAN_ASSIGNMENT_JUDGE:-:}" "${a[k]}"; k=$((k + 1)); done
+    # wrappers
+    while (( k < n )); do
+        cmd="${a[k]##*/}"
+        case "$cmd" in
+            sudo|doas|command|builtin|exec|nohup|time|nice|ionice|stdbuf|timeout|xargs|setsid|busybox|coproc|strace|parallel|fakeroot|pkexec|unbuffer|systemd-run|then|do|else|elif|if|while|until|'!')
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    # An option that takes the next word as its value (sudo -u root, xargs -I {}, timeout -s KILL).
+                    [[ "$cmd:${a[k]}" =~ $SHELL_SCAN_WRAPPER_VALUE_OPTION_RE ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                [ "$cmd" = timeout ] && (( k < n )) && [[ "${a[k]}" =~ ^[0-9.]+[smhd]?$ ]] && k=$((k + 1))
+                # [CySec] CWE-73: the assignments sudo and the shell skip before the command are skipped here too, so
+                # `sudo A=/git rm $x` is judged as the rm it runs, never as a tool named by an assignment's value.
+                if [[ "$cmd" =~ $SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE ]]; then
+                    while (( k < n )) && [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; do "${SHELL_SCAN_ASSIGNMENT_JUDGE:-:}" "${a[k]}"; k=$((k + 1)); done
+                fi ;;
+            chroot)
+                # chroot [--userspec u:g] [--groups g] <root> <command...>: the root is an operand, never the command.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^--(userspec|groups)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                k=$((k + 1)) ;;
+            taskset)
+                # taskset [options] <mask> <command...>, or taskset -c <cpu list> <command...>; -p acts on a process.
+                local listed=0
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^-[A-Za-z]*p|^--pid$ ]] && return 0
+                    [[ "${a[k]}" =~ ^(-[A-Za-z]*c|--cpu-list)$ ]] && { listed=1; k=$((k + 1)); }
+                    [[ "${a[k]}" =~ ^-[A-Za-z]*c.+|^--cpu-list= ]] && listed=1   # the list attached: -c0-3, --cpu-list=0-3
+                    k=$((k + 1))
+                done
+                # The mask is skipped only when it has a mask's shape (hex, with or without 0x): any other word stays
+                # judged as the command, so an unexpected form errs toward refusing.
+                (( ! listed )) && (( k < n )) && [[ "${a[k]}" =~ ^(0[xX])?[0-9a-fA-F]+$ ]] && k=$((k + 1)) ;;
+            runuser)
+                # runuser -u <user> [--] <command...>; the other form (runuser <user> -c '<command>') is read like su.
+                local w has_c=0
+                for w in "${a[@]:k+1}"; do [[ "$w" =~ ^(-[A-Za-z]*c[A-Za-z]*|--command(=.*)?)$ ]] && has_c=1; done
+                (( has_c )) && break
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]] && [ "${a[k]}" != -- ]; do
+                    [[ "${a[k]}" =~ ^(-[ugGsw]|--user|--group|--supp-group|--shell|--whitelist-environment)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                [ "${a[k]:-}" = -- ] && k=$((k + 1)) ;;
+            flock)
+                # flock [options] <file|fd> <command...>, or flock [options] <file> -c '<command>'.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^(-[wE]|--timeout|--wait|--conflict-exit-code)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                k=$((k + 1))   # the lock file or descriptor
+                if (( k < n )) && [[ "${a[k]}" =~ ^(-c|--command)$ ]]; then
+                    (( k + 1 < n )) && "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${a[k+1]}" "$depth"
+                    return 0
+                fi ;;
+            watch)
+                # watch joins its arguments into one script that a shell runs.
+                k=$((k + 1))
+                while (( k < n )) && [[ "${a[k]}" == -* ]]; do
+                    [[ "${a[k]}" =~ ^(-n|--interval|-q|--equexit)$ ]] && k=$((k + 1))
+                    k=$((k + 1))
+                done
+                local watched="${a[*]:k}"
+                "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${watched}" "$depth"
+                return 0 ;;
+            env)
+                k=$((k + 1))
+                while (( k < n )) && { [[ "${a[k]}" == -* ]] || [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]]; }; do
+                    if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]] || [[ "${a[k]}" =~ ^(-S.+|--split-string=.*)$ ]]; then
+                        # env -S '<command line>': the string is split into the command and its arguments.
+                        local split
+                        if [[ "${a[k]}" =~ ^(-S|--split-string)$ ]]; then split="${a[*]:k+1}"; else split="${a[k]#-S}"; split="${split#--split-string=} ${a[*]:k+1}"; fi
+                        "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${split}" "$depth"
+                        return 0
+                    fi
+                    # An option that takes the next word as its value (env -u NAME, env -C dir).
+                    [[ "${a[k]}" =~ ^(-u|-C|--unset|--chdir)$ ]] && k=$((k + 1))
+                    [[ "${a[k]}" =~ $SHELL_SCAN_ASSIGNMENT_RE ]] && "${SHELL_SCAN_ASSIGNMENT_JUDGE:-:}" "${a[k]}"; k=$((k + 1)); done ;;
+            *) break ;;
+        esac
+    done
+    (( k < n )) || return 0
+    cmd="${a[k]##*/}"
+    case "$cmd" in
+        bash|sh|zsh|dash|ksh|su|runuser|script)
+            local j script_at=-1
+            for (( j = k + 1; j < n; j++ )); do
+                if [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" == --command=* ]]; then
+                    local su_script="${a[j]#--command=}"
+                    "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${su_script}" "$depth"
+                    break
+                fi
+                if [[ "${a[j]}" =~ ^-[A-Za-z]*c[A-Za-z]*$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [ "${a[j]}" = --command ]; }; then
+                    script_at=$((j + 1))
+                    [ "${a[script_at]:-}" = -- ] && script_at=$((script_at + 1))
+                    break
+                fi
+                # An option that takes the next word as its value hides nothing: skip the value and read on
+                # (bash -o pipefail -c, an option cluster ending in o or O such as -euo pipefail, bash -O extglob -c,
+                # bash --rcfile f -c, su -s /bin/sh -c). A cluster holding c was read above as the -c itself.
+                if [[ "${a[j]}" =~ ^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$ ]] || { [[ "$cmd" =~ ^(su|runuser)$ ]] && [[ "${a[j]}" =~ ^(-[sgGuw]|--shell|--group|--supp-group|--user|--whitelist-environment)$ ]]; }; then
+                    j=$((j + 1)); continue
+                fi
+                [[ "${a[j]}" == [-+]* ]] && continue
+                [[ "$cmd" =~ ^(su|runuser)$ ]] && continue   # the user name
+                break
+            done
+            # The shell that runs the -c string expands every $ in it, single-quoted outside or not.
+            (( script_at >= 0 && script_at < n )) && "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${a[script_at]}" "$depth" ;;
+        eval)
+            local script="${a[*]:k+1}"
+            "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${script}" "$depth" ;;
+        find)
+            # -exec / -execdir / -ok / -okdir run the words up to ';' or '+' as a command of their own.
+            local j m
+            local -a exec_words
+            for (( j = k + 1; j < n; j++ )); do
+                case "${a[j]}" in -exec|-execdir|-ok|-okdir) ;; *) continue ;; esac
+                exec_words=()
+                for (( m = j + 1; m < n; m++ )); do
+                    case "${a[m]}" in ';'|'+') break ;; esac
+                    exec_words+=("${a[m]}")
+                done
+                (( ${#exec_words[@]} )) && "${SHELL_SCAN_EXEC_JUDGE:-:}" "$depth" "${exec_words[@]}"
+                _shell_scan_stopped && return 0
+                j=$m
+            done ;;
+        ssh)
+            _shell_scan_ssh "$depth" "${a[@]:k+1}" ;;
+        sg)
+            # sg [-] <group> -c '<command>', or sg [-] <group> <command words> (run by a shell).
+            local j=$((k + 1)) sg_script
+            [ "${a[j]:-}" = - ] && j=$((j + 1))
+            j=$((j + 1))   # the group
+            if [ "${a[j]:-}" = -c ]; then sg_script="${a[j+1]:-}"; else sg_script="${a[*]:j}"; fi
+            [ -n "$sg_script" ] && "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${sg_script}" "$depth" ;;
+        ip)
+            # ip netns exec <name> <command...>: the command runs in that network namespace.
+            if [ "${a[k+1]:-}" = netns ] && [ "${a[k+2]:-}" = exec ] && (( k + 4 < n )); then
+                "${SHELL_SCAN_EXEC_JUDGE:-:}" "$depth" "${a[@]:k+4}"
+            fi ;;
+        *) _ssu_k=$k ;;
+    esac
     return 0
 }

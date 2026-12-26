@@ -6,7 +6,10 @@
 set +e -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=resolve-agent-identity.sh
-. "$HERE/resolve-agent-identity.sh"
+. "$HERE/resolve-agent-identity.sh" || {
+    echo "gitlab-whoami: the Kyklos install is broken: cannot load $HERE/resolve-agent-identity.sh. Relaunch the container (or reinstall the plugin)." >&2
+    exit 1
+}
 
 if id="$(resolve_agent_identity)" && [ -n "$id" ]; then
     printf '%s\n' "$id"

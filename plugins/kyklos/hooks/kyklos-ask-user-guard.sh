@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# kyklos-ask-user-guard.sh (Kyklos) — PreToolUse(AskUserQuestion). Closes the loophole where the agent DEFERS to the
-# user by ASKING a question instead of deciding + acting — the Stop-hook continue-guard forbids an unmotivated pause,
-# but an AskUserQuestion bypasses it entirely. The standing directive is "prioritize autonomously, keep rolling", so
-# a question to the user is sanctioned ONLY for a genuine ALWAYS-STOP decision (external/public publish · destructive
-# GitLab admin · a push to a public-bound repo · a NEW blocking gate that applies to every project) or a hard blocker the agent truly
-# cannot self-resolve. Otherwise this BLOCKS the question and tells the agent to decide + keep working: the USER
-# intervenes proactively, the agent does not defer via questions.
+# kyklos-ask-user-guard.sh (Kyklos) — PreToolUse(AskUserQuestion). A question to the owner is asked on GitLab first,
+# on the story it concerns (`story ask` posts the note and blocks the story on it); the terminal question tool carries
+# only the owner-blocker line ("Blocked on you: ... <the asking note's link>?"), and only once every story it names is
+# blocked on that note. Every other question is refused with that route, an always-stop decision (a publish,
+# destructive GitLab administration, a public-bound push, a new blocking gate) included, so no decision exists only in
+# a terminal. It also closes the loophole where the agent DEFERS by asking instead of deciding: a prioritization or
+# preference question is refused with its own reason.
 #
 # FAIL-OPEN on any parse error (never wedge). Escape (one-shot): `bash hooks/lib/override-marker.sh set ask-user-ok <your-working-folder>`
 # in a SEPARATE prior step to allow the next single question. Disable entirely with KYKLOS_ASK_USER_GUARD=0.
 # Wired: PreToolUse, matcher AskUserQuestion.
 # [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
 # and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
+# The one route every refusal ends on (round-2 design note of the ask-on-GitLab change): the story ask command and
+# nothing else, so no refusal can name an override or invite a re-ask here. Every refusal below appends it.
+ASK_ROUTE="Ask it on its story: story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and blocks the story on it."
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
 . "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
 if ! command -v json_test >/dev/null 2>&1; then
@@ -42,7 +45,7 @@ ask_block() {
   exit 0
 }
 
-# The concatenated question + option text, lowercased — so an always-stop signal ANYWHERE in the prompt allows it.
+# The concatenated question + option text, lowercased, so a tell ANYWHERE in the prompt (question or option) is read.
 Q="$(printf '%s' "$INPUT" | jq -r '[(.tool_input.questions[]? | .question, (.options[]?.label // empty), (.options[]?.description // empty))] | join(" ")' 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
 [ -n "$Q" ] || exit 0   # cannot parse the questions -> fail-open (never block on uncertainty)
 
@@ -66,24 +69,22 @@ if ! { . "$_ask_here/lib/require-lib.sh" && require_lib "$_ask_here/lib/owner-bl
   fi
 elif ! { command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker "$Q"; } && ! owner_claim_verify "$_ask_raw"; then
   # (the owner-blocker form is judged below by owner_block_verify, which applies this same claim check)
-  ask_block "your question says something waits on the owner, and that claim does not hold now:${OWNER_CLAIM_REFUSAL} A claim is true only when each item it names is blocked on the owner on its asking note (story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and sets that block in one step) and the question links each asking note in full. Fix that, or remove the claim, then ask again."
+  ask_block "your question says something waits on the owner, and that claim does not hold now:${OWNER_CLAIM_REFUSAL} A claim is true only when each item it names is blocked on the owner on its asking note and the question links each asking note in full. ${ASK_ROUTE}"
 fi
 
 # [circumvention closed] A PRIORITIZATION / PREFERENCE question is a DISGUISED stop — "which should I do next", "in
 # what order", "your preference", "keep rolling through X or Y", "continue autonomous work or…". The standing
 # directive is that the AGENT decides the SEQUENCE (by dependency + efficiency) and keeps rolling; the user does not
-# rank the agent's queue. This is checked BEFORE (and OVERRIDES) the always-stop allow, because a prioritization
-# question that merely NAMES an always-stop task (…publish… as one option) is still a deferral, not an always-stop
-# AUTHORIZATION — that was the exact hole a real user hit. A genuine authorization is a DIRECT yes/no on ONE action
-# ("Should I publish X to nuget.org?" / "How should I proceed?" + a destructive option) and carries none of these
-# preference tells, so it still passes. Escape for a true edge case: the one-shot ask-user-ok marker above.
+# rank the agent's queue. A prioritization question
+# that merely NAMES an always-stop task (…publish… as one option) is a deferral, refused with its own reason. An
+# always-stop authorization passes here neither: it is asked on its story first, like every other question (below).
 if ! command -v ask_prohibited_prioritization >/dev/null 2>&1; then
   ask_block "the question detector (hooks/lib/ask-detect.sh) did not load, so no question can be judged (a broken install: reinstall or repin the kyklos plugin)."
 fi
 _ask_hit=1
 ask_prohibited_prioritization "$Q" && _ask_hit=0
 if [ "$_ask_hit" = 0 ]; then
-  reason="this reads as a PRIORITIZATION / PREFERENCE question (which task next · in what order · your preference · keep-rolling-or · continue-autonomous-or-pause) — a DISGUISED stop. Naming an always-stop task as one of the options does NOT make it an always-stop question. The standing directive: YOU decide the sequence by DEPENDENCY + EFFICIENCY and KEEP ROLLING; the user does not rank your queue and intervenes proactively. If you genuinely must AUTHORIZE a SINGLE always-stop ACTION, ask a DIRECT yes/no on THAT action (never a which/prefer/next/order choice), or bash ${OVERRIDE_MARKER_CLI} set ask-user-ok <your-working-folder> in a SEPARATE prior step."
+  reason="this reads as a PRIORITIZATION / PREFERENCE question (which task next · in what order · your preference · keep-rolling-or · continue-autonomous-or-pause) — a DISGUISED stop. Naming an always-stop task as one of the options does NOT make it an always-stop question. The standing directive: YOU decide the sequence by DEPENDENCY + EFFICIENCY and KEEP ROLLING; the user does not rank your queue and intervenes proactively. If you genuinely must have the owner AUTHORIZE a SINGLE always-stop ACTION: ${ASK_ROUTE}"
   reason="$(kyklos_json_escape "$reason")"
   ask_block "$reason"
 fi
@@ -105,16 +106,13 @@ if command -v ask_names_owner_blocker >/dev/null 2>&1 && ask_names_owner_blocker
   if owner_block_verify "$_ask_raw" "$_ask_tx" "$_ask_sid" "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; then
     exit 0
   fi
-  ask_block "your 'Blocked on you:' question was not accepted:${OWNER_BLOCK_REFUSAL} Fix that, then ask again."
+  ask_block "your 'Blocked on you:' question was not accepted:${OWNER_BLOCK_REFUSAL} ${ASK_ROUTE}"
 fi
 
-# Genuine ALWAYS-STOP / hard-blocker signals -> ALLOW the question.
-# (A phrase table that cannot be read allows none: the question is refused below, the stricter answer.)
-if kyklos_phrase_match always-stop-action "$Q"; then
-  exit 0
-fi
-
-reason="you are asking the user, but nothing here reads as a genuine ALWAYS-STOP decision (external/public publish, destructive GitLab admin, a public-bound push, or a NEW blocking gate that applies to every project) or an unresolvable hard blocker. The standing directive is PRIORITIZE AUTONOMOUSLY and KEEP ROLLING: decide it yourself and act — the user intervenes proactively, you do NOT defer via questions. If it TRULY is a blocker only the person can resolve, ask it in the owner-blocker form, which passes with no override: start the question with '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only the person can do, and why>' and end it with the question mark. For an always-stop decision you can also run: bash ${OVERRIDE_MARKER_CLI} set ask-user-ok <your-working-folder> in a SEPARATE prior step, then re-ask."
-# 3-step JSON escape (backslash, quote, flatten newlines) — same as the sibling guards.
-reason="$(kyklos_json_escape "$reason")"
+# Every other question is refused: a question to the owner is asked on GitLab first, on the story it concerns, with
+# `story ask`, which posts the note and blocks the story on it. An always-stop decision (a publish, destructive GitLab
+# administration, a public-bound push, a new blocking gate for every project) is no exception: it is asked the same
+# way, and the agent that must then stop asks here with the owner-blocker line above, which passes once its story is
+# blocked on that note. So no decision exists only in a terminal. [RiskMitigation RA-01]
+reason="a question to the owner is asked on GitLab first, never only here. ${ASK_ROUTE} An always-stop decision, such as a publish or a destructive GitLab change, is asked the same way. If you must then stop, end your turn, or ask here, with the line 'Blocked on you: <what only the owner can do, and why> <the full link of the asking note>?', which passes once the story is blocked on that note."
 ask_block "$reason"

@@ -35,10 +35,11 @@
 # [CySec] Fails closed (CWE-636): a request whose target, model or trunk cannot be read is refused, never guessed.
 
 _SMT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET=""
 # shellcheck source=/dev/null
-. "$_SMT_DIR/branch-trunk.sh"
+. "$_SMT_DIR/branch-trunk.sh" || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-${REQUIRE_LIB_PROBLEM:-cannot load $_SMT_DIR/branch-trunk.sh: the file is missing or failed to load}}"
 # shellcheck source=/dev/null
-command -v repo_workflow >/dev/null 2>&1 || . "$_SMT_DIR/repo-role.sh"
+command -v repo_workflow >/dev/null 2>&1 || . "$_SMT_DIR/repo-role.sh" || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-${REQUIRE_LIB_PROBLEM:-cannot load $_SMT_DIR/repo-role.sh: the file is missing or failed to load}}"
 
 STORY_MR_TARGET_OK_NAME=story-mr-target-ok
 # The bound of the one remote question (seconds).
@@ -138,3 +139,11 @@ _smt_declared_refusal() {
     fi
     _smt_aim_refusal "$src" "$choice" "$integ" "Branches named feature/* (story branches feature/story-<n>-<slug>) merge into $integ; $prod receives only a release/<version> promotion or a hotfix/* branch."
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET"
+    return 1
+fi

@@ -16,8 +16,12 @@ if [ "${1:-}" = "--ledger" ]; then
     echo "ledger: $(cut -f2 "$ledger" | wc -l | tr -d ' ') direct-token fallback(s) recorded"
     exit 1
 fi
-. "$(dirname "${BASH_SOURCE[0]}")/api-scope.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-api-base.sh"
+_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK=""
+. "$(dirname "${BASH_SOURCE[0]}")/api-scope.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/api-scope.sh: the file is missing or failed to load}}"
+. "$(dirname "${BASH_SOURCE[0]}")/gitlab-api-base.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-api-base.sh: the file is missing or failed to load}}"
+# A sibling did not load: this script is run, never sourced, so it answers the broken install itself, as the check that
+# could not run (exit 3), instead of going on into a function that is not there.
+[ -z "$_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK" ] || { echo "verdict: cannot check (a broken install: $_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK; reinstall or repin the kyklos plugin)"; exit 3; }
 state="$(api_scope_state)" || exit 2
 # A session with a bridge reads no token, so it needs no API base: the names are judged, the bridge doctor holds the scopes.
 api="$(gitlab_api_base 2>/dev/null)" || kyklos_bridge_session || { echo "verdict: cannot check (no GitLab API base is configured)"; exit 3; }

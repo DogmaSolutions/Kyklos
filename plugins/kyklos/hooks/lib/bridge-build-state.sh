@@ -23,10 +23,11 @@
 #          only ADD an accepted push, never remove one, and a failure to ask is never read as a green build.
 # [CySec] CWE-636 "Not Failing Securely": every doubt answers "not current". [RiskMitigation RA-03]
 
+_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE=""
 # shellcheck source=json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"
 # shellcheck source=bridge-mcp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/bridge-mcp.sh: the file is missing or failed to load}}"
 
 # bridge_root_in <host-root> <dir> -> the ancestor of <dir> (or <dir> itself) that is the bridge's host root <host-root>
 # seen from here: the one whose trailing folder names match the host path's the longest (case ignored; the host is
@@ -132,3 +133,11 @@ bridge_build_is_current() {
     bridge_mcp_is_error "$reply" && return 1
     printf '%s' "$reply" | json_test '.result.current == true and .result.head == $sha' --arg sha "$sha"
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE"
+    return 1
+fi

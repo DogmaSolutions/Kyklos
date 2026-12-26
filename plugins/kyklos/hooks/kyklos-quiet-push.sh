@@ -31,7 +31,7 @@ _QP_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # arm a request that never merges, and the bridge says so when the arm is asked for).
 . "$_QP_HERE/lib/push-refspec.sh" 2>/dev/null || exit 0
 declare -F push_option_values_all >/dev/null && declare -F push_reader_sees_push >/dev/null || exit 0
-. "$_QP_HERE/lib/control-switch.sh" 2>/dev/null || :
+. "$_QP_HERE/lib/control-switch.sh" 2>/dev/null || exit 0
 
 INPUT="$(cat 2>/dev/null || true)"
 [ -n "$INPUT" ] || exit 0

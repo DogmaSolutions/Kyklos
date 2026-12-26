@@ -19,14 +19,15 @@
 set -uo pipefail
 
 AM_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB=""
 # shellcheck source=/dev/null
-. "$AM_HERE/bridge-mcp.sh"
+. "$AM_HERE/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/bridge-mcp.sh: the file is missing or failed to load}}"
 # shellcheck source=/dev/null
-. "$AM_HERE/inbound-issues-fetch.sh"
+. "$AM_HERE/inbound-issues-fetch.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/inbound-issues-fetch.sh: the file is missing or failed to load}}"
 # the shared kyklos-version resolver: every coordination issue we create or change is stamped with the acting
 # `kyklos:version::<v>` label (the bridge applies it). Safe to double-source (guarded internally).
 # shellcheck source=/dev/null
-. "$AM_HERE/kyklos-version.sh"
+. "$AM_HERE/kyklos-version.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/kyklos-version.sh: the file is missing or failed to load}}"
 
 AM_MARKER="agent-comms"                                   # the positive coordination-issue marker label
 _AM_PID="${KYKLOS_ISSUES_PROJECT:-}"
@@ -160,3 +161,11 @@ am_reconcile() { _am_list coordination_reconcile "$@"; }
 # am_open_mine [project] -> EVERY open coordination issue addressed to us, regardless of who noted last, each marked
 # [awaiting-YOU], [replied-last] (the blind spot am_inbox hides) or [opened-by-you]. Report-only.
 am_open_mine() { _am_list coordination_open_mine "$@"; }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB"
+    return 1
+fi

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_STORY_ADOPTION=""
 # story-adoption.sh (Kyklos hook lib) - the SINGLE definition of "this GitLab issue is an ADOPTED story" for the shell side
 # (the bridge's twin is StoryAdoption.cs; both state the same four parts, and each suite tests them).
 #
@@ -11,7 +12,7 @@
 # A story missing any of them is ADOPTABLE: `story adopt` completes it. The story label alone was never adoption: a user
 # can create an issue with the label pre-applied, and every label-only check then waved it through.
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_STORY_ADOPTION="${_KYKLOS_LOAD_PROBLEM_STORY_ADOPTION:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 
 # story_issue_adoption_missing <issue-json> [story-label] -> prints what the story lacks to be adopted, one piece per line
 # in the order of the rule (nothing when it is adopted). Exit 1 when the issue carries no story label (it is no story at
@@ -51,3 +52,11 @@ story_issue_vocabulary() {
     [ -r "$here/story-adoption-vocabulary.jq" ] || { story_rule_unread story-adoption-vocabulary.jq; return; }
     printf '%s' "$1" | jq -r -L "$here" "include \"story-adoption-vocabulary\"; $2" 2>/dev/null
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_STORY_ADOPTION" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_STORY_ADOPTION"
+    return 1
+fi

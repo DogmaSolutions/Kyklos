@@ -16,8 +16,9 @@ _PR_PRINTERS=' echo printf true false : cat grep '
 
 # Directory of THIS lib, so the co-located `awk -f` program resolves whether the file is sourced or run.
 _PR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC=""
 # shellcheck source=git-cmd-detect.sh
-. "$_PR_DIR/git-cmd-detect.sh"   # _gtd_drop_message_text: heredoc bodies + message text are data, not the push
+. "$_PR_DIR/git-cmd-detect.sh" || _KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC="${_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC:-${REQUIRE_LIB_PROBLEM:-cannot load $_PR_DIR/git-cmd-detect.sh: the file is missing or failed to load}}"  # _gtd_drop_message_text: heredoc bodies + message text are data, not the push
 
 # push_positionals <push-cmd> — emit the positional args (remote, then refspec(s)) one per line, in order, after
 # the `push` subcommand, skipping options and any value they consume. Word-split on whitespace (git remotes/
@@ -242,3 +243,11 @@ push_option_values_all() {
 push_reader_sees_push() {
     push_option_values_all "$1" | grep -cx '@@push' >/dev/null
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC"
+    return 1
+fi

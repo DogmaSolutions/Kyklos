@@ -38,8 +38,9 @@
 # protection the agent loosened by a route no static reading foresaw is restored, never left in place silently.
 
 _AFS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT=""
 # shellcheck source=lib/standards-env.sh
-. "$_AFS_LIB_DIR/standards-env.sh"
+. "$_AFS_LIB_DIR/standards-env.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT:-${REQUIRE_LIB_PROBLEM:-cannot load $_AFS_LIB_DIR/standards-env.sh: the file is missing or failed to load}}"
 
 _afs_root() { printf '%s/ask-first/baseline' "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; }
 
@@ -242,3 +243,11 @@ af_baseline_restore() {
     done < <(_afs_each_changed "$1")
     return 0
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT"
+    return 1
+fi

@@ -153,6 +153,15 @@ flowchart TD
   review never saw). A commit on top of the reviewed head is still late, and an answer the remote cannot give refuses.
   A review without the line keeps the time rule. A line that starts with the label but goes on in words (prose about the
   head inside a finding) is not a head line.
+- **A review of the merged result.** Once a merge request of the story's own branch has merged, the review may name a
+  trunk commit as its reviewed head: a commit the trunk holds that contains the commit where that merge request landed
+  (its merge or squash commit, or its own head when it merged by fast-forward). Only a merge request whose source branch
+  names the story counts, and it is looked for among the newest 500 merged into that trunk: work that reached the trunk
+  through another branch (a hotfix branch, say) or that merged before those 500 gets no such cover. Such a review saw the story's change together with the trunk it merged into, which is
+  the result the policy asks to prove, and no merge request head can show it. It counts as a review of the delivered
+  work it contains, and the items its report names as checked keep that cover when the proof draft runs again. A trunk
+  commit from before that merge, or one that does not contain the delivered work, vouches for nothing; when the remote
+  cannot tell, the review lends no cover until it can.
 - **The tests the review asked to keep** need no new review. A report that names its reviewed head lists the reviewer's new
   tests under `### New adversarial tests`. A later commit that only adds tests of that list counts as reviewed when all of
   this holds:

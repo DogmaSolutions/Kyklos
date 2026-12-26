@@ -52,7 +52,8 @@
 #   unset  = refuse: exit non-zero telling the caller to set BUILD_EXECUTION first (no default).
 # shellcheck source=lib/json-answer.sh
 . "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN=""
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN="${_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 set +e -uo pipefail
 
 # Exit status contract: 0 ONLY when a green record of HEAD exists (written, or kept). [CySec] Mitigates CWE-636 "Not Failing Securely": every
@@ -69,11 +70,11 @@ _record_slnx_green_on_exit() {
 trap _record_slnx_green_on_exit EXIT
 
 # shellcheck source=bridge-mcp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN="${_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/bridge-mcp.sh: the file is missing or failed to load}}"
 # shellcheck source=bridge-build-state.sh
-. "$(dirname "${BASH_SOURCE[0]}")/bridge-build-state.sh"   # bridge_tree_args: the folder argument of one solution (shared with the push check)
+. "$(dirname "${BASH_SOURCE[0]}")/bridge-build-state.sh" || _KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN="${_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/bridge-build-state.sh: the file is missing or failed to load}}"  # bridge_tree_args: the folder argument of one solution (shared with the push check)
 # shellcheck source=slnx-solutions.sh
-. "$(dirname "${BASH_SOURCE[0]}")/slnx-solutions.sh"   # slnx_list/slnx_marker_path: the key the guard reads
+. "$(dirname "${BASH_SOURCE[0]}")/slnx-solutions.sh" || _KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN="${_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/slnx-solutions.sh: the file is missing or failed to load}}"  # slnx_list/slnx_marker_path: the key the guard reads
 
 # How often a pending bridge build is polled, and how long the recorder waits for it overall (seconds). Overridable
 # (the tests shrink them); the defaults keep it to one call per minute for up to an hour.
@@ -86,7 +87,13 @@ POLL_ERRORS="${RECORD_SLNX_GREEN_POLL_ERRORS:-3}"
 STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"
 
 # shellcheck source=build-execution.sh
-. "$(dirname "${BASH_SOURCE[0]}")/build-execution.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/build-execution.sh" || _KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN="${_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/build-execution.sh: the file is missing or failed to load}}"
+# A sibling did not load: this script is run, never sourced, so it stops here naming the missing file, with nothing
+# recorded (exit 8), instead of going on into a function that is not there.
+if [ -n "$_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN" ]; then
+    echo "record-slnx-green: a broken install: $_KYKLOS_LOAD_PROBLEM_RECORD_SLNX_GREEN; nothing recorded. Reinstall or repin the kyklos plugin." >&2
+    exit 8
+fi
 
 # read_build_execution — the BUILD_EXECUTION knob (bridge|local; NO default), read by the shared reader: the session's
 # environment first, then $CLAUDE_PROJECT_DIR/.claude/standards.env. Prints the normalised value (or empty when

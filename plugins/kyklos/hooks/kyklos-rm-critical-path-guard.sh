@@ -89,7 +89,7 @@ fi
 cat >&2 <<EOF
 [kyklos] rm critical-path guard: REFUSED - $RMC_REASON.
 Claude Code stops every rm/rmdir on a critical path for an approval nobody gives in an unattended session (it waits two minutes, then denies; after three denials it denies all at once). Rewrite the command in a safe form:
-  - a git worktree: git worktree remove --force <literal path>, then git worktree prune;
+  - a git worktree: git worktree remove --force <literal path> (it also drops the worktree's record, even when its folder is gone);
   - one literal, full path per call (rm -rf /tmp/work/build), never a glob, a trailing slash, "." or "..";
   - a variable: "\${D:?}/name" (the :? stops on an empty D), never "\$D", "\$D/name", "\$D"/* or "\$D"/;
   - a command substitution: run it first, then remove the literal paths it printed.

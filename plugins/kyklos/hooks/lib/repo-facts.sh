@@ -29,8 +29,9 @@
 # sourced, so a repository the agent merely touches cannot run code in the collector.
 
 _RF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_REPO_FACTS=""
 # shellcheck source=/dev/null
-. "$_RF_DIR/repo-role.sh"
+. "$_RF_DIR/repo-role.sh" || _KYKLOS_LOAD_PROBLEM_REPO_FACTS="${_KYKLOS_LOAD_PROBLEM_REPO_FACTS:-${REQUIRE_LIB_PROBLEM:-cannot load $_RF_DIR/repo-role.sh: the file is missing or failed to load}}"
 
 REPO_FACTS_TTL_SECONDS="${REPO_FACTS_TTL_SECONDS:-60}"
 
@@ -126,5 +127,19 @@ repo_facts() {
 }
 
 if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
+    # Run as a command on a broken install: say so and stop before doing anything; the library's own answer below
+    # (return 1 to its loader) cannot end a script run with bash.
+    if [ -n "$_KYKLOS_LOAD_PROBLEM_REPO_FACTS" ]; then
+        echo "repo-facts: a broken install: $_KYKLOS_LOAD_PROBLEM_REPO_FACTS. Nothing was done; reinstall or repin the kyklos plugin." >&2
+        exit 9
+    fi
     repo_facts "$@"
+fi
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_REPO_FACTS" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_REPO_FACTS"
+    return 1
 fi

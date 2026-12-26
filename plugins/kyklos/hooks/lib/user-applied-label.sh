@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL=""
 # user-applied-label.sh — shared authorization check: was a given issue label's CURRENT state set by a GitLab user
 # OTHER than THIS agent? It is sourced by the guards that grant a label-keyed leniency the agent MUST NOT grant to
 # itself (the owner-label names are fixed in lib/owner-labels.sh). The leniency is honored ONLY on positive proof of
@@ -21,13 +22,13 @@
 # by KYKLOS_ISSUES_TOKEN_ENV only as the logged fallback for a bridge without the verb (dereferenced in-place —
 # never on argv, never logged; [CySec] CWE-522). Test seam: KYKLOS_LABEL_EVENTS_TEST — a JSON object keyed "<project>#<iid>" ->
 # the events array, so the authorship logic is exercised WITHOUT a network round-trip.
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh"   # gitlab_curl / gitlab_token_present: the token never leaves the helper
-. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh"   # coordination_read: the bridge reads the events with its own token
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-paged.sh"   # gitlab_paged_walk: the one rule for reading a whole list
+. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
+. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/coordination-read.sh: the file is missing or failed to load}}"  # coordination_read: the bridge reads the events with its own token
+. "$(dirname "${BASH_SOURCE[0]}")/gitlab-paged.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-paged.sh: the file is missing or failed to load}}"  # gitlab_paged_walk: the one rule for reading a whole list
 
 _ual_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=resolve-agent-identity.sh
-. "$_ual_here/resolve-agent-identity.sh"
+. "$_ual_here/resolve-agent-identity.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load $_ual_here/resolve-agent-identity.sh: the file is missing or failed to load}}"
 
 # label_events "<project_id>" "<iid>" -> the issue's resource_label_events JSON array (empty string on any error /
 # when GitLab is not configured). Honors the KYKLOS_LABEL_EVENTS_TEST seam.
@@ -132,3 +133,11 @@ override_user_applied() {   # $1=command-or-branch  $2=override-label
     [ -n "$iid" ] || return 1
     label_user_applied "$pid" "$iid" "$lbl"
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL"
+    return 1
+fi

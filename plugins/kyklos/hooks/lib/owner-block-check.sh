@@ -67,6 +67,10 @@ _OWNER_BLOCK_HERE="$(cd "$_OWNER_BLOCK_HERE" && pwd)"
 # rulebook; a missing rulebook stops the caller by name, so the check never reads links with a stale copy.
 # shellcheck source=rulebook.sh
 . "$_OWNER_BLOCK_HERE/rulebook.sh" || return 2
+# The one reader of the session record: one unreadable line is skipped, never the end of the read, and a missing reader
+# stops the caller by name (the record would otherwise read as holding nothing).
+# shellcheck source=session-record.sh
+. "$_OWNER_BLOCK_HERE/session-record.sh" || return 2
 
 # The label of a story blocked on the user, as the bridge's block verb sets it.
 readonly OWNER_BLOCK_STATUS_LABEL="status::blocked-on-user"
@@ -275,7 +279,7 @@ owner_block_fresh_reads() {
     if [ -z "$transcript" ] || [ ! -r "$transcript" ]; then
         printf '%s' "$items" | jq -r '.[] | "\(.iid)\t\(.proj)\tnone\t0"'; return 0
     fi
-    tail -n 3000 -- "$transcript" 2>/dev/null | jq -rs --argjson items "$items" --arg home "$home" '
+    session_record_entries "$transcript" lines 3000 | jq -rs --argjson items "$items" --arg home "$home" '
         def pm($a; $b): ($a | ascii_downcase) as $x | ($b | ascii_downcase) as $y
             | $x != "" and $y != "" and ($x == $y or ($x | endswith("/" + $y)) or ($y | endswith("/" + $x)));
         def text_of: if type == "string" then . elif type == "array" then ([.[]? | select(type == "object") | .text // empty] | join("\n")) else "" end;
@@ -486,7 +490,7 @@ owner_claim_verify() {
 _owner_block_stop_outcome() {
     local mid="$1" transcript="$2"
     [ -n "$mid" ] && [ -n "$transcript" ] && [ -r "$transcript" ] || { printf 'ended'; return 0; }
-    tail -n 3000 -- "$transcript" 2>/dev/null | jq -rs --arg m "$mid" '
+    session_record_entries "$transcript" lines 3000 | jq -rs --arg m "$mid" '
         def text_of: if type == "string" then . elif type == "array" then ([.[]? | select(type == "object") | .text // empty] | join("\n")) else "" end;
         [.[] | select(type == "object" and (.type == "assistant" or .type == "user"))] as $e
         | ([range(0; $e | length) | select($e[.].type == "assistant" and (($e[.].message.id // $e[.].uuid // "") == $m))] | last) as $i
@@ -521,7 +525,7 @@ _owner_block_reminder_check() {
         OWNER_BLOCK_REFUSAL=" the reminder record ${file} is a link, so a repeat could not be told apart."
         return 1
     fi
-    mid="$(tail -n 800 -- "$transcript" 2>/dev/null | jq -rc 'select(.type == "assistant") | (.message.id // .uuid // "")' 2>/dev/null | tail -n 1)"
+    mid="$(session_record_entries "$transcript" lines 800 | jq -rc 'select(.type == "assistant") | (.message.id // .uuid // "")' 2>/dev/null | tail -n 1)"
     if [ -f "$file" ]; then
         while IFS= read -r line; do
             kind="$(printf '%s' "$line" | cut -f1)"; at="$(wake_int "$(printf '%s' "$line" | cut -f2)" "")"; psig="$(printf '%s' "$line" | cut -f3)"

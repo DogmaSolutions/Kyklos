@@ -33,9 +33,10 @@
 # of the trunk that changed none of the covered files) must not need the owner again, so a spent override holds for as
 # long as the covered content is the same; any change to it ends the hold.
 
+_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER=""
 # The command a guard's message shows for setting an override (an absolute path, so it can be pasted as-is).
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER="${_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 OVERRIDE_MARKER_CLI="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/override-marker.sh"
 
 # The agent identity of the session's own (main) agent: its hook input carries no agent_id.
@@ -221,6 +222,12 @@ override_hold_admits() {
 
 # CLI
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    # Run as a command on a broken install: say so and stop before doing anything; the library's own answer below
+    # (return 1 to its loader) cannot end a script run with bash.
+    if [ -n "$_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER" ]; then
+        echo "override-marker: a broken install: $_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER. Nothing was done; reinstall or repin the kyklos plugin." >&2
+        exit 9
+    fi
     set +e +u +o pipefail   # run as a command: declare the options, never inherit them from an exported SHELLOPTS
     case "${1:-}" in
         set)
@@ -235,4 +242,12 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
             ;;
         *) echo "usage: override-marker.sh set <name> <repo-dir|global>" >&2; exit 2 ;;
     esac
+fi
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER"
+    return 1
 fi

@@ -27,8 +27,9 @@
 # [CySec] CWE-184 (Incomplete List of Disallowed Inputs): a call moved into a script the command runs is still judged.
 SCRIPT_READER_MAX_BYTES=65536
 SCRIPT_READER_MAX_FILES=8
+_KYKLOS_LOAD_PROBLEM_SCRIPT_READER=""
 # shellcheck source=shell-scan.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shell-scan.sh"   # SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shell-scan.sh" || _KYKLOS_LOAD_PROBLEM_SCRIPT_READER="${_KYKLOS_LOAD_PROBLEM_SCRIPT_READER:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/shell-scan.sh: the file is missing or failed to load}}"  # SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
 
 # _script_reader_wanted <file> -> rc 0 when the file is a readable regular text file the agent may have written. Only a
 # file its repository tracks and that is the same as at the fork point of HEAD with the remote trunk (origin/develop,
@@ -149,3 +150,11 @@ script_reader_text() {
         printf '\n'
     done
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_SCRIPT_READER" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_SCRIPT_READER"
+    return 1
+fi

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_REFS_RULE=""
 # refs-rule.sh -- one branch, one item: the `Refs:` trailers of a branch's commits name one work item, so the file set a
 # story's merge request carries is the story's own (the coverage token and the close read that merge request).
 #   - On a story branch (`.../story-<N>-...`) every `Refs:` trailer names N: a commit citing another item belongs on that
@@ -12,7 +13,7 @@
 # a list of items, a remark after it never read for numbers, `group/project#N` own or foreign by its project path.
 # Sourced; needs git-cmd-detect.sh (story_num_from_branch).
 # shellcheck source=refs-footer.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" 2>/dev/null
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" 2>/dev/null || _KYKLOS_LOAD_PROBLEM_REFS_RULE="${_KYKLOS_LOAD_PROBLEM_REFS_RULE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/refs-footer.sh: the file is missing or failed to load}}"
 
 # refs_rule_numbers MESSAGE [OWN] [command] -> the items the `Refs:` footers of MESSAGE cite (refs_footer_cited), one per
 # line, sorted, unique: `N` for an item of the story's own project (OWN is its project path), `group/project#N` for
@@ -166,3 +167,11 @@ refs_rule_branch_finding() {
     done < <(_refs_rule_own_commits "$repo" "$base")
     return 0
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_REFS_RULE" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_REFS_RULE"
+    return 1
+fi

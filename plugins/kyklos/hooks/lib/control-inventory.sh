@@ -19,8 +19,9 @@
 # code actually reads, so a forgotten entry cannot leave a gate unwatched.
 
 _CI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY=""
 # shellcheck source=lib/control-switch.sh
-. "$_CI_LIB_DIR/control-switch.sh"
+. "$_CI_LIB_DIR/control-switch.sh" || _KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY="${_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_LIB_DIR/control-switch.sh: the file is missing or failed to load}}"
 
 declare -gA _CONTROL_INVENTORY_DEFAULTS=()
 CONTROL_INVENTORY_CONTROLS=""
@@ -72,3 +73,11 @@ control_inventory_loosens() {
     esac
     return 1
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY"
+    return 1
+fi

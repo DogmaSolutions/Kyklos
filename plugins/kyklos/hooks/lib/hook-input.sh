@@ -13,8 +13,13 @@
 #                                   nothing printed otherwise. A guard calls `hook_input_refuse_json "$INPUT" && exit 0`.
 
 HOOK_INPUT_REASON=""
-# shellcheck source=/dev/null
-. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh"
+# The escaper of the refusal text. A failed load is remembered and reported when this file ends (below), after the
+# functions are defined, so a guard loading through guard_load / require_lib refuses naming the missing file, and a
+# guard that still loads this file bare keeps the functions it calls.
+_HOOK_INPUT_LOAD_PROBLEM=""
+# shellcheck source=json-escape.sh
+. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null \
+  || _HOOK_INPUT_LOAD_PROBLEM="cannot load $(dirname "${BASH_SOURCE[0]}")/json-escape.sh: the file is missing or failed to load"
 
 # [CySec] CWE-636 (not failing securely), CWE-20 (improper input validation): an unreadable hook input is refused,
 # never judged from its raw text.
@@ -36,7 +41,15 @@ hook_input_refuse_json() {
     local guard reason
     guard="$(basename "${0:-hook}")"
     reason="BLOCKED (${guard}): ${HOOK_INPUT_REASON}. A guard that cannot read its input does not let it through. Run the command again; if this repeats, the hook input is damaged before it reaches the guard (report it with this text)."
-    reason="$(kyklos_json_escape "$reason")"
+    if declare -F kyklos_json_escape >/dev/null; then reason="$(kyklos_json_escape "$reason")"
+    else reason="$(printf '%s' "$reason" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"; fi   # the escaper did not load
     printf '{"decision":"block","reason":"%s"}\n' "$reason"
     return 0
 }
+
+# A library this file needs did not load: report it to the loader (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_HOOK_INPUT_LOAD_PROBLEM" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_HOOK_INPUT_LOAD_PROBLEM"
+    return 1
+fi

@@ -95,6 +95,19 @@ one line for each requirement, numbered `CT1`, `CT2` and so on:
 Write the class in capitals and only node ids after it, separated by commas. A requirement may have several lines. Say the
 rest in your own words: a section that repeats 12 or more words in a row of a node's text is refused.
 
+Write `standing:` in the graph's own words for today, as `contract_check_overrides` answers it (`in force`, `waived by
+<node>`, `superseded by <node>`, `amended by <node>`), naming the node that gives it; a line that cites a node not simply in force must carry one. A line that cites a waived node also
+gives the waiver's condition a verdict (`no violation:`, `conditional risk:` or `hard violation:`), whatever its class. Cite
+the successor of a superseded node, and no `draft`, `expired` or `not_yet_in_force` node, in an `IS` or `PART`. Classify
+every direct neighbour of a node an `IS` or `PART` cites, in a line of its own or in the standing that names it.
+
+The proof draft checks these lines against the graph and shows what differs, with the Contract row's metrics as the
+bridge computes them (`Classified`, `Cited`, `Unresolved`, `Neighbours`, `Dispositioned`, `GraphRevision`). While the
+story's Proof Discipline says `Checks the cited contract nodes: off` (the default) this is advice, and `proof_set` shows
+the metrics that differ without refusing them. Set it to `on` and the
+close refuses each difference, and a PROVEN Contract row must carry those metrics as the bridge computes them; only an
+owner can set it back to `off`.
+
 ## The verdict
 
 Outside a story, write five lists; an empty list is written as `none`.

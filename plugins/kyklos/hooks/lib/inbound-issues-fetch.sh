@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH=""
 # inbound-issues-fetch.sh — the ONE shared "who is waiting on us?" query, sourced by every inbound-issues
 # trigger so they all run identical logic: kyklos-inbound-issues-guard.sh (all modes, see its header),
 # kyklos-inbound-monitor-init.sh and lib/agent-msg-lib.sh.
@@ -30,10 +31,10 @@
 #
 # bash + curl + jq only. No side effects on source (defines functions); the query runs only when called.
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 _INBOUND_LIB_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=bridge-mcp.sh
-. "$_INBOUND_LIB_HERE/bridge-mcp.sh"
+. "$_INBOUND_LIB_HERE/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-${REQUIRE_LIB_PROBLEM:-cannot load $_INBOUND_LIB_HERE/bridge-mcp.sh: the file is missing or failed to load}}"
 
 # Populated by inbound_issues_collect.
 INBOUND_LINES=""
@@ -96,3 +97,11 @@ inbound_issues_collect() {
 inbound_issues_marker_key() {
     printf '%s' "$1" | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/[^0-9: ]//g' | tr -s ' ' | tr ' :' '_-'
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH"
+    return 1
+fi

@@ -583,6 +583,7 @@ The checks and their switches:
 |---|---|---|
 | **Source control** | | |
 | `KYKLOS_REQUIRE_REFS` | the `Refs: #<id>` footer on every commit (only for a repository with no tracker) | on (`1`) |
+| `KYKLOS_TRIAGE_REFS` | the refusal of a new commit that cites a triage list, or is made on a story branch numbered after one ([Commit blocked: triage buffer](TROUBLESHOOTING.md#commit-blocked-triage-buffer)) | on |
 | `KYKLOS_STORY_FIRST` | the refusal of a `feature/*` commit not linked to a story | on |
 | `KYKLOS_REPO_MODEL_REQUIRED` | the refusal of a branch or commit in a repository that declares no [topology](TOPOLOGIES.md) | on |
 | `KYKLOS_MR_AUTOMERGE` | the rule that a story merge request is created armed and never merged by hand | on |
@@ -626,6 +627,7 @@ The checks and their switches:
 | **Safety** | | |
 | `KYKLOS_RM_CRITICAL_PATH_GUARD` | the immediate refusal of an `rm` on a critical path or on a path that expands a shell variable without the `:?` guard | on |
 | `KYKLOS_PIPED_SCRIPT_GUARD` | the refusal of a download piped into an interpreter | on |
+| `KYKLOS_SHARED_REPO_STATE_GUARD` | the refusal of a command that takes from, or rewrites, a list every worktree of a repository shares, when the repository has more than one worktree: a `git stash pop`, `apply`, `drop` or `branch <name>` in any form other than the safe ones (the options `--index`, `-q`, `--quiet`, and exactly one literal older entry, `stash@{N}` or `N` with N at least 1): no entry, `stash@{0}`, `refs/stash`, `stash@{now}`, another option, `--` or a computed entry (each git call is judged in the repository it acts on, from the folder the shell runs it in; a folder or repository the check cannot tell, such as after `cd -` or an `export GIT_DIR=...`, is refused), a `git stash clear` and a `git worktree prune`. Three values: `block` refuses it, `nudge` only warns and lets the command run, `off` says nothing and leaves an audit record | `block` |
 | `KYKLOS_TEST_RUN_BOUND_GUARD` | the refusal of a test run started from the shell without a `timeout <limit>` (the refusal shows the corrected command; the limit is `KYKLOS_TEST_RUN_LIMIT`, default `60m`) | on |
 | `KYKLOS_TEST_HOST_REAPER` | ending, at every end of turn, the test hosts without a `timeout` of their own (of at most 2 hours, not yet spent) that have run longer than `KYKLOS_TEST_RUN_LIMIT`, each reported with its command and its starter | on |
 | `KYKLOS_BORDER_CONTROL` | the refusal of internal references written into another repository (the refusal of private tracker identifiers in a repository shaped like a source clone stays on: it cannot be switched off). Not a switch, and narrower: a repository whose `.claude/standards.env` names its disclosure scan's reviewed allow list in `KYKLOS_DISCLOSURE_ALLOW_LIST` (a path relative to its root) has the lines that list admits written without a refusal, so the write check and the scan agree | on |

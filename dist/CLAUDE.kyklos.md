@@ -27,7 +27,8 @@ replacing the text does not switch the hook off.
 - **"It builds" ≠ "it passes".** After any change, run at least the related tests.
 <!-- kyklos:rule tier0.no-unexplained-failures -->
 - **No unexplained failures.** A failure you introduced is yours to fix, whenever it appeared. A genuine pre-existing
-  failure in code you don't own is root-caused and reported to its owner, never hidden (`git stash` is for diagnosis).
+  failure in code you don't own is root-caused and reported to its owner, never hidden (`git stash` is for diagnosis,
+  in your own worktree only).
 <!-- kyklos:rule tier0.no-infra-disclosure -->
 - **No infra disclosure in public-bound repos.** No IPs, internal hostnames, network topology, runner or CI internals,
   account names or secret locations in the code, files or commit messages of a repo that is or may become public.
@@ -120,8 +121,10 @@ replacing the text does not switch the hook off.
   Write the subject as the sentence a user reads.
   **Refs footer:** every commit ends with `Refs: #<id>` (exactly `Refs: #<N>` on `feature/story-<N>-…`); a repo with
   no tracker opts out with `KYKLOS_REQUIRE_REFS=0`. **One branch, one item:** a story branch cites only its story; any
-  other branch only the item its earlier commits cite, never a story. A commit already in the history is never refused
-  at push, arm, settle or close (`kyklos-commit-message-guard`).
+  other branch only the item its earlier commits cite, never a story. **No fix on a triage list:** a new commit never
+  cites a triage list, nor sits on a story branch numbered after one; the fix goes to a story for its class
+  (`KYKLOS_TRIAGE_REFS=off` turns it off). A commit already in the history is never refused at push, arm, settle or
+  close (`kyklos-commit-message-guard`).
 
 <!-- kyklos:rule topologies -->
 ## Project structure — the four project topologies (companion / nested model)

@@ -62,7 +62,8 @@ There is no bash fallback and no environment switch that turns a bridge rule off
 
 The container-side settings (the GitLab API base and your inbox scope) are listed in the header of
 `hooks/lib/inbound-issues-fetch.sh`; the bridge's `Coordination` settings (GitLab address, token name, agent aliases)
-are in `bridge/README.md`, section "Coordination (agent-to-agent mailbox)".
+are in the bridge's verb reference, `bridge/docs/verbs/coordination.md` in the Kyklos source, section "Coordination
+(agent-to-agent mailbox)".
 
 ## Routing convention
 

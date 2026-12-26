@@ -30,13 +30,39 @@
 # (`story close`, the close guard, the bridge's story_close).
 #
 # No-op when Stories/ does not exist. Honors stop_hook_active so it can never wedge a Stop loop.
-# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
-# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+# _spg_pass_broken_install <what did not load> [detail] -> a broken install never holds the agent: the stop
+# passes, with one loud line (stderr and a systemMessage to the person) naming the missing file and the help link.
+# Never a silent pass. Defined before the first library is read, so it needs none: the help link and the escaper are
+# read here; without the escaper the person is still told, in a fixed sentence, and stderr names the file.
+# [CySec] CWE-636
+_spg_pass_broken_install() {
+    local msg="story-proof guard: $1 did not load${2:+ ($2)} (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container." help
+    help="$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_line broken-install)"   # sibling-load-ok: without it the help link is left out, and the message still names the file
+    msg="$msg${help:+ $help}"
+    printf '[kyklos] %s\n' "$msg" >&2
+    . "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null   # sibling-load-ok: the next line falls back to a fixed sentence when it did not load
+    if command -v kyklos_json_escape >/dev/null 2>&1; then
+        printf '{"systemMessage":"%s"}\n' "$(kyklos_json_escape "[kyklos] $msg")"
+    else
+        printf '{"systemMessage":"[kyklos] a library of this guard did not load (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container."}\n'
+    fi
     exit 0
+}
+# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
+# and fall into a fail-open path unseen, so without it the hook names the missing file and lets the stop through
+# loudly (a broken install never holds the agent; it is never a silent pass). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
+. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v json_test >/dev/null 2>&1; then
+    _spg_pass_broken_install "the JSON reader hooks/lib/json-answer.sh"
+fi
+# The one reader of the session record (lib/session-record.sh, raw bytes under LC_ALL=C): a cut character or a NUL never
+# hides a line. Without it the record cannot be read, so the hook refuses by name (a broken install) instead of judging
+# a proof it cannot see: it names the missing file and lets the stop through loudly (a broken install never holds
+# the agent). [CySec] CWE-636
+. "$(dirname "${BASH_SOURCE[0]}")/lib/session-record.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
+if ! command -v session_record_read >/dev/null 2>&1 || ! command -v session_record_entries >/dev/null 2>&1; then
+    _spg_pass_broken_install "the session-record reader hooks/lib/session-record.sh"
 fi
 set -e +u -o pipefail
 
@@ -167,11 +193,11 @@ _proof_shown_in_transcript() {
     local id="$1" tf="$2" kind="${3:-}" recent canon
     [ -n "$id" ] || return 2
     [ -n "$tf" ] && [ -f "$tf" ] || return 2
-    recent="$(tail -c 400000 "$tf" 2>/dev/null | tr -d '\r')" || recent=""
+    recent="$(session_record_read "$tf" bytes 400000 | tr -d '\r')" || recent=""
     # the demanded row set is the STORY'S KIND'S canonical set — an analysis/documentation story's
     # (correctly) reduced table must satisfy the shown-check, and a development table is still demanded in full.
     canon="$(proof_canonical_dimensions "$kind" 2>/dev/null || true)"
-    printf '%s' "$recent" | awk -v id="$id" -v canon="$canon" -v win_sz="$_SHOWN_TABLE_WIN" -f "$_PSG_LIB_DIR/proof-shown-detect.awk"
+    printf '%s' "$recent" | LC_ALL=C awk -v id="$id" -v canon="$canon" -v win_sz="$_SHOWN_TABLE_WIN" -f "$_PSG_LIB_DIR/proof-shown-detect.awk"
 }
 
 # Story-backend awareness. The rich checks below read on-disk story FOLDERS (tasks.md `## Proof`, requirements.md
@@ -248,7 +274,7 @@ if [ "${STORY_BACKEND:-local}" = gitlab ]; then
           case "$_sts" in ''|*[!0-9]*) _ss=0 ;; *) _ss="$_sts" ;; esac
           [ "${_ss:-0}" -gt $((_n + _skew)) ] && _ss=0
           if [ "${_ss:-0}" -le 0 ] && [ -n "${_TPATH:-}" ] && [ -f "$_TPATH" ]; then
-              _sts="$(head -n 50 "$_TPATH" 2>/dev/null | jq -r 'select(.timestamp) | .timestamp' 2>/dev/null | head -1 || true)"
+              _sts="$(session_record_entries "$_TPATH" first 50 | jq -r 'select(.timestamp) | .timestamp' 2>/dev/null | head -1 || true)"
               _ss="$(_psg_epoch "$_sts")"   # no timestamp in the transcript: unknown (0), the window above stands alone
               [ "${_ss:-0}" -gt $((_n + _skew)) ] && _ss=0
           fi
@@ -605,7 +631,7 @@ _close_is_recent() {
     [ -n "$(git -C "$PROJECT_DIR" status --porcelain -- "$_t" 2>/dev/null)" ] && return 0   # uncommitted this-session close
     _tp="$(printf '%s' "$INPUT" | sed -nE 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -1)" || _tp=""
     [ -n "$_tp" ] && [ -f "$_tp" ] || return 1
-    _sess="$(head -n 1 "$_tp" 2>/dev/null | jq -r '.timestamp // empty' 2>/dev/null || true)"
+    _sess="$(session_record_entries "$_tp" first 1 | jq -r '.timestamp // empty' 2>/dev/null || true)"
     _ci="$(git -C "$PROJECT_DIR" log -1 --format=%cI -- "$_t" 2>/dev/null || true)"
     _ss="$(_psg_epoch "$_sess")"
     _cd="$(_psg_epoch "$_ci")"
@@ -719,7 +745,7 @@ for dir in "$STORIES_DIR"/STORY-*/; do
         touch "$marker" 2>/dev/null || true   # fail-open: cannot verify -> do not block
         continue
     fi
-    recent="$(tail -c 400000 "$tpath" 2>/dev/null | tr -d '\r')" || recent=""
+    recent="$(session_record_read "$tpath" bytes 400000 | tr -d '\r')" || recent=""
     # Grandfather (robust): a story counts as CLOSED THIS SESSION only if its OWN tasks.md (which holds the Proof)
     # was CHANGED this session -- uncommitted in the worktree, OR committed after the session's first transcript
     # timestamp. Merely READING a doc that names it (BACKLOG.md lists every story) or mentioning it in passing does

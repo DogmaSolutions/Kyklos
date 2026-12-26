@@ -23,9 +23,10 @@
 #                                      GitLab-named token held in the container of a bridge session; the dead direct-CI
 #                                      switch set in a bridge session) | 2 error (api-capable token readable while host-only)
 
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh"
+_KYKLOS_LOAD_PROBLEM_API_SCOPE=""
+. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"
 # shellcheck source=/dev/null
-. "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/rulebook.sh: the file is missing or failed to load}}"
 
 # Variables that hold the container's own plumbing, never a GitLab token the agent should be judged on.
 # Also skipped: settings that hold the NAME of a token (*_TOKEN_ENV, *_TOKEN_NAME), not a token.
@@ -108,3 +109,11 @@ api_scope_verdict() {
     printf '%s\n' "$report" | grep -cE ' (container-held|dead-switch) ' >/dev/null && return 1
     return 0
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_API_SCOPE" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_API_SCOPE"
+    return 1
+fi

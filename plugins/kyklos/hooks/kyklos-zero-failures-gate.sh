@@ -72,7 +72,7 @@ case "$MODE" in
     if [ "${FAIL_COUNT:-0}" -gt 0 ] || [ "$HARD_BROKEN" -eq 1 ] || [ "$NO_SIGNAL" -eq 1 ] || { [ "$HAS_SUMMARY" -eq 0 ] && [ "$RUN_BROKEN" -eq 1 ]; }; then
       printf '%s' "$COMBINED" | grep -oE 'Failed[[:space:]]+[^[:space:]]+' 2>/dev/null | head -20 > "$FAILURE_LOG" 2>/dev/null || true
       if [ "${FAIL_COUNT:-0}" -gt 0 ]; then
-        reason="TEST RUN REPORTED ${FAIL_COUNT} FAILURE(S). Investigate every failure and root-cause it, then re-run until green; never dismiss, skip or silently suppress one. A failure in code you do not own is root-caused and surfaced to its owner (the 'No unexplained failures' rule of the managed policy; procedure: the running-tests skill). git-stash is for diagnosis only, not exemption."
+        reason="TEST RUN REPORTED ${FAIL_COUNT} FAILURE(S). Investigate every failure and root-cause it, then re-run until green; never dismiss, skip or silently suppress one. A failure in code you do not own is root-caused and surfaced to its owner (the 'No unexplained failures' rule of the managed policy; procedure: the running-tests skill). git-stash is for diagnosis only, in your own worktree, not exemption."
       elif [ "${NO_SIGNAL:-0}" -eq 1 ]; then
         reason="TEST RUN OUTPUT WAS NOT CAPTURED — a real \`dotnet test\`/\`vstest\` invocation produced NO recognizable output (no summary, no build result, no restore/discovery line). Zero-failures CANNOT be confirmed from an empty run, so this is NOT a pass. Re-run the tests so their full output is captured, then verify the suite is actually green before proceeding."
       else

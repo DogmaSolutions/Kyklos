@@ -47,12 +47,13 @@
 # agent may not switch off a protection that guards its own work without the user's confirmation.
 
 _AF_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+_KYKLOS_LOAD_PROBLEM_ASK_FIRST=""
 # shellcheck source=lib/control-inventory.sh
-. "$_AF_LIB_DIR/control-inventory.sh"
+. "$_AF_LIB_DIR/control-inventory.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/control-inventory.sh: the file is missing or failed to load}}"
 # shellcheck source=lib/cmd-strip.sh
-. "$_AF_LIB_DIR/cmd-strip.sh"
+. "$_AF_LIB_DIR/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/cmd-strip.sh: the file is missing or failed to load}}"
 # shellcheck source=lib/standards-env.sh
-. "$_AF_LIB_DIR/standards-env.sh"
+. "$_AF_LIB_DIR/standards-env.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/standards-env.sh: the file is missing or failed to load}}"
 
 # The settings files a write to which is read for control assignments (ERE, matched in the command text).
 ASK_FIRST_TARGET_RE='(standards\.env([^.A-Za-z0-9_]|$)|\.claude/settings[A-Za-z0-9_.-]*\.json|\.bashrc|\.bash_profile|(^|[^A-Za-z0-9_])\.profile|\.zshrc|\.zshenv|\.envrc|/etc/environment)'
@@ -632,3 +633,11 @@ ask_first_edit_reason() {
     printf '%s' "$1" | jq -r '[.tool_input.content // empty, .tool_input.new_string // empty, (.tool_input.edits // [] | .[].new_string)] | join("\n")' 2>/dev/null \
         | grep -E "^[[:space:]]*$2=" | sed -nE 's/.*[[:space:]]#[[:space:]]*(.*)$/\1/p' | head -n1
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_ASK_FIRST" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_ASK_FIRST"
+    return 1
+fi

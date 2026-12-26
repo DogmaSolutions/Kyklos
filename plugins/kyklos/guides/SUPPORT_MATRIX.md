@@ -70,7 +70,9 @@ listed here.
   `Risk-Assessment-Waived:`.
 - **Contract section**, for a story that starts with the Contract line: the section `## Contract`; on each item line,
   one class after the requirement (IS, `PART`, `TOUCH` or `NONE`), then parts separated by a bar: `standing:`,
-  `residual:`, `searches:`, `verified by`, or one verdict `no violation:`, `conditional risk:` or `hard violation:`.
+  `residual:`, `searches:`, `verified by`, or one verdict `no violation:`, `conditional risk:` or `hard violation:`;
+  after `standing:`, the node's state, one of `in force`, `amended`, `waived`, `superseded`, `expired` or `draft`; `not`
+  or `no longer` before a state negates it, and `not yet in force` reads as not in force.
   The whole line is shown in the [Contract dimension guide](PROOF_DIMENSION_CONTRACT.md#the-contract-section-of-the-story).
 - **Proof Discipline**, the section `# Proof Discipline`, its dimension names `Completeness`, `Feature Availability`,
   `Input Validation`, `Robustness`, `Resilience`, `Security Posture`, `Defense in Depth`, `Observability`,

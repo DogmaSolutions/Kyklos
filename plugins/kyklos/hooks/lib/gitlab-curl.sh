@@ -13,8 +13,9 @@
 # gitlab_curl passes every argument after the name to curl unchanged and returns curl's exit code, or 2 when the
 # name is invalid, no token is available, or the value is not a plain token (it could otherwise inject curl config).
 
-. "$(dirname "${BASH_SOURCE[0]}")/secret-value.sh"   # kyklos_secret: the one way to read a named secret
-. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh"      # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
+_KYKLOS_LOAD_PROBLEM_GITLAB_CURL=""
+. "$(dirname "${BASH_SOURCE[0]}")/secret-value.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/secret-value.sh: the file is missing or failed to load}}"  # kyklos_secret: the one way to read a named secret
+. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/seal-rule.sh: the file is missing or failed to load}}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
 
 # Per-process cache of resolved values, keyed by setting name. It is written and read only while tracing is off, so
 # a trace never shows it; it saves one secret lookup (a bridge round-trip in bridge mode) per request.
@@ -130,3 +131,11 @@ gitlab_request() {
         curl "$@"
     fi
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_GITLAB_CURL" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_GITLAB_CURL"
+    return 1
+fi

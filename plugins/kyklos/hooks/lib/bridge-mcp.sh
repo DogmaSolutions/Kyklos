@@ -51,10 +51,16 @@
 # without it, every bridge call and GUI event from such a command was silently lost.
 
 # The record of the session's endpoint file (one path per line, the first one counts).
+# A failed load is reported when this file ends (below), after the functions are defined: a guard loading through
+# require_lib refuses naming the missing reader, and one that loads this file bare keeps bridge_mcp_is_error, which
+# without the reader counts every reply as an error (fails closed).
+_BRIDGE_MCP_LOAD_PROBLEM=""
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" \
+  || _BRIDGE_MCP_LOAD_PROBLEM="${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
+_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP=""
 # shellcheck source=lib/seal-rule.sh
-. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh"     # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
+. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_MCP="${_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/seal-rule.sh: the file is missing or failed to load}}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
 bridge_mcp_session_record() { printf '%s' "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}/session-mcp-json"; }
 
 bridge_mcp_record_session() {
@@ -328,3 +334,18 @@ bridge_mcp_still_running() {
     else how="was still running when the connection to the bridge was lost (bridge client rc $rc)"; fi
     printf 'the request was accepted as job %s, which %s; it goes on there. Ask again to go on waiting: while the job runs, the same request joins it and nothing is written twice; or read its answer with get_job_result %s' "$job" "$how" "$collect_arguments"
 }
+
+# A library this file needs did not load: report it to the loader (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_BRIDGE_MCP_LOAD_PROBLEM" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_BRIDGE_MCP_LOAD_PROBLEM"
+    return 1
+fi
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP"
+    return 1
+fi

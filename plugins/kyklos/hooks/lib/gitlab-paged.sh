@@ -29,8 +29,9 @@
 # a phase-history check never decides on a truncated history.
 # [RiskMitigation RA-01] every page is read, or the reader says it could not and the caller refuses to judge.
 
+_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED=""
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh"   # json_test / json_read: an empty or cut answer is never valid
+. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_PAGED="${_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
 GITLAB_PAGE_SIZE=100
 
 # gitlab_page_cap -> the page cap in force: GITLAB_PAGE_CAP when it is a positive number, else 50. It bounds the reads
@@ -94,3 +95,11 @@ gitlab_paged_walk() {
     done
     printf '%s' "$acc"
 }
+
+# A sibling this library loads did not load: the functions above are still defined (a guard that loads this file bare
+# keeps its fallbacks), and the loader is told which file is missing (require_lib quotes REQUIRE_LIB_PROBLEM).
+if [ -n "$_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED"
+    return 1
+fi
