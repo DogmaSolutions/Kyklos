@@ -21,7 +21,7 @@ _kyklos_rulebook_dir="${BASH_SOURCE[0]%/*}"; [ "$_kyklos_rulebook_dir" = "${BASH
 kyklos_rulebook_or_refuse() {
     [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ] && return 0
     printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh) did not load whole (broken install: a file is missing, empty or cut short), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' \
-        "${0##*/}" "$(. "$_kyklos_rulebook_dir/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
+        "${0##*/}" "$(. "$_kyklos_rulebook_dir/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"   # sibling-load-ok: the help link is an optional suffix; without it the refusal is printed whole, without the link
     exit 0
 }
 

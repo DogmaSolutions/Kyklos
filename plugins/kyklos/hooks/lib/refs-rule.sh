@@ -67,7 +67,7 @@ _refs_rule_own_commits() {
 refs_rule_story_answer() {
     local repo="$1" n="$2" cfg backend project reply text
     cfg="$repo/.claude/standards.env"
-    command -v standards_env_value >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/standards-env.sh" 2>/dev/null
+    command -v standards_env_value >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/standards-env.sh" 2>/dev/null   # sibling-load-ok: the next line answers "unknown" without it, which the caller refuses
     command -v standards_env_value >/dev/null 2>&1 || { echo "unknown: the settings reader (hooks/lib/standards-env.sh) is missing"; return 0; }
     backend="$(standards_env_value "$cfg" STORY_BACKEND)"
     # No STORY_BACKEND line is read like a local tracker: a story folder still names a story, so an undeclared tracker
@@ -79,9 +79,9 @@ refs_rule_story_answer() {
     esac
     project="$(standards_env_value "$cfg" STORY_GITLAB_PROJECT)"
     [ -n "$project" ] || { echo "unknown: the settings declare a GitLab story tracker but no STORY_GITLAB_PROJECT"; return 0; }
-    command -v bridge_mcp_call >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bridge-mcp.sh" 2>/dev/null
+    command -v bridge_mcp_call >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bridge-mcp.sh" 2>/dev/null   # sibling-load-ok: the next line answers "unknown" without it, which the caller refuses
     command -v bridge_mcp_call >/dev/null 2>&1 || { echo "unknown: the bridge client (hooks/lib/bridge-mcp.sh) is missing"; return 0; }
-    command -v json_test >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/json-answer.sh" 2>/dev/null
+    command -v json_test >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/json-answer.sh" 2>/dev/null   # sibling-load-ok: the next line answers "unknown" without it, which the caller refuses
     command -v json_test >/dev/null 2>&1 || { echo "unknown: the JSON reader (hooks/lib/json-answer.sh) is missing"; return 0; }
     reply="$(bridge_mcp_call story_get "$(jq -cn --arg i "$n" --arg p "$project" '{id:$i, project:$p}')" 30)" \
         || { echo "unknown: the bridge could not be reached"; return 0; }

@@ -44,6 +44,20 @@ require_lib() {
   done
   return 0
 }
+# require_lib_into VAR PATH NAME... -> the checked load of a library by another library: require_lib PATH NAME..., and
+# when it fails keep its reason in the caller's load-problem variable VAR (the first reason wins) instead of stopping,
+# so the caller still defines every function of its own and reports VAR at the end of its file. Return require_lib's
+# status; nothing is printed. NAME... are the functions the caller uses: a library that loads without an error but
+# defines nothing (emptied, or cut short by a partial update) fails here, where a bare `. PATH` reads as loaded.
+# [CySec] CWE-636 (not failing securely): a check whose helper library did not load is never read as "nothing to
+# check"; the caller's guard refuses as a broken install instead. [RiskMitigation RA-01]
+require_lib_into() {
+  local _rli_var="$1"
+  shift
+  require_lib "$@" 2>/dev/null && return 0
+  [ -n "${!_rli_var:-}" ] || printf -v "$_rli_var" '%s' "$REQUIRE_LIB_PROBLEM"
+  return 1
+}
 # shellcheck disable=SC2034  # REQUIRE_LIB_PROBLEM is read by the caller (lib/guard-prologue.sh)
 _require_lib_fail() { REQUIRE_LIB_PROBLEM="$1"; printf '%s\n' "$1" >&2; }
 

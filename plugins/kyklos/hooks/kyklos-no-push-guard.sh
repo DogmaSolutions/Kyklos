@@ -19,34 +19,54 @@
 #     KYKLOS_PUSH_QUEUE=off.
 #
 # Wired: PreToolUse, matcher Bash.
+_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INPUT="$(cat || true)"
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name, in the rulebook's one guard
+# form, before the prologue: its own refusal (or exit 2 for a reader that defined nothing) is the whole answer.
+# [CySec] CWE-636
+# A rulebook that ends the shell while it loads (an exit in it) must not end the guard without a decision. Until the
+# prologue's trap takes over, this trap lets through only the rulebook's own two answers: exit 2 (a reader that defined
+# nothing, or a reader cut short), and exit 0 once kyklos_rulebook_or_refuse is defined and the rulebook does not read
+# whole (its printed refusal). Any other end refuses, naming the rulebook. [RiskMitigation RA-01]
+trap '_gd_rc=$?; if [ "$_gd_rc" = 2 ] || { [ "$_gd_rc" = 0 ] && declare -F kyklos_rulebook_or_refuse >/dev/null && ! { [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ]; }; }; then exit "$_gd_rc"; fi; printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos install): the Kyklos install is broken, so the no-push guard cannot run its check: hooks/lib/rulebook.sh ended the shell while it loaded. It refuses every command. Edit and Write still work, so it can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again.\"}"; exit 0' EXIT
+. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
+set +e -uo pipefail
+# A broken install (a library missing, empty or cut short, or one that ends the shell while it loads) leaves this guard
+# unable to tell an allowed push from a refused one, so it refuses every command, naming the library:
+# lib/guard-prologue.sh arms an EXIT trap that blocks unless the guard reached a decision (guard_done). The inline trap
+# below covers the prologue itself being missing or ending the shell.
+# [CySec] CWE-636 (not failing securely): this guard allows by exiting 0 with no answer, so without it a library that
+# ended the shell would let every push through, the push-authorised session's included. [RiskMitigation RA-01]
+trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos install): the no-push guard cannot load lib/guard-prologue.sh, so it refuses every command. Edit and Write still work, so it can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again.\"}"; exit 0' EXIT
+# shellcheck source=lib/guard-prologue.sh
+. "$_GD_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
+  && guard_arm "the no-push guard" PreToolUse || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+guard_load "$_GD_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse   # the one hook-input reader
+hook_input_refuse_json "$INPUT" && guard_done
 # [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
 # and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
-    exit 0
-fi
-# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
-. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null   # kyklos_help_*: the help line naming the troubleshooting guide's section
-set +e -uo pipefail
-_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$_GD_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes: command-position git-subcommand detection (shared)
-. "$_GD_HERE/lib/repo-role.sh"        # repo_workflow / repo_role: the SINGLE topology-fed resolver
+guard_load "$_GD_HERE/lib/json-answer.sh" json_test || guard_refuse
+guard_load "$_GD_HERE/lib/json-escape.sh" kyklos_json_escape || guard_refuse   # the one escaper for text inside a JSON answer
+# The help line naming the troubleshooting guide's section is optional: without it an answer ends without the line.
+guard_load_optional "$_GD_HERE/lib/help-link.sh" kyklos_help_json_suffix || kyklos_help_json_suffix() { :; }
+# git_cmd_invokes: command-position git-subcommand detection (shared)
+guard_load "$_GD_HERE/lib/git-cmd-detect.sh" git_cmd_invokes git_target_repo_dir || guard_refuse
+# repo_workflow / repo_role: the SINGLE topology-fed resolver
+guard_load "$_GD_HERE/lib/repo-role.sh" repo_workflow repo_role repo_model_invalid repo_setting_of topology_effective || guard_refuse
+# The control-switch reader is optional: without it no switch reads as off, so every check stays on and the
+# self-granted marker is never honoured.
+guard_load_optional "$_GD_HERE/lib/control-switch.sh" kyklos_control_off || true
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 _cfg="$PROJECT_DIR/.claude/standards.env"
 # PARSE, never source (CWE-829): a malformed line can't execute (would mis-resolve the push policy + spam the TUI).
-. "$(dirname "${BASH_SOURCE[0]}")/lib/standards-env.sh"; load_standards_env "$_cfg"
+guard_load "$_GD_HERE/lib/standards-env.sh" load_standards_env || guard_refuse
+load_standards_env "$_cfg"
 STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; mkdir -p "$STATE_DIR" 2>/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/override-marker.sh"   # override_take: the scoped, expiring one-shot override
+guard_load "$_GD_HERE/lib/override-marker.sh" override_take override_scope_of || guard_refuse   # the scoped, expiring one-shot override
 OK_NAME=push-ok
 OK_SCOPE_HINT="<repo-dir>"
-INPUT="$(cat || true)"
-# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
-hook_input_refuse_json "$INPUT" && exit 0
 # The ACTUAL shell command (jq-extracted) — feed THIS to the command-position detector, NOT the JSON envelope
 # (in the envelope a `git push` sits inside a quoted string, correctly NOT a command position). An input that is
 # not a JSON object was refused above (lib/hook-input.sh). The envelope is never judged: a line break in it is no line break.
@@ -69,14 +89,14 @@ target_repo_dir() { git_target_repo_dir "$1" "$HOOK_CWD" "$PROJECT_DIR" push; }
 # guard consumes it (+ repo_role for the artifact-facade check); it does NOT re-derive the model inline.
 
 # Only act on `git push` at a command position (a `git push` MENTION in a string is not a push). Shared detector.
-git_cmd_invokes "$CMD_REAL" push || exit 0
+git_cmd_invokes "$CMD_REAL" push || guard_done
 
 # Two refusals that bind EVEN a push-authorized (KYKLOS_ALLOW_PUSH) session -> checked BEFORE the
 # early exit. (a) an INVALID declared topology must never permit a push (no silent default reaches the push path);
 # (b) the PUBLIC ARTIFACT FACADE (KYKLOS_ARTIFACT_FACADE=1 / a PriSouPubArt artifact) is published by its source
 # repo's pipeline, NEVER hand-pushed. This wires the artifact-facade check the guard's comments already claimed.
 # _np_block REASON [ANCHOR] -> print the block decision, its last line naming the guide's section (push-refused by default).
-_np_block() { local r; r="$(kyklos_json_escape "$1")"; printf '{"decision":"block","reason":"%s%s"}' "$r" "$(kyklos_help_json_suffix "${2:-push-refused}")"; exit 0; }
+_np_block() { local r; r="$(kyklos_json_escape "$1")"; printf '{"decision":"block","reason":"%s%s"}' "$r" "$(kyklos_help_json_suffix "${2:-push-refused}")"; guard_done; }
 _np_tgt="$(target_repo_dir "$CMD_REAL")"
 
 # _np_parse_refspec <checked-out branch>: what the command pushes, read from the words after the last `git ... push`
@@ -121,8 +141,12 @@ _np_parse_refspec() {
 _np_queue_if_remote_down() {
     kyklos_control_off "${KYKLOS_PUSH_QUEUE:-}" && return 0
     command -v jq >/dev/null 2>&1 || return 0
+    # The bridge client is required here: without it the queue cannot be asked whether the remote is declared
+    # unavailable, so the push is refused as a broken install, naming it, never pushed unchecked. A bridge that is
+    # loaded but cannot be reached is another matter: its answer below leaves the decision to the checks above.
+    # [CySec] CWE-636: a check that cannot run fails closed. [RiskMitigation RA-01]
     # shellcheck source=lib/bridge-mcp.sh
-    . "$_GD_HERE/lib/bridge-mcp.sh" 2>/dev/null || return 0
+    guard_load "$_GD_HERE/lib/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_text || guard_refuse
     local current branch commit remote url args reply text src
     current="$(git -C "$_np_tgt" symbolic-ref --quiet --short HEAD 2>/dev/null)"
     _np_parse_refspec "$current"
@@ -145,7 +169,7 @@ _np_queue_if_remote_down() {
     esac
     return 0
 }
-_np_allow() { _np_queue_if_remote_down; exit 0; }
+_np_allow() { _np_queue_if_remote_down; guard_done; }
 # Fail-SAFE on an UNDECIDABLE push target: the shared resolver returns the sentinel when a command substitution feeds
 # the target, so the guard cannot tell which repo the push lands in. Refuse with a disambiguation remedy rather than
 # judge a bogus literal path (and never resolve it to a repo that happened to match). [RiskMitigation RA-02]
@@ -155,14 +179,11 @@ _np_top="$(git -C "$_np_tgt" rev-parse --show-toplevel 2>/dev/null || echo "")"
 # (kyklos-commit-message-guard). A commit already in the branch's history that cites another item (a fix the person made by
 # hand for another item) never refuses a push: the finding is shown as information only. Switched off together with the
 # commit footer rule.
-# shellcheck source=lib/refs-rule.sh
-. "$_GD_HERE/lib/refs-rule.sh"
-. "$_GD_HERE/lib/control-switch.sh" 2>/dev/null || true
 if [ -n "$_np_top" ] && ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
     # [refs-footer-required] the rule reads footers through the one definition (lib/refs-footer.sh): without it the
     # check would silently find nothing, so the push is refused by name instead (a broken install). [CySec] CWE-636
-    command -v refs_footer_cited >/dev/null 2>&1 && command -v refs_rule_branch_finding >/dev/null 2>&1 \
-        || _np_block "Push refused: the footer reader hooks/lib/refs-footer.sh or hooks/lib/refs-rule.sh did not load (broken install), so the one-branch-one-item check cannot run. Reinstall or repin the kyklos plugin." broken-install
+    # shellcheck source=lib/refs-rule.sh
+    guard_load "$_GD_HERE/lib/refs-rule.sh" refs_footer_cited refs_rule_branch_finding || guard_refuse
     _np_rr="$(refs_rule_branch_finding "$_np_top")"
     [ -z "$_np_rr" ] || echo "[kyklos] information (never a refusal): $_np_rr" >&2
 fi
@@ -174,7 +195,8 @@ fi
 # `rm -f x && git push ...`, `git branch -d old && git push ...`) never makes the push read as a trunk push, a force or a
 # delete. Read by the shared push parser; when the parser cannot read the push cleanly (no push found, a positional or
 # option the shell computes or quotes), the whole command is judged as before, so a doubt never loosens a check.
-. "$_GD_HERE/lib/push-refspec.sh" 2>/dev/null || true   # push_positionals_all / push_options_unknown: the shared push parser
+# push_positionals_all / push_options_unknown: the shared push parser, optional (without it the whole command is judged)
+guard_load_optional "$_GD_HERE/lib/push-refspec.sh" push_reader_sees_push || true
 # _np_push_plain <command>: rc 0 only when every push in the command is a plain one whose own words are all the guard
 # needs: `git push ...` (or `git -C <dir> push ...`) is itself the command word of its part of the line, nothing feeds it
 # (no pipe, xargs, env, eval, shell -c, command substitution) and no git configuration option (-c, --config,
@@ -293,15 +315,15 @@ fi
 # Override, hardest rung FIRST: a USER-applied `push-override` label on the pushed branch's story issue.
 # An agent cannot author a label as ANOTHER GitLab user, so it cannot self-grant this (unlike the touch-able marker
 # below). Fail-closed => falls through to the legacy marker.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/user-applied-label.sh" 2>/dev/null || true
-if command -v override_user_applied >/dev/null 2>&1 && override_user_applied "$CMD_REAL" "push-override"; then
+# The label reader is optional: without it no label is read, so the push falls through to the refusals below.
+_np_label_reader=0
+guard_load_optional "$_GD_HERE/lib/user-applied-label.sh" override_user_applied && _np_label_reader=1
+if [ "$_np_label_reader" = 1 ] && override_user_applied "$CMD_REAL" "push-override"; then
     echo "[kyklos] no-push gate: ALLOWED by a USER-applied 'push-override' label on the story issue (un-self-grantable)." >&2; _np_allow
 fi
 # Legacy one-shot self-touch escape — honored only while the hardening is explicitly off. Warns that it is a
 # SELF-GRANTED (deprecated) override: it counts only when KYKLOS_HARDEN_OVERRIDE is explicitly off (on by default, so
 # by default only the user-applied label authorizes).
-# shellcheck source=lib/control-switch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
 if kyklos_control_off "${KYKLOS_HARDEN_OVERRIDE:-}" && override_take "$OK_NAME" "$(override_scope_of "${_np_top:-$PROJECT_DIR}")" "$INPUT"; then
     echo "[kyklos] no-push gate: OVERRIDDEN once ($OK_NAME spent) — push allowed via a SELF-GRANTED marker. DEPRECATED: remove the KYKLOS_HARDEN_OVERRIDE opt-out to require a user-applied 'push-override' label instead." >&2; _np_allow
 fi
@@ -440,4 +462,4 @@ esac
 reason="Push refused: $_np_kind. Read for this push: topology $_np_topo, KYKLOS_CI_MONITOR=${KYKLOS_CI_MONITOR:-not set}, KYKLOS_ALLOW_PUSH=${KYKLOS_ALLOW_PUSH:-not set}. What would allow it: $_np_fix The rules: the PUSH POLICY section of the managed policy. For a single authorized exception: bash $OVERRIDE_MARKER_CLI set $OK_NAME $OK_SCOPE_HINT"
 reason="$(kyklos_json_escape "$reason")"
 printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix push-refused)"
-exit 0
+guard_done

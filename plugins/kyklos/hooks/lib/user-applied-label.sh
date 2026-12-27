@@ -120,7 +120,7 @@ override_user_applied() {   # $1=command-or-branch  $2=override-label
     # The story is read only from a word that is a story branch in the one anchored form (story_num_from_branch:
     # feature/story-<N>[-slug] or hotfix/story-<N>[-slug]), after a refspec's 'src:' and a 'refs/heads/' prefix; a word
     # that only contains story-<N> (a message, docs/story-8, story/42) names no story. [CySec] CWE-863
-    command -v story_num_from_branch >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/git-cmd-detect.sh" 2>/dev/null
+    command -v story_num_from_branch >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/git-cmd-detect.sh" 2>/dev/null   # sibling-load-ok: without it the next line reads no story, so no override is applied, the safe answer
     command -v story_num_from_branch >/dev/null 2>&1 || return 1
     local w words
     iid=""

@@ -36,11 +36,14 @@ _guard_json_text() {
 _GUARD_PROLOGUE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 # shellcheck disable=SC2120  # WHAT is optional: a re-arm after a load keeps the name given first
-# guard_arm WHAT [EVENT] -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"), registered on the
-# hook event EVENT (see guard_event_is_tool; empty keeps the one given before); clear a RETURN trap.
+# guard_arm WHAT [EVENT [STILL_WORKS]] -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"),
+# registered on the hook event EVENT (see guard_event_is_tool; empty keeps the one given before); clear a RETURN trap.
+# STILL_WORKS is the sentence the tool-call refusal says about what still works while this guard refuses; empty keeps
+# the one given before, and with none given the refusal says that Edit and Write still work (a guard on Bash only).
 guard_arm() {
   _KYKLOS_GUARD_WHAT="${1:-${_KYKLOS_GUARD_WHAT:-a kyklos guard}}"
   _KYKLOS_GUARD_EVENT="${2:-${_KYKLOS_GUARD_EVENT:-}}"
+  _KYKLOS_GUARD_STILL_WORKS="${3:-${_KYKLOS_GUARD_STILL_WORKS:-}}"
   _KYKLOS_GUARD_DECIDED="${_KYKLOS_GUARD_DECIDED:-0}"
   # The guard's own shell is the one that armed first. A load inside a subshell of it (a function run in $(...)) must
   # not arm the trap there: that subshell's end is not the guard's end, and the trap would print a false refusal into
@@ -94,7 +97,7 @@ guard_event_from_input() {
 guard_broken_install() {
   local why="${1:-it ended before it decided}" who="${_KYKLOS_GUARD_WHAT:-a kyklos guard}" r
   if guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
-    r="BLOCKED (broken kyklos install): the Kyklos install is broken, so $who cannot run its check: $why. Until it can, it refuses every command it checks, because it cannot tell a safe one from one it must stop. Edit and Write still work, so a library can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin), and report a library that keeps breaking to the kyklos owner."
+    r="BLOCKED (broken kyklos install): the Kyklos install is broken, so $who cannot run its check: $why. Until it can, it refuses every command it checks, because it cannot tell a safe one from one it must stop. ${_KYKLOS_GUARD_STILL_WORKS:-Edit and Write still work, so a library can be repaired in place.} Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin), and report a library that keeps breaking to the kyklos owner."
     printf '[kyklos] %s\n' "$r" >&2
     printf '{"decision":"block","reason":"%s"}' "$(_guard_json_text "$r")"
   else

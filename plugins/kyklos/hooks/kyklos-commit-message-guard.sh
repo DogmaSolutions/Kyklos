@@ -16,27 +16,43 @@
 # subject => exit 0 (allow). It only ever blocks a subject it can read AND prove non-conforming.
 #
 # Wired: PreToolUse, matcher Bash.
+set +e -uo pipefail
+_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INPUT="$(cat || true)"
+# A broken install (a library missing, empty or cut short, or one that ends the shell while it loads) leaves this guard
+# unable to tell a conforming commit from a refused one, so it refuses every command, naming the library:
+# lib/guard-prologue.sh arms an EXIT trap that blocks unless the guard reached a decision (guard_done). The inline trap
+# below covers the prologue itself being missing or ending the shell.
+# [CySec] CWE-636 (not failing securely): without it the guard exits without a decision, and the commit runs unchecked.
+trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos install): the commit-message guard cannot load lib/guard-prologue.sh, so it refuses every command. Edit and Write still work, so it can be repaired in place. Repair: relaunch the container so the kyklos plugin is installed again.\"}"; exit 0' EXIT
+# shellcheck source=lib/guard-prologue.sh
+. "$_GD_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
+  && guard_arm "the commit-message guard" PreToolUse || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+guard_load "$_GD_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse   # the one hook-input reader
+hook_input_refuse_json "$INPUT" && guard_done
 # [json-answer-required] The one-branch-one-item rule (4) reads the story tracker's answers through the JSON reader;
 # without it that check would exit 127 and fall into a fail-open path, so the hook refuses by name instead (a broken
 # install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
-    exit 0
-fi
-. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null   # kyklos_help_*: the help line naming the troubleshooting guide's section
-set +e -uo pipefail
-_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$_GD_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes: command-position git-subcommand detection (shared)
-
-INPUT="$(cat || true)"
-# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
-hook_input_refuse_json "$INPUT" && exit 0
-command -v jq >/dev/null 2>&1 || { echo "[kyklos] WARNING: commit-message guard INERT — jq is missing; Conventional-Commits enforcement is OFF (CI validate-commit-message is the backstop). Install jq." >&2; exit 0; }
+guard_load "$_GD_HERE/lib/json-answer.sh" json_test || guard_refuse
+guard_load "$_GD_HERE/lib/json-escape.sh" kyklos_json_escape || guard_refuse   # the one escaper for text inside a JSON answer
+# The help line naming the troubleshooting guide's section is optional: without it an answer ends without the line.
+guard_load_optional "$_GD_HERE/lib/help-link.sh" kyklos_help_json_suffix || kyklos_help_json_suffix() { :; }
+# git_cmd_invokes: command-position git-subcommand detection (shared)
+guard_load "$_GD_HERE/lib/git-cmd-detect.sh" git_cmd_invokes git_target_repo_dir story_num_from_branch || guard_refuse
+# The control-switch reader is optional: without it no switch reads as off, so every check stays on.
+guard_load_optional "$_GD_HERE/lib/control-switch.sh" kyklos_control_off || true
+# _tr_notice: the triage-buffer line shown when the commit passes (rule (5) below); empty when there is none.
+_tr_notice=""
+# _cm_allow -> the commit passes: the triage-buffer line, if any, is shown as the hook's message (never on stderr, which
+# nobody reads here), then the guard is done. Every allow ends this way; every printed block ends in guard_done.
+_cm_allow() {
+    [ -z "$_tr_notice" ] || jq -cn --arg m "$_tr_notice" '{systemMessage:$m,hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'
+    guard_done
+}
+command -v jq >/dev/null 2>&1 || { echo "[kyklos] WARNING: commit-message guard INERT — jq is missing; Conventional-Commits enforcement is OFF (CI validate-commit-message is the backstop). Install jq." >&2; guard_done; }
 cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-[ -n "$cmd" ] || exit 0
+[ -n "$cmd" ] || _cm_allow
 # Context for the Refs-footer story-branch check (below): the repo the commit targets + its branch.
 HOOK_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
@@ -45,10 +61,10 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 # git_cmd_invokes anchors the match to a COMMAND POSITION, so a `git commit -m ...` inside a quoted string or a
 # piped data payload is a MENTION, not this call's commit, and is NOT blocked. See
 # lib/git-cmd-detect.sh for the shared rule (one source of truth across every git-subcommand guard).
-git_cmd_invokes "$cmd" commit || exit 0
+git_cmd_invokes "$cmd" commit || _cm_allow
 
 # shellcheck source=lib/shell-scan.sh
-. "$_GD_HERE/lib/shell-scan.sh"   # shell_scan: the words of the command that writes a message file, unquoted
+guard_load "$_GD_HERE/lib/shell-scan.sh" shell_scan || guard_refuse   # the words of the command that writes a message file, unquoted
 
 # _cfw_last_words <depth> <word>... - shell_scan judge: keeps the words of the last simple command it is handed.
 _cfw_last_words() { shift; CFW_WORDS=("$@"); }
@@ -114,19 +130,13 @@ commit_file_written_text() {
 # branch a commit cites only the item its earlier commits cite. Judged on the -m text and on a -F/--file message file
 # the guard can read, so a story's merge request carries only the story's own change (the file set its coverage token
 # and its close read). Switched off together with the footer rule (2) below.
-# shellcheck source=lib/refs-rule.sh
-. "$_GD_HERE/lib/refs-rule.sh"
-# shellcheck source=lib/control-switch.sh
-. "$_GD_HERE/lib/control-switch.sh" 2>/dev/null || true
 if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
     # [refs-footer-required] Both footer reads (this rule and rule (2) below) go through the one footer definition; without
-    # it they would exit 127 and fall into a fail-open path, so the hook refuses by name instead (a broken install). The
-    # opt-out above comes first: a repository that switched the footer rules off is not refused for a missing reader.
-    # [CySec] CWE-636
-    if ! command -v refs_footer_cited >/dev/null 2>&1 || ! command -v refs_rule_message_refusal >/dev/null 2>&1; then
-        printf '{"decision":"block","reason":"BLOCKED (%s): the footer reader hooks/lib/refs-footer.sh or hooks/lib/refs-rule.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
-        exit 0
-    fi
+    # it they would exit 127 and fall into a fail-open path, so the hook refuses by name instead (a broken install). It is
+    # loaded only here, after the opt-out: a repository that switched the footer rules off is not refused for a missing
+    # reader. [CySec] CWE-636
+    # shellcheck source=lib/refs-rule.sh
+    guard_load "$_GD_HERE/lib/refs-rule.sh" refs_footer_cited refs_footer_lead_plain refs_rule_message_refusal || guard_refuse
     _rr_tgt="$(git_target_repo_dir "$cmd" "$HOOK_CWD" "$PROJECT_DIR")"
     _rr_filetext=""
     _rr_file="$(printf '%s' "$cmd" | grep -oE -- '(^|[[:space:]])(-F[[:space:]]*|--file[=[:space:]])[^[:space:];&|]+' | head -1 | sed -E "s/^[[:space:]]*(-F[[:space:]]*|--file[=[:space:]])//; s/^[\"']//; s/[\"']\$//")"
@@ -138,7 +148,7 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
             reason="BLOCKED: this command writes the commit message file '$_rr_file' and then commits it with -F, and the guard cannot tell what it will write (only a printf or echo with literal words, or a cat heredoc with a quoted delimiter, can be read before the command runs). The file's present content is not what the commit will use, so it is not judged either. Write the message file in one call (for example with the file tool), then run git commit -F '$_rr_file' in the next."
             reason="$(kyklos_json_escape "$reason")"
             printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-            exit 0
+            guard_done
         fi
         if [ "$_rr_wrc" = 0 ]; then
             _rr_filetext="$_rr_written"
@@ -158,46 +168,33 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
         _tr_notice="[kyklos] triage buffer: the rule that refuses a commit citing a triage list is off (KYKLOS_TRIAGE_REFS=off), so this commit was not checked against it."
     else
         # shellcheck source=lib/triage-refs-rule.sh
-        . "$_GD_HERE/lib/triage-refs-rule.sh"   # sibling-load-ok: the command -v test below refuses when it did not load
-        if ! command -v triage_refs_judgement >/dev/null 2>&1; then
-            printf '{"decision":"block","reason":"BLOCKED (%s): the triage-buffer reader hooks/lib/triage-refs-rule.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(kyklos_help_json_suffix broken-install)"
-            exit 0
-        fi
+        guard_load "$_GD_HERE/lib/triage-refs-rule.sh" triage_refs_judgement || guard_refuse
         _tr_line="$(triage_refs_judgement "$_rr_tgt" "$(git -C "$_rr_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$cmd" command "$_rr_filetext")"
         case "$_tr_line" in
             "refuse "*)
                 reason="$(kyklos_json_escape "BLOCKED: ${_tr_line#refuse }")"
                 printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked-triage-buffer)"
-                exit 0 ;;
+                guard_done ;;
             "notice "*) _tr_notice="${_tr_line#notice }" ;;
         esac
     fi
     # A notice does not stop the commit: it goes on to the other rules, and their answer, if any, is the one printed. Only
-    # when every rule lets it through is the line shown, as the hook's message (never on stderr, which nobody reads here).
-    if [ -n "$_tr_notice" ] && _tr_out="$(mktemp 2>/dev/null)"; then
-        exec 3>&1 1>"$_tr_out"
-        _tr_flush() {
-            exec 1>&3
-            if [ -s "$_tr_out" ]; then cat "$_tr_out"; else jq -cn --arg m "$_tr_notice" '{systemMessage:$m,hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'; fi
-            rm -f "$_tr_out"
-        }
-        trap _tr_flush EXIT
-    fi
+    # when every rule lets it through is the line shown (_cm_allow).
     # the command line is read as a command, the -F file as a message (a footer starts a line there)
     _rr_why="$(refs_rule_message_refusal "$_rr_tgt" "$(git -C "$_rr_tgt" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$cmd" command "$_rr_filetext")"
     if [ -n "$_rr_why" ]; then
         reason="BLOCKED: $_rr_why"
         reason="$(kyklos_json_escape "$reason")"
         printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-        exit 0
+        guard_done
     fi
 fi
 
-printf '%s' "$cmd" | grep -cE -- '(^|[[:space:]])-m([[:space:]=]|$)' >/dev/null || exit 0
+printf '%s' "$cmd" | grep -cE -- '(^|[[:space:]])-m([[:space:]=]|$)' >/dev/null || _cm_allow
 
 # git's own Revert format (`Revert "<original subject>"`) carries EMBEDDED quotes that defeat naive extraction;
 # exempt it at the command level, before extracting (mirrors ConventionalCommitRules.ps1's Revert exception).
-printf '%s' "$cmd" | grep -cE -- '-m[[:space:]=]+["'"'"']Revert ' >/dev/null && exit 0
+printf '%s' "$cmd" | grep -cE -- '-m[[:space:]=]+["'"'"']Revert ' >/dev/null && _cm_allow
 
 # Extract the FIRST -m subject = the FIRST LINE of the first -m value. Multi-line aware (a real commit carries a
 # body/footer, so the value spans newlines): the old line-based `grep '"[^"]*"'` matched NOTHING on a multi-line -m
@@ -215,7 +212,7 @@ subj="$(printf '%s' "$cmd" | awk 'match($0,/-m[ \t=]+"/){r=substr($0,RSTART+RLEN
 case "$subj" in '$'*) subj="" ;; esac
 
 # git's own Revert format is exempt entirely (mirrors ConventionalCommitRules.ps1).
-case "$subj" in 'Revert "'*) exit 0 ;; esac
+case "$subj" in 'Revert "'*) _cm_allow ;; esac
 
 # --- (1) Conventional-Commits SUBJECT rule (only when a subject was extractable; unreadable => fail-open here,
 # but the Refs rule below still applies). Scope (optional) is a SINGLE token [a-zA-Z0-9_.-] — comma/space cannot match.
@@ -227,7 +224,7 @@ if [ -n "$subj" ] && ! printf '%s' "$subj" | grep -cE '^(feat|fix|docs|style|ref
     reason="${reason} This is the SAME rule as the CI validate-commit-message job — fixing it now avoids a wasted push + CI loop."
     reason="$(kyklos_json_escape "$reason")"
     printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-    exit 0
+    guard_done
 fi
 
 # --- (3) NO AI ATTRIBUTION (Tier-0). A commit must NEVER cite AI authorship — not in the message/body/footer
@@ -240,7 +237,7 @@ if printf '%s' "$cmd" | grep -icE 'co-authored-by:.*(claude|anthropic)|claude-se
     reason="BLOCKED (Tier-0, no AI attribution): this commit cites AI authorship — a Co-Authored-By/Claude-Session/'Generated with Claude' trailer or an AI --author. NEVER add an AI trace to a commit (message, body, footer, OR author); the author stays the local git identity. Remove the AI line(s) and re-commit. This is enforced mechanically now — there is no override."
     reason="$(kyklos_json_escape "$reason")"
     printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-    exit 0
+    guard_done
 fi
 
 # --- (2) Refs FOOTER rule: EVERY commit MUST carry a `Refs: #<N>` trailer citing the
@@ -253,8 +250,6 @@ fi
 # project-qualified item (`group/project#N`) satisfies the attribution readers but not this rule, until the CI job reads
 # the whole footer definition. Default-ON; a repo with NO issue tracker opts out with KYKLOS_REQUIRE_REFS=0 in
 # .claude/standards.env. Editor commits (no -m) already exited above (fail-open — the message can't be inspected).
-# shellcheck source=lib/control-switch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
 if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
     tgt="$(git_target_repo_dir "$cmd" "$HOOK_CWD" "$PROJECT_DIR")"
     branch="$(git -C "$tgt" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
@@ -268,7 +263,7 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
             reason="BLOCKED: commit on story branch '$branch' is missing its 'Refs: #${storynum}' footer. Add a trailer line — a blank line, then 'Refs: #${storynum}' (the plain item first on its line; a project-qualified item is not accepted yet) — so the commit is tied to STORY-${storynum} (it must survive the merge to trunk and auto-link the GitLab issue). SAME rule as the CI validate-commit-message job. Example (bash ANSI-C quoting keeps the newlines):  git commit -m \$'feat(x): subject\\n\\n<body>\\n\\nRefs: #${storynum}'"
             reason="$(kyklos_json_escape "$reason")"
             printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-            exit 0
+            guard_done
         fi
     else
         # Any other branch (incl. a trunk in a non-GitFlow repo): require SOME `Refs: #<digits>` footer.
@@ -276,8 +271,8 @@ if ! kyklos_control_off "${KYKLOS_REQUIRE_REFS:-}"; then
             reason="BLOCKED: commit is missing a 'Refs: #<id>' footer citing the pertinent issue. EVERY commit must carry it — the branch name is LOST on a squash-merge and ABSENT in non-GitFlow repos, so the issue link must live in the commit message. Add a trailer: a blank line, then 'Refs: #<id>' (the issue this commit pertains to, a plain item first on its line; a project-qualified item is not accepted yet, SAME rule as the CI validate-commit-message job). If this repo genuinely has no issue tracker, set KYKLOS_REQUIRE_REFS=0 in .claude/standards.env. Example:  git commit -m \"feat(x): subject\" -m \"Refs: #123\""
             reason="$(kyklos_json_escape "$reason")"
             printf '{"decision":"block","reason":"%s%s"}' "$reason" "$(kyklos_help_json_suffix commit-blocked)"
-            exit 0
+            guard_done
         fi
     fi
 fi
-exit 0
+_cm_allow

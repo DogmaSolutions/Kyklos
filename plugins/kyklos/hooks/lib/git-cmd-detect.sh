@@ -18,8 +18,15 @@
 # including a heredoc-body line that starts with `git commit` — and a separator (`;`/`&&`/`|`) INSIDE a quoted arg
 # looks real. So we FIRST strip heredoc bodies + quoted substrings via the SHARED normalization (lib/cmd-strip.sh,
 # also used by dotnet-cmd-detect), then match. A mention in a heredoc/quoted string therefore never trips the gate.
+# cmd-strip.sh is loaded through require_lib_into (lib/require-lib.sh), which also requires the functions used here: an
+# emptied or cut-short cmd-strip.sh loads without an error but defines nothing, and a bare load would then read every
+# command as "no git subcommand" and let it through. Every function below is still defined; the load fails at the end
+# of this file, naming cmd-strip.sh (or require-lib.sh when the loader itself is missing).
+_KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next line fails and names require-lib.sh
 # shellcheck source=cmd-strip.sh
-. "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh"
+require_lib_into _KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh" cmd_drop_comments cmd_strip 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT="${_KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 # Usage:  git_cmd_invokes "<full command string>" <subcommand>   -> rc 0 if invoked at a command position, else 1.
 #   e.g.  git_cmd_invokes "$cmd" commit   /   git_cmd_invokes "$cmd" push   /   git_cmd_invokes "$cmd" merge
@@ -195,3 +202,12 @@ story_num_from_branch() {
     done
     return 0
 }
+
+# A sibling that did not load fails this library's load, naming it, after every function above is defined: a guard
+# loading it through require_lib refuses as a broken install, and a caller that tests nothing still has the functions
+# that do not need the sibling.
+if [ -n "$_KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT" ]; then
+    # shellcheck disable=SC2034  # read by the loader (lib/require-lib.sh), which quotes it in its refusal
+    REQUIRE_LIB_PROBLEM="$_KYKLOS_LOAD_PROBLEM_GIT_CMD_DETECT"
+    return 1
+fi

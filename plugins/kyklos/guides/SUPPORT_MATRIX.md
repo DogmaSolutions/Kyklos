@@ -69,10 +69,11 @@ listed here.
   `moved to #<n>`, `moved to story <n>`, `<id>: dropped` or `<id> was dropped`; and a waived risk register with the line
   `Risk-Assessment-Waived:`.
 - **Contract section**, for a story that starts with the Contract line: the section `## Contract`; on each item line,
-  one class after the requirement (IS, `PART`, `TOUCH` or `NONE`), then parts separated by a bar: `standing:`,
-  `residual:`, `searches:`, `verified by`, or one verdict `no violation:`, `conditional risk:` or `hard violation:`;
-  after `standing:`, the node's state, one of `in force`, `amended`, `waived`, `superseded`, `expired` or `draft`; `not`
-  or `no longer` before a state negates it, and `not yet in force` reads as not in force.
+  one class after the requirement (IS, `PART`, `TOUCH` or `NONE`) and the cited nodes, separated by a comma or `and`,
+  then parts separated by a bar: `standing:`, `residual:` (an issue, or `none` with the reason), `searches:`,
+  `verified by`, or one verdict `no violation:`, `conditional risk:` or `hard violation:`; after `standing:`, the node's
+  state, one of `in force`, `amended`, `waived`, `superseded`, `expired` or `draft`; `not` or `no longer` before a state
+  negates it, and `not yet in force` reads as not in force.
   The whole line is shown in the [Contract dimension guide](PROOF_DIMENSION_CONTRACT.md#the-contract-section-of-the-story).
 - **Proof Discipline**, the section `# Proof Discipline`, its dimension names `Completeness`, `Feature Availability`,
   `Input Validation`, `Robustness`, `Resilience`, `Security Posture`, `Defense in Depth`, `Observability`,
@@ -130,8 +131,8 @@ check fails; "cited" means the agent supplies the evidence and the gate checks t
 ### Builds and test runs on the host
 
 - **Supported:** .NET solutions (`.sln`, `.slnx`) and projects, built and tested with the .NET SDK installed on the host,
-  through the Bridge verbs `build`, `run_tests` and `get_coverage`. Windows is the primary platform; Linux is best effort
-  (see [Current scope](INSTALL_AND_CONFIG.md#current-scope)).
+  through the Bridge verbs `build`, `run_tests` and `get_coverage`. Windows is the primary platform; Linux (x86-64) is
+  supported too (see [Current scope](INSTALL_AND_CONFIG.md#current-scope)).
 - **Test frameworks:** NUnit, xUnit and MSTest, on either test platform `dotnet test` offers: VSTest
   (`Microsoft.NET.Test.Sdk`) or Microsoft.Testing.Platform (including `MSTest.Sdk`). A test filter uses the VSTest
   filter syntax; on Microsoft.Testing.Platform only the NUnit and MSTest runners read it, so a filtered run of an xUnit

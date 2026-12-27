@@ -43,7 +43,7 @@ standards_env_same_instance() {
     theirs="${theirs%/}"
     [ -n "$theirs" ] || return 0
     command -v gitlab_api_base >/dev/null 2>&1 \
-        || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gitlab-api-base.sh" 2>/dev/null
+        || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gitlab-api-base.sh" 2>/dev/null   # sibling-load-ok: without it the next line reads no address of ours, so the repository counts as another instance, the safe answer
     ours="$(gitlab_api_base STORY_GITLAB_API 2>/dev/null)" || ours=""
     [ "$theirs" = "$ours" ]
 }

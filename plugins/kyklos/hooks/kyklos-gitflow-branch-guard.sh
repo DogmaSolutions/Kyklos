@@ -15,42 +15,67 @@
 # One-shot escape (rare legit protected-branch op, e.g. a release/hotfix merge):
 #   bash hooks/lib/override-marker.sh set gitflow-ok <repo-dir>   (spent by the first block in THAT repository;
 #   an override set for another repository - another agent's - is left alone)
-# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
-# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-escape.sh" 2>/dev/null || true   # kyklos_json_escape: the one escaper for text inside a JSON answer
-. "$(dirname "${BASH_SOURCE[0]}")/lib/json-answer.sh" 2>/dev/null
-if ! command -v json_test >/dev/null 2>&1; then
-    printf '{"decision":"block","reason":"BLOCKED (%s): the JSON reader hooks/lib/json-answer.sh did not load (broken install), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' "$(basename "$0")" "$(. "$(dirname "${BASH_SOURCE[0]}")/lib/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"
-    exit 0
+_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MODE="${1:-edit}"
+INPUT="$(cat || true)"
+is_protected() { printf '%s' "$1" | grep -cE '^(develop|main|master)$' >/dev/null; }
+branch_of()    { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null || echo ""; }
+# An edit of a file outside any git repository (agent memory, the scratchpad, a folder not made yet) is always allowed,
+# and that answer needs no library: it is given before any is loaded, so a broken install still lets such a file be
+# written, and a library can be repaired in place.
+if [ "$MODE" = "edit" ]; then
+    _GD_EARLY_PATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)"
+    if [ -n "$_GD_EARLY_PATH" ]; then
+        _GD_EARLY_DIR="$(dirname "$_GD_EARLY_PATH")"
+        [ -d "$_GD_EARLY_DIR" ] || exit 0
+        [ -n "$(branch_of "$_GD_EARLY_DIR")" ] || exit 0
+    fi
 fi
-# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name. [CySec] CWE-636
+# [RiskMitigation RA-01] A broken rulebook (missing, empty or cut short) refuses by name, in the rulebook's one guard
+# form, before the prologue: its own refusal (or exit 2 for a reader that defined nothing) is the whole answer.
+# [CySec] CWE-636
+# A rulebook that ends the shell while it loads (an exit in it) must not end the guard without a decision. Until the
+# prologue's trap takes over, this trap lets through only the rulebook's own two answers: exit 2 (a reader that defined
+# nothing, or a reader cut short), and exit 0 once kyklos_rulebook_or_refuse is defined and the rulebook does not read
+# whole (its printed refusal). Any other end refuses, naming the rulebook. [RiskMitigation RA-01]
+trap '_gd_rc=$?; if [ "$_gd_rc" = 2 ] || { [ "$_gd_rc" = 0 ] && declare -F kyklos_rulebook_or_refuse >/dev/null && ! { [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ]; }; }; then exit "$_gd_rc"; fi; printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos install): the Kyklos install is broken, so the gitflow branch guard cannot run its check: hooks/lib/rulebook.sh ended the shell while it loaded. It refuses every command and every edit inside a git repository; an edit outside any repository still works. Repair: relaunch the container so the kyklos plugin is installed again.\"}"; exit 0' EXIT
 . "$(dirname "${BASH_SOURCE[0]}")/lib/rulebook.sh" 2>/dev/null || :; declare -F kyklos_rulebook_or_refuse >/dev/null || { echo "kyklos: hooks/lib/rulebook.sh is missing or cut short; reinstall the plugin" >&2; exit 2; }; kyklos_rulebook_or_refuse || exit 2
 set -euo pipefail
-_GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/control-switch.sh
-. "$_GD_HERE/lib/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
-. "$_GD_HERE/lib/git-cmd-detect.sh"   # git_cmd_invokes: command-position git-subcommand detection (shared)
-. "$_GD_HERE/lib/repo-role.sh"        # repo_workflow / repo_role / repo_model_declared: the SINGLE topology-fed resolver
+# A broken install (a library missing, empty or cut short, or one that ends the shell while it loads) leaves this guard
+# unable to tell an allowed command from a refused one, so it refuses every command and every edit inside a git
+# repository, naming the library: lib/guard-prologue.sh arms an EXIT trap that blocks unless the guard reached a
+# decision (guard_done). The inline trap below covers the prologue itself being missing or ending the shell.
+# [CySec] CWE-636 (not failing securely): without it the guard exits 1, which Claude Code reads as a non-blocking
+# error, and the command runs unchecked. [RiskMitigation RA-01]
+trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos install): the gitflow branch guard cannot load lib/guard-prologue.sh, so it refuses every command and every edit inside a git repository. An edit outside any repository still works. Repair: relaunch the container so the kyklos plugin is installed again.\"}"; exit 0' EXIT
+# shellcheck source=lib/guard-prologue.sh
+. "$_GD_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_load_optional guard_done guard_refuse >/dev/null \
+  && guard_arm "the gitflow branch guard" PreToolUse "It also refuses every edit inside a git repository; an edit outside any git repository still works, so a file there can be repaired in place." || exit 0
+# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
+guard_load "$_GD_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse   # the one hook-input reader
+hook_input_refuse_json "$INPUT" && guard_done
+# [json-answer-required] Every answer this hook reads goes through the JSON reader; without it a check would exit 127
+# and fall into a fail-open path, so the hook refuses by name instead (a broken install). [CySec] CWE-636
+guard_load "$_GD_HERE/lib/json-answer.sh" json_test || guard_refuse
+guard_load "$_GD_HERE/lib/json-escape.sh" kyklos_json_escape || guard_refuse   # the one escaper for text inside a JSON answer
+# The control-switch reader is optional: without it no switch reads as off, so every check stays on.
+guard_load_optional "$_GD_HERE/lib/control-switch.sh" kyklos_control_off || true
+guard_load "$_GD_HERE/lib/git-cmd-detect.sh" git_cmd_invokes git_target_repo_dir git_cmd_strip story_num_from_branch || guard_refuse
+guard_load "$_GD_HERE/lib/repo-role.sh" repo_workflow repo_model_declared repo_model_invalid _rr_getkey || guard_refuse   # the SINGLE topology-fed resolver
 
 _cfg="${CLAUDE_PROJECT_DIR:-$(pwd)}/.claude/standards.env"
-. "$_GD_HERE/lib/standards-env.sh"; load_standards_env "$_cfg"   # PARSE, never source (CWE-829): a malformed line can't execute
+guard_load "$_GD_HERE/lib/standards-env.sh" load_standards_env || guard_refuse
+load_standards_env "$_cfg"   # PARSE, never source (CWE-829): a malformed line can't execute
 STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"
 mkdir -p "$STATE_DIR"
 
-MODE="${1:-edit}"
-. "$_GD_HERE/lib/override-marker.sh"   # override_take: the scoped, expiring one-shot override
+guard_load "$_GD_HERE/lib/override-marker.sh" override_take override_scope_of override_hook_scope var:OVERRIDE_MARKER_CLI || guard_refuse   # the scoped, expiring one-shot override
 _GF_SCOPE_DIR=""   # the repository the operation being judged targets (set per mode below); the override scope
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
-INPUT="$(cat || true)"
-# [CySec] CWE-636: an input that is not a JSON object is refused naming the cause, never judged from its raw text.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"   # hook_input_refuse_json: the one hook-input reader
-hook_input_refuse_json "$INPUT" && exit 0
 # The shell's ACTUAL working directory for the command, from the hook input (.cwd) — used to resolve a bare
 # git command (no -C/cd) to the repo it really runs in, rather than a possibly-inner/unset PROJECT_DIR.
 HOOK_CWD="$(printf '%s' "$INPUT" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
 
-is_protected() { printf '%s' "$1" | grep -cE '^(develop|main|master)$' >/dev/null; }
-branch_of()    { git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null || echo ""; }
 
 # Resolve the repo a git command ACTUALLY targets, so the branch check reads the repo the commit lands in
 # (not blindly PROJECT_DIR); the precedence is documented in git_target_repo_dir (lib/git-cmd-detect.sh). This
@@ -202,11 +227,11 @@ block() {
     # One-shot override, spent only when a block is due and only for the repository this operation targets.
     if [ -n "$_GF_SCOPE_DIR" ]; then _gf_scope="$(override_scope_of "$_GF_SCOPE_DIR")"; else _gf_scope="$(override_hook_scope "$INPUT" "$PROJECT_DIR")"; fi
     if override_take gitflow-ok "$_gf_scope" "$INPUT"; then
-        echo "[kyklos] gitflow-branch gate: OVERRIDDEN once (gitflow-ok spent for '$_gf_scope') - a protected-branch edit/commit was allowed." >&2; exit 0
+        echo "[kyklos] gitflow-branch gate: OVERRIDDEN once (gitflow-ok spent for '$_gf_scope') - a protected-branch edit/commit was allowed." >&2; guard_done
     fi
     reason="$(kyklos_json_escape "$reason")"
     printf '{"decision":"block","reason":"%s"}' "$reason"
-    exit 0
+    guard_done
 }
 
 BRANCH_HELP="Create a GitFlow branch first (from develop, or master for a hotfix): git checkout -b feature/<slug> | release/<x.y.z> | hotfix/<slug> | support/<x.y>. Escape a legitimate protected-branch op with (a separate command first): bash $OVERRIDE_MARKER_CLI set gitflow-ok <repo-dir>"
@@ -219,18 +244,18 @@ BRANCH_HELP="Create a GitFlow branch first (from develop, or master for a hotfix
 # feature branch are always allowed — regardless of what branch CLAUDE_PROJECT_DIR sits on.
 if [ "$MODE" = "edit" ]; then
     EDIT_PATH="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)"
-    [ -z "$EDIT_PATH" ] && exit 0
+    [ -z "$EDIT_PATH" ] && guard_done
     EDIT_DIR="$(dirname "$EDIT_PATH")"; _GF_SCOPE_DIR="$EDIT_DIR"
-    [ -d "$EDIT_DIR" ] || exit 0
+    [ -d "$EDIT_DIR" ] || guard_done
     EDIT_BRANCH="$(branch_of "$EDIT_DIR")"
-    [ -z "$EDIT_BRANCH" ] && exit 0        # not inside a git repo -> allow
+    [ -z "$EDIT_BRANCH" ] && guard_done        # not inside a git repo -> allow
     assert_model_valid "$EDIT_DIR"         # an INVALID topology fails hard (never silently treated as non-gitflow -> allowed)
     # Only enforce the protected-branch block where the repo's declared workflow is GitFlow. A trunk-based repo
     # (a companion's outer bookkeeping repo, or a trunk-declared internal repo) edits main directly by design.
     if is_protected "$EDIT_BRANCH" && [ "$(repo_workflow "$EDIT_DIR")" = "gitflow" ]; then
         block "GitFlow: '${EDIT_PATH}' is in a repo on the protected branch '${EDIT_BRANCH}'. Never edit repo files directly on master/main/develop — branch first. ${BRANCH_HELP}"
     fi
-    exit 0
+    guard_done
 fi
 
 # ------------------------------------------------------------------ BASH mode
@@ -243,7 +268,7 @@ CMD_REAL="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/n
 # Read from the real command, never the envelope: there a line break before `git` is the two characters \n, which join the
 # word (`ngit`), so a git command on a later line was never judged. [CySec] CWE-184: incomplete list of disallowed inputs.
 # [RiskMitigation RA-02] A git call on a later line of the command is judged like one on the first.
-printf '%s' "$CMD_REAL" | grep -ciE '\bgit\b' >/dev/null || exit 0
+printf '%s' "$CMD_REAL" | grep -ciE '\bgit\b' >/dev/null || guard_done
 # strip heredoc bodies + quoted substrings before the branch-name match too, so a `git checkout -b …`
 # MENTION in prose/a heredoc is not read as a real branch creation (same class the commit check already avoids).
 CMD_BRANCH="$(git_cmd_strip "$CMD_REAL")"
@@ -333,7 +358,7 @@ if printf '%s' "$CMD_REAL" | tr -d "\"'\\\\" | grep -cE 'stash|worktree' >/dev/n
     _SRS_MODE="$(printf '%s' "$_SRS_SWITCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     _SRS_SAY=""
     REQUIRE_LIB_PROBLEM="cannot load $_GD_HERE/lib/require-lib.sh"
-    if { . "$_GD_HERE/lib/require-lib.sh" && require_lib "$_GD_HERE/lib/shared-repo-state.sh" shared_repo_state_form shared_repo_state_classify shared_repo_state_judge cmd_word_invokes shell_scan; } 2>/dev/null; then   # sibling-load-ok: the elif below refuses (at nudge, warns) as a broken install when it did not load
+    if { . "$_GD_HERE/lib/require-lib.sh" && require_lib "$_GD_HERE/lib/shared-repo-state.sh" shared_repo_state_form shared_repo_state_classify shared_repo_state_judge cmd_word_invokes _cmd_strip_heredocs shell_scan; } 2>/dev/null; then   # sibling-load-ok: the elif below refuses (at nudge, warns) as a broken install when it did not load
         if _SRS_TEXT="$(shared_repo_state_judge "$CMD_REAL" "$HOOK_CWD" "$PROJECT_DIR")"; then
             if kyklos_control_off "$_SRS_SWITCH" 2>/dev/null; then
                 . "$_GD_HERE/lib/escape-audit.sh" 2>/dev/null || true   # sibling-load-ok: the audit trail is optional, the off setting is the person's either way
@@ -348,7 +373,7 @@ if printf '%s' "$CMD_REAL" | tr -d "\"'\\\\" | grep -cE 'stash|worktree' >/dev/n
         _SRS_BROKEN="the shared repository list check did not load ($REQUIRE_LIB_PROBLEM): a broken install. Reinstall or repin the kyklos plugin to repair it."
         if [ "$_SRS_MODE" != nudge ]; then
             _srs_refuse "$_SRS_BROKEN Until then every command naming stash or worktree is refused, a commit message or a path holding those words included, since nothing can tell a safe one from one that takes another worktree's entry. Meanwhile the person can set KYKLOS_SHARED_REPO_STATE_GUARD=nudge, which only warns."
-            exit 0
+            guard_done
         fi
         _SRS_SAY="$_SRS_BROKEN This command, which names stash or worktree, was not checked for another worktree's stash entry or worktree record; KYKLOS_SHARED_REPO_STATE_GUARD=nudge lets it run."
     fi
@@ -356,4 +381,4 @@ if printf '%s' "$CMD_REAL" | tr -d "\"'\\\\" | grep -cE 'stash|worktree' >/dev/n
         || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"[kyklos] shared repository list: a warning was due for this command but could not be built (jq failed); it runs, since KYKLOS_SHARED_REPO_STATE_GUARD=nudge only warns."}}\n'
 fi
 
-exit 0
+guard_done

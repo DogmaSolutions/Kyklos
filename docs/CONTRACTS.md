@@ -455,6 +455,7 @@ The [adversarial review](ADVERSARIAL_REVIEW.md) is asked, by line, what no tool 
 
 - **One contract file per Bridge**, for the Bridge's own project.
 - **At most 20,000 nodes and 100,000 edges**, and about 44 MiB. A file over a limit is refused, naming the limit.
+- **An edit that cannot fit is refused at once.** A `contract_edit` call carrying a text as long as the whole file limit is refused before anything is applied, naming the limit and each operation that carries such a text. A text longer than 4,096 characters is written in double quotes; it reads back exactly as sent.
 - **Answers are bounded.** Each verb returns a limited amount by default, and more on request up to a ceiling:
 
 | Limit | By default | At most |

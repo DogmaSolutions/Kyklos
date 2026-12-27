@@ -146,7 +146,7 @@ For these two advantages, Kyklos could adopt OpenShell in the future as an optio
 | **Host build and test access** | Yes: the `Kyklos Bridge` runs real builds, tests, coverage and CI queries on the developer's machine | Not its purpose: builds run inside the sandbox |
 | **SSDLC process** (stories, proofs, reviews, gates) | Yes: stories with specifications, a [Proof Table](PROOF.md#the-proof-table-1) per quality dimension, independent [adversarial review](ADVERSARIAL_REVIEW.md), gates on commit, push, merge and close | Not covered |
 | **Windows** | Primary platform | Experimental (WSL 2 with Docker Desktop); native Windows (through Microsoft MXC) built from the project's `windows` branch |
-| **Linux** | In development (a Linux build is released, best effort) | Supported (Debian and Ubuntu, x86-64 and arm64; Linux 6.2 or later for Landlock) |
+| **Linux** | The Bridge is supported; the Launcher is in development (best effort) | Supported (Debian and Ubuntu, x86-64 and arm64; Linux 6.2 or later for Landlock) |
 | **macOS** | Not supported (only a Bridge build is published, not tested) | Supported (Apple silicon, with Docker Desktop) |
 | **Programming languages its checks read** | Every check for C# on .NET; line coverage and a script formal check for bash; the formal check for PowerShell and batch; other languages not measured (see [Supported languages and tools](SUPPORT_MATRIX.md)) | Not applicable: it does not check the agent's code |
 | **Human languages** | English for the agent's instructions, every message and the rules that read the agent's words; any language in story text | Not compared here |

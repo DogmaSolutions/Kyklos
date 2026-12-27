@@ -177,13 +177,13 @@ refs_footer_grep() {
 refs_footer_own_project() {
     local repo="${1:-.}" top cfg declared url
     top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || top="$repo"
-    command -v standards_env_value >/dev/null 2>&1 || . "$_REFS_FOOTER_DIR/standards-env.sh" 2>/dev/null
+    command -v standards_env_value >/dev/null 2>&1 || . "$_REFS_FOOTER_DIR/standards-env.sh" 2>/dev/null   # sibling-load-ok: without it no declared path is read, and the origin remote names the project
     if command -v standards_env_value >/dev/null 2>&1; then
         cfg="$top/.claude/standards.env"
         declared="$(standards_env_value "$cfg" STORY_GITLAB_PROJECT 2>/dev/null)"
         case "$declared" in */*) printf '%s' "$declared"; return 0 ;; esac
     fi
-    command -v same_repository_remote_path >/dev/null 2>&1 || . "$_REFS_FOOTER_DIR/same-repository.sh" 2>/dev/null
+    command -v same_repository_remote_path >/dev/null 2>&1 || . "$_REFS_FOOTER_DIR/same-repository.sh" 2>/dev/null   # sibling-load-ok: without it the own project stays unknown, so every project-qualified item is foreign, the safe reading
     command -v same_repository_remote_path >/dev/null 2>&1 || return 0
     url="$(git -C "$top" remote get-url origin 2>/dev/null)" || return 0
     same_repository_remote_path "$url"
