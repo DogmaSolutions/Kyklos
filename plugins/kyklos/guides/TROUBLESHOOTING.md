@@ -186,6 +186,22 @@ Other close refusals name their own cause: a commit citing the story that is not
 
 **What to do:** check that each wait is still running and will notify you, stop or re-arm the ones you no longer need, and work an open item meanwhile. The next stop is judged afresh.
 
+## Question refused: it asks permission for ordinary work
+
+**Message:** `BLOCKED (ask-user-guard): this asks permission for ordinary work ...`
+
+**Why:** the question asks the owner whether to do something that is yours to decide: open a story, start, do, work on or fix something in your project's scope ("Should I open one?", "May I start the work?", "Do you want me to open a story?"). The guard refuses it in every form, the `Blocked on you:` line included, in English, Italian and Spanish. A request from another agent that you verified and that is in scope is done the same way: as a story, without asking.
+
+**What to do:** open the story and do the work. Ask the owner only for an action on the always-stop list (a publish, destructive GitLab administration, a public-bound push, a new blocking gate), alone in its own question, asked on its story first with `story ask`. A question about one such action is not read as a permission question.
+
+## Stop blocked: start the named item
+
+**Message:** `BLOCKED (continue-guard): ... Start <project>#<id> <title> now: next_work offers it first among your open work ...`
+
+**Why:** open work remains, and the item named is the first one the Bridge's `next_work` offers among it: it is open, not blocked and waits on no open item. While an item is named the block offers no other way out: a live wait or a `Blocked on you:` line does not let the stop through.
+
+**What to do:** start that item. If you find it cannot be worked now (it waits on a merge, a host, another item), end your message with one line `Not workable: <project>#<id> — <cause>` (`#<id>` alone for your own project). The stop then passes, the line is posted as a note on the item, and the guard names another item for the rest of the session. A line without a cause, or for an item that is not open work, is not accepted. After `CONTINUE_GUARD_STUCK_TURNS` refusals in a row (default 3) the next stop passes all the same, naming the item still found workable, so the person sees the disagreement.
+
 ## Stop blocked: your 'Blocked on you:' stop was not accepted
 
 **Message:** `Your 'Blocked on you:' stop was not accepted: <cause> ...`, at the start of the continue guard's block, or `BLOCKED (ask-user-guard): your 'Blocked on you:' question was not accepted: <cause> ...` for a question asked through Claude Code's question tool (the story-ask guard gives the same causes as `Story <n>: <cause>`).

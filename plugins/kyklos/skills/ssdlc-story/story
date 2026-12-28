@@ -514,8 +514,31 @@ cmd_check() {
 
 # --- subcommands --------------------------------------------------------------------------------
 
+# _story_type_checked <verb> <type> -> the type, lower-cased and trimmed, or a refusal (exit 2) naming the known types.
+# [Poka-Yoke] The type becomes a type:: label, so it is one plain word; a project's own word outside the known types is
+# allowed (the type is free-form: the bridge's label codec keeps an unknown type verbatim) and only named as unknown.
+_story_type_checked() {
+  local verb="$1" type
+  type="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+  [ -n "$type" ] || die "$verb: --type is required - one plain word; the known types: $STORY_KNOWN_TYPES" 2
+  case "$type" in
+    -*|*[!a-z0-9-]*) die "$verb: --type must be one plain word of a-z, 0-9 and dashes; the known types: $STORY_KNOWN_TYPES; got: $type" 2 ;;
+  esac
+  printf '%s' "$type"
+}
+
+# _story_dir_checked <verb> <dir> -> refuses (exit 2), before any write, a --dir that names no existing folder on a
+# tracker: there the folder is only the story mirror, so a missing one is a mistyped argument (a mistyped --dir once
+# created two issues). An empty <dir> (the default folder) and the local backlog, which creates its folder, pass.
+_story_dir_checked() {
+  local verb="$1" dir="$2"
+  if [ -n "$dir" ] && [ "${STORY_BACKEND:-local}" = gitlab ] && [ ! -d "$dir" ]; then
+    die "$verb: --dir '$dir' names no existing folder; give the story mirror's folder (the workspace's Stories/ folder), or leave --dir out to use the default. Nothing was created." 2
+  fi
+}
+
 cmd_new() {
-  local slug="" type="" epic="" title="" dir="" parent="" kind="" severity=""
+  local slug="" type="" epic="" title="" dir="" parent="" kind="" severity="" dry_run=0
   [ "$#" -ge 1 ] || die "new: missing <slug>"
   slug="$1"; shift
   case "$slug" in --*) die "new: missing <slug>";; esac
@@ -558,10 +581,13 @@ cmd_new() {
       --kind)  kind="${2:-}"; shift 2 || die "missing value after $1" ;;      # development | analysis | documentation | ops (required)
       --severity) severity="${2:-}"; shift 2 || die "missing value after $1" ;;   # critical | high | medium | low (required on a tracker)
       --dir)   dir="${2:-}"; shift 2 || die "missing value after $1" ;;
+      --dry-run) dry_run=1; shift ;;   # check every argument, print what would be created, write nothing
       *) die "new: unknown argument: $1" ;;
     esac
   done
-  [ -n "$type" ] || die "new: --type is required"
+  # [Poka-Yoke] Every argument is checked before the first write (a label, the folder, the issue): a mistyped argument
+  # must never leave a stray issue behind.
+  type="$(_story_type_checked new "$type")" || exit $?
   # [Poka-Yoke] The kind decides which proof a story owes, so it is chosen, never defaulted: a silent 'development'
   # put operational and documentation work under the full code proof.
   [ -n "$kind" ] || die "new: --kind is required - say what the story delivers: development (code changes: the full proof, tests and coverage), analysis (an investigation or decision, no code), documentation (docs only) or ops (operational work on hosts, services or data, no code). E.g. $PROG new $slug --type $type --kind ops --epic <E0N>" 2
@@ -586,8 +612,8 @@ cmd_new() {
   # explicit --epic <E0N> or --no-epic. An epic id is E<digits>; '-' means deliberately ungrouped.
   [ -n "$epic" ] || die "new: choose an epic with --epic <E0N> (e.g. --epic E<nn>), or --no-epic to DELIBERATELY leave it ungrouped. A story must never be silently orphaned from an epic."
   case "$epic" in E[0-9]*|-) : ;; *) die "new: --epic must be an epic id like E<nn> (or --no-epic); got: $epic" ;; esac
+  _story_dir_checked new "$dir"
   [ -n "$dir" ] || dir="$(default_stories_dir)"
-  mkdir -p "$dir"
 
   # Validate --parent BEFORE creating anything: it must be a well-formed issue number that resolves to an
   # existing story. A leaf being born cannot self-parent or form a cycle, so existence is the only check here.
@@ -598,17 +624,29 @@ cmd_new() {
     resolve_story new "$dir" "$parent_num" "new: --parent #$parent_num does not resolve to an existing story — create the parent first." >/dev/null || exit $?
   fi
 
-  # Mechanical label hygiene: make sure every KNOWN story label exists at project level BEFORE we create (so
-  # the issue's story/status::/type::/kind:: labels resolve, and a user creating a story by hand in the GUI can pick them).
-  # No-op on the FS backend; fail-open on the gitlab backend (never blocks the create).
-  backend_ensure_labels "$dir"
-
   # [Require-milestone, gitlab] A gitlab story must be milestone-backed (a deliberate policy choice): --no-epic is
   # not allowed, and the chosen epic must already resolve to a milestone. No-op under the FS backend (no milestones).
+  # Checked (a read) before the label check below writes anything.
   if [ "${STORY_BACKEND:-local}" = gitlab ]; then
     [ "$epic" = "-" ] && die "new: gitlab stories must belong to an epic with a milestone — --no-epic is not allowed here. Create/choose one first: story epic set E0N --title \"...\"."
     backend_epic_has_milestone "$dir" "$epic" || { local _ms_rc=$?; [ "$_ms_rc" = "$EXIT_INSTALL" ] && die "new: nothing was created (see the reason above)." "$EXIT_INSTALL"; die "new: epic $epic has no milestone in this project — create it first (story epic set $epic --title \"...\"), then retry. A gitlab story must be milestone-backed."; }
   fi
+
+  # --dry-run: every check above passed; say what would be created and stop before the first write.
+  if [ "$dry_run" = 1 ]; then
+    local _type_note=""
+    case " $STORY_KNOWN_TYPES " in *" $type "*) ;; *) _type_note=" (not one of the known types: $STORY_KNOWN_TYPES; kept as given)" ;; esac
+    printf 'story new (dry run): would create "%s" (slug %s), type %s%s, kind %s, severity %s, epic %s%s%s; nothing was written.\n' \
+      "${title:-$slug}" "$slug" "$type" "$_type_note" "$kind" "${severity:-none}" "$( [ "$epic" = - ] && echo none || echo "$epic")" \
+      "${parent_num:+, parent #$parent_num}" "$( [ "${STORY_BACKEND:-local}" = gitlab ] && echo ", in project ${STORY_GITLAB_PROJECT:-?}" || echo ", in $dir")"
+    return 0
+  fi
+  mkdir -p "$dir"
+
+  # Mechanical label hygiene: make sure every KNOWN story label exists at project level BEFORE we create (so
+  # the issue's story/status::/type::/kind:: labels resolve, and a user creating a story by hand in the GUI can pick them).
+  # No-op on the FS backend; fail-open on the gitlab backend (never blocks the create).
+  backend_ensure_labels "$dir"
 
   local max next id handle
   max="$(backend_max_num "$dir")" || die "new: could not determine the next story number (backend/API error) — aborting rather than risk a colliding number"
@@ -842,13 +880,15 @@ cmd_adopt() {
   severity="$(printf '%s' "$severity" | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
   case "$severity" in ""|critical|high|medium|low) : ;; *) die "adopt: --severity must be critical | high | medium | low; got: $severity" 2 ;; esac
   [ "${STORY_BACKEND:-local}" = gitlab ] || die "adopt: only the gitlab backend adopts existing issues; in FS mode create a story with 'story new'."
-  [ -n "$type" ] || die "adopt: --type is required (e.g. library|service|ci|infra|plugin|docs|test, or a conventional-commit type such as feat|fix)"
+  type="$(_story_type_checked adopt "$type")" || exit $?
   [ -n "$epic" ] || die "adopt: --epic <E0N> is required — a gitlab story must be milestone-backed."
   case "$epic" in E[0-9]*) : ;; *) die "adopt: --epic must be an epic id like E<nn>; got: $epic" ;; esac
-  [ -n "$dir" ] || dir="$(default_stories_dir)"; mkdir -p "$dir"
+  _story_dir_checked adopt "$dir"
+  [ -n "$dir" ] || dir="$(default_stories_dir)"
   local iid handle id
   iid="$(resolve_story adopt "$dir" "$ref" "adopt: no issue resolves from '$ref' in this project (check the number).")" || exit $?
   backend_epic_has_milestone "$dir" "$epic" || { local _ms_rc=$?; [ "$_ms_rc" = "$EXIT_INSTALL" ] && die "adopt: issue #$iid was not adopted (see the reason above)." "$EXIT_INSTALL"; die "adopt: epic $epic has no milestone — create it first: story epic set $epic --title \"...\", then retry."; }
+  mkdir -p "$dir"   # every check above passed: the first write
   handle="$(backend_adopt "$dir" "$iid" "$type" "$epic" "$kind" "$severity")" || { local _adopt_rc=$?; die "adopt: could not adopt issue #$iid (see the error above)." "$(exit_after "$_adopt_rc" "$EXIT_USAGE")"; }
   # backend_adopt keeps the issue's open status (to do when it has none: adoption is not a start) AND sets the SSDLC
   # phase ATOMICALLY (a fresh adopt -> Requirements, a re-adopt keeps its phase), so no post-hoc phase-set is needed
@@ -2749,9 +2789,12 @@ $PROG — mutate story state + regenerate Stories/BACKLOG.md (the generated inde
 
 Usage:
   $PROG [--canary] <subcommand> ...   (--canary, or STORY_CANARY=1: run against the canary project, never the real one)
-  $PROG new <kebab-slug> --type <t> --kind <k> --severity <critical|high|medium|low> (--epic <E0N> | --no-epic) [--title "<title>"] [--parent <N>] [--dir <StoriesDir>]
+  $PROG new <kebab-slug> --type <t> --kind <k> --severity <critical|high|medium|low> (--epic <E0N> | --no-epic) [--title "<title>"] [--parent <N>] [--dir <StoriesDir>] [--dry-run]
                                                         (gitlab: --no-epic is refused; a story needs an epic with a milestone;
-                                                         --severity is required there and becomes the severity:: label)
+                                                         --severity is required there and becomes the severity:: label;
+                                                         --type is one plain word, the known types: $STORY_KNOWN_TYPES
+                                                         (a project's own word is kept as given); --dry-run checks every
+                                                         argument and prints what it would create, writing nothing)
   $PROG next                                   (what to work on next in this project, in the engineering policy's order: the
                                                         bridge's next_work verb decides; this only asks it and prints the answer)
   $PROG adopt <N> --type <t> --epic <E0N> [--kind <k>] [--severity <critical|high|medium|low>] [--work <branch|commit|!MR>] [--dir <StoriesDir>]   (gitlab: bring a USER-created issue #N into the lifecycle;

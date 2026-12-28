@@ -96,7 +96,7 @@ the index atomically:
 
 ```
 # `story` is on PATH (the plugin's bin/ shim); it operates on $PWD/Stories (or --dir <path>)
-story new <slug> --type <t> --kind <k> --severity <critical|high|medium|low> --epic <e> --title "<title>" [--parent <N>]   # next number, folder+files, then sync
+story new <slug> --type <t> --kind <k> --severity <critical|high|medium|low> --epic <e> --title "<title>" [--parent <N>] [--dry-run]   # next number, folder+files, then sync; --dry-run checks every argument and writes nothing
 story next                                                       # what to work on next (the bridge's next_work order)
 story discipline <id>                                            # read the story's Proof Discipline (the owner's section of its header)
 story discipline <id> --ask <subject> --wanted <value> --why <reason> [--measured <value>]   # ask the owner to change it (a tickable comment; changes nothing)
@@ -218,6 +218,12 @@ has no epic state or dates, so `close`, `reopen` and dates are refused there.
   mirror renames a legacy non-kebab generated folder on the next `story refresh`/`sync`; a hand-made folder or a
   clash is reported for a manual merge, never deleted. A folder holding another story with the same number moves to
   `Stories/_archive/superseded/`.
+- **Every argument before the first write (always on).** `story new` and `story adopt` check every argument before
+  they write anything (a label, the folder, the issue). On a tracker, a `--dir` that names no existing folder is
+  refused. `--type` is one plain word of a-z, 0-9 and dashes; the known types (`STORY_KNOWN_TYPES` in
+  `lib/story-lib.sh`, the type labels the tool creates) are listed by `story help`; a project's own word is kept as
+  given.
+  `story new ... --dry-run` runs every check, prints what it would create and writes nothing.
 - **Project labels.** On gitlab, `story new` and `story close` create any missing lifecycle label at project level
   (`_GL_KNOWN_LABELS` in `lib/story-backend-gitlab.sh`); fail-open.
 

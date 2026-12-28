@@ -42,6 +42,21 @@ ask_prohibited_prioritization() {
     [ "$?" -ne 1 ]
 }
 
+# ask_permission_question "<text>" -> exit 0 iff the text asks permission for ordinary work ("should I open one?",
+# "may I start the work?", "do you want me to open a story?"): a permission frame followed by an ordinary-work verb, from
+# the catalog key permission-question. Ordinary work is the agent's to decide; only an always-stop action goes to the
+# owner, and a question about one (publish, delete, revoke) carries no ordinary-work verb, so it is not matched. When
+# the phrase table cannot be read every text counts as one, as for the prioritization question, with the reader's
+# message naming the missing key.
+ask_permission_question() {
+    command -v kyklos_phrase_match >/dev/null 2>&1 || {
+        printf 'kyklos: the rulebook (hooks/lib/rulebook.sh) did not load, so every question counts as a permission question.\n' >&2
+        return 0
+    }
+    kyklos_phrase_match permission-question "${1:-}"
+    [ "$?" -ne 1 ]
+}
+
 # THE OWNER-BLOCKER QUESTION: the one recognisable form an agent uses to end its turn on something only the person can
 # do (a host step, a credential only they hold, a decision that is theirs). Both enforcement points accept it with no
 # override: the ask-user guard lets such an AskUserQuestion through, and the continue-guard accepts a stop whose final

@@ -89,6 +89,14 @@ if [ "$_ask_hit" = 0 ]; then
   ask_block "$reason"
 fi
 
+# A PERMISSION question about ordinary work ("should I open one?", "may I start the work?") is a deferral too: opening
+# a story, starting or fixing in-scope work is the agent's to decide. It is refused before the owner-blocker form is
+# judged, so that form does not let it through; a question about one always-stop action carries no ordinary-work verb
+# and goes on below. A detector that does not load was refused above.
+if command -v ask_permission_question >/dev/null 2>&1 && ask_permission_question "$Q"; then
+  ask_block "this asks permission for ordinary work (open a story, start, do, work on or fix something in scope). That is yours to decide: open the story and do the work, without asking. Only an action on the always-stop list (a publish, destructive GitLab administration, a public-bound push, a new blocking gate) goes to the owner, alone in its own question. ${ASK_ROUTE}"
+fi
+
 # The OWNER-BLOCKER question (lib/ask-detect.sh: a line "Blocked on you: <what only the person can do, and why> ...?")
 # -> ALLOW with no override, once it is VERIFIED by the one shared check the continue-guard applies at Stop
 # (lib/owner-block-check.sh, owner_block_verify): it names the item and its asking note, every item is blocked on the

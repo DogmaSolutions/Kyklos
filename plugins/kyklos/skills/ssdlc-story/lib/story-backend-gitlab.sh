@@ -1801,22 +1801,7 @@ status::blocked|#d9534f|Story status: blocked, reason not recorded (legacy; bloc
 status::blocked-on-issue|#d9534f|Story status: blocked, waiting on another issue, story or merge request
 status::blocked-on-user|#d9534f|Story status: blocked, waiting on the user's answer to a recorded question
 status::blocked-on-external|#d9534f|Story status: blocked, waiting on something outside the tracker
-type::feat|#5843ad|Story type: feature (conventional-commit)
-type::fix|#5843ad|Story type: fix (conventional-commit)
-type::docs|#5843ad|Story type: documentation
-type::style|#5843ad|Story type: style (conventional-commit)
-type::refactor|#5843ad|Story type: refactor (conventional-commit)
-type::perf|#5843ad|Story type: perf (conventional-commit)
-type::test|#5843ad|Story type: test
-type::build|#5843ad|Story type: build (conventional-commit)
-type::ci|#5843ad|Story type: CI/CD
-type::chore|#5843ad|Story type: chore (conventional-commit)
-type::revert|#5843ad|Story type: revert (conventional-commit)
-type::library|#5843ad|Story type: library
-type::service|#5843ad|Story type: service
-type::infra|#5843ad|Story type: infrastructure
-type::plugin|#5843ad|Story type: plugin
-type::analysis|#5843ad|Story type: analysis (an investigation or decision; the deliverable is an answer, not a change)
+${STORY_TYPE_LABEL_ROWS}
 kind::development|#3d5afe|Story kind: development (full SSDLC rigor; the default — all proof dimensions)
 kind::analysis|#ff6f00|Story kind: analysis (research; proof = Completeness + Adversarial Review; soft no-code nudge)
 kind::documentation|#00796b|Story kind: documentation (docs; proof = Completeness + Documentation + Adversarial Review; soft no-code nudge)

@@ -22,6 +22,32 @@ _SL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 STORY_FIELDS=(Status Story-Type Epic "Target repo" Branch Summary)
 
+# The story types the tool knows: one row per type label (name|color|description), the GitLab backend's label catalog
+# (_GL_KNOWN_LABELS) takes them from here, and STORY_KNOWN_TYPES (their names) is what `story new` and `story adopt`
+# name and the help lists. A type stays free-form: a project may use its own plain word (the bridge's label codec keeps
+# an unknown type verbatim), so a word outside this list is allowed and only said to be unknown.
+STORY_TYPE_LABEL_ROWS="type::feat|#5843ad|Story type: feature (conventional-commit)
+type::fix|#5843ad|Story type: fix (conventional-commit)
+type::docs|#5843ad|Story type: documentation
+type::style|#5843ad|Story type: style (conventional-commit)
+type::refactor|#5843ad|Story type: refactor (conventional-commit)
+type::perf|#5843ad|Story type: perf (conventional-commit)
+type::test|#5843ad|Story type: test
+type::build|#5843ad|Story type: build (conventional-commit)
+type::ci|#5843ad|Story type: CI/CD
+type::chore|#5843ad|Story type: chore (conventional-commit)
+type::revert|#5843ad|Story type: revert (conventional-commit)
+type::library|#5843ad|Story type: library
+type::service|#5843ad|Story type: service
+type::infra|#5843ad|Story type: infrastructure
+type::plugin|#5843ad|Story type: plugin
+type::analysis|#5843ad|Story type: analysis (an investigation or decision; the deliverable is an answer, not a change)"
+STORY_KNOWN_TYPES=""
+while IFS='|' read -r _sl_type_label _; do
+  STORY_KNOWN_TYPES="${STORY_KNOWN_TYPES:+$STORY_KNOWN_TYPES }${_sl_type_label#type::}"
+done <<<"$STORY_TYPE_LABEL_ROWS"
+unset _sl_type_label
+
 # Canonical status values, and their table emoji.
 story_status_emoji() {
   # Normalizes case, then maps to the glyph. Unknown → the value verbatim (never crash).

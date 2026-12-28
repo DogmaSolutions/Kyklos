@@ -131,7 +131,7 @@ fixes it.
 "Waiting for CI" is not a reason to stop: the agent works on another item, or arms a watch that wakes it when the pipeline finishes. A blocker stops only the steps that depend on it, never the whole
 queue. Messages addressed to the agent (from a person or another agent) must be answered before the turn can end.
 
-What counts as open work: every open issue is classified from its labels. A `story` issue and a plain, unlabeled issue both force work (an unlabeled issue must be triaged: adopted under a story kind, routed to another agent as a message, parked, or closed with a disposition label). Four states are excluded: messages to another agent (their reply is tracked separately), parked stories, blocked stories (a story that records what it waits on and why; the guard re-checks that record on every stop, so a block on an issue or merge request lifts by itself when it closes or merges, while a block on the user or on something external stays until it is changed by hand), and issues closed out by a `wontfix`, `duplicate` or `invalid` label. The only valid reasons to stop are *all work complete* (verified against the tracker, so it cannot be faked), *awaiting the user* on a genuine question, or a *red health result* of this session that the agent reported. There is no marker the agent can create to excuse a stop. If the agent is wedged, a stuck-breaker releases the stop after a few consecutive stops with no change and no new tool calls, so the guard can never spin forever. A guard that cannot judge a blocked story names it in a warning instead of counting it as work, so the stop gate is never impossible to pass.
+What counts as open work: every open issue is classified from its labels. A `story` issue and a plain, unlabeled issue both force work (an unlabeled issue must be triaged: adopted under a story kind, routed to another agent as a message, parked, or closed with a disposition label). Four states are excluded: messages to another agent (their reply is tracked separately), parked stories, blocked stories (a story that records what it waits on and why; the guard re-checks that record on every stop, so a block on an issue or merge request lifts by itself when it closes or merges, while a block on the user or on something external stays until it is changed by hand), and issues closed out by a `wontfix`, `duplicate` or `invalid` label. The only valid reasons to stop are *all work complete* (verified against the tracker, so it cannot be faked), *awaiting the user* on a genuine question, or a *red health result* of this session that the agent reported. There is no marker the agent can create to excuse a stop. The guard never spins forever: it refuses the same stop at most `CONTINUE_GUARD_STUCK_TURNS` times in a row (default 3), whether or not the agent made tool calls in between, and the next stop passes naming the item it still believes workable. An agent that finds the named item cannot be worked ends its message with a line `Not workable: <project>#<id> — <cause>`; the stop passes, the line is posted on the item, and that item stays out of the refusals for the rest of the session. A guard that cannot judge a blocked story names it in a warning instead of counting it as work, so the stop gate is never impossible to pass.
 
 One exception follows the "arm a watch" rule: while a background command or a background agent the agent started is still running **and** a guaranteed wake (a Monitor with a bounded time limit, see Quiet Wait below) is running too, work it already owns (its `status::doing` items) is not counted as actionable; any other open item still blocks every stop, because a wait is never a stop while other work is open. Without such a Monitor the exception never lets a stop through. A worker counts as running only while its newest event is younger than `CONTINUE_GUARD_WATCH_TTL_MINUTES` (default 30); silence past that bound means it is not running. A background agent that has not sent any notification since it was started or resumed counts as running until its notification arrives, up to `CONTINUE_GUARD_AGENT_TTL_MINUTES` (default 480), because an agent can work for hours without a word. When the guard lets such a stop end, it names the agents it is waiting on and the stories blocked on a question to the person. Set `CONTINUE_GUARD_WATCH_HOLD=off` to disable the exception, and `KYKLOS_BLOCKER_CHECK=off` to disable the re-check of blocked stories.
 
@@ -170,19 +170,25 @@ flowchart TD
     HR -->|"no"| AL{"A wait it started ended<br/>without notifying it?"}
     AL -->|"yes"| X3["Blocked: names the wait<br/>that ended without notice"]
     AL -->|"no"| QW{"A guaranteed wake it started<br/>(a Monitor with an explicit<br/>time limit of at most the cap)<br/>verifiably running now?"}
-    QW -->|"no: a background command<br/>or helper agent alone is not enough"| K{"Same open set, no new tool<br/>calls, several Stops in a row?"}
+    QW -->|"no: a background command<br/>or helper agent alone is not enough"| K{"Refused several Stops<br/>in a row already?"}
     QW -->|"yes"| WK{"Every open item is the<br/>running work (status::doing)?"}
     WK -->|"no: other work is open"| X2
     WK -->|"yes"| FB{"Free-stop budget<br/>left?"}
     FB -->|"yes"| OK3["Stop allowed while it waits"]
     FB -->|"no"| X4["Blocked once: re-verify<br/>your waits"]
-    K -->|"yes"| OK4["Stuck-breaker releases the Stop"]
+    K -->|"yes"| OK4["The refusal bound lets the Stop<br/>through, naming the item"]
     K -->|"no"| X2["Blocked: names the next<br/>item to work on"]
 ```
 
 The open work is read from the tracker by the [Bridge](COMPONENTS.md#kyklos-bridge) with its own token, never from the agent's word or a local file it can edit; a blocked story's recorded blocker is re-checked at each Stop
 (a block on an issue or merge request lifts by itself when that closes or merges). A blocked Stop only sends the agent back to work: the user sees nothing unless the agent then asks a real
-question. The number of identical Stops before the stuck-breaker releases is `CONTINUE_GUARD_STUCK_TURNS` (default 3).
+question. A refused Stop names the item to start, the one the Bridge's `next_work` offers first among the open work, and offers no
+other way out than working it or one reasoned line: when the agent finds that item cannot be worked now, it ends its message with
+`Not workable: <project>#<id> — <cause>`; the Stop then passes, the line is posted as a note on the item, and the guard names
+another item for the rest of the session. No Stop is refused more than `CONTINUE_GUARD_STUCK_TURNS` times in a row (default 3):
+the next one passes and names the item the guard still finds workable, so a disagreement ends in front of the person instead of
+in a loop. Tool calls between the Stops neither reset nor hasten that count. When `next_work` cannot be read, the block gives
+its general instruction and the same bound applies.
 Before the guard calls the Bridge down, it keeps asking for a retry window, `KYKLOS_BRIDGE_PROBE_WINDOW_SECONDS` (default 10): on a loaded machine opening the connection
 can take several seconds while the Bridge itself answers at once. An answer that took a second or more is reported as **slow**, apart from down, with the connect and answer times; the
 work goes on. Only no answer within the whole window reads as down, and that message names the window and the attempts made. The switches above are opt-outs of the person (see

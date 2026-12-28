@@ -22,7 +22,7 @@
 # a blocker when it has OTHER open stories to work. So the ONLY ways to stop are the two the agent CANNOT self-author:
 # work-complete (no open work item, GitLab-verified) and awaiting-user (a real question in the transcript). A genuine
 # "I cannot proceed" that needs a human => ASK the user (awaiting-user). A transient outage that makes open-work
-# unverifiable => fail-open (below). A genuine wedge => the stuck-breaker auto-releases. A CI wait is NOT a stop:
+# unverifiable => fail-open (below). A genuine wedge => the refusal bound releases it. A CI wait is NOT a stop:
 # work another open story; and if nothing else is open, the agent must ARM ITS OWN watch (the Monitor tool or a
 # backgrounded until-loop) to be notified when the pipeline lands  -  there is NO external poller that wakes it.
 # A BLOCK returns {"decision":"block","reason":...}  -  Claude Code then CONTINUES the agent (does not stop); the
@@ -53,10 +53,12 @@
 # ends in one "re-verify your waits" block; F5 any doubt about the registry blocks as before. A block whose open set and
 # wake state are unchanged since the last block is the short form.
 #
-# STUCK-BREAKER (mandatory safety, so the guard can never WEDGE the agent): if the open in-scope story SET is
-# unchanged across K consecutive blocked stops (CONTINUE_GUARD_STUCK_TURNS, default 3), RELEASE the stop and
-# surface it LOUDLY. Fail-SAFE = allow the stop, never silent. (A model that re-stops without acting hits this in
-# at most K stops; a model closing stories resets the counter each time the set shrinks.)
+# REFUSAL BOUND (mandatory safety, so the guard can never WEDGE the agent): no state of the guard refuses the same
+# stop more than K times in a row (CONTINUE_GUARD_STUCK_TURNS, default 3, at least 1), whether or not the agent made
+# tool calls in between; the next stop passes LOUDLY, naming the item still believed workable. Fail-SAFE = allow the
+# stop, never silent. Any allowed stop starts the count again. An agent that finds the named item cannot be worked
+# says so on a closing line "Not workable: <project>#<id> - <cause>": the stop passes, the line is posted on the
+# item, and the item stays out of the refusals for the rest of the session.
 #
 # FAIL-OPEN on an unverifiable open-work query (GitLab unreachable / not configured): a guard that FORCES work must
 # allow the stop when it cannot prove work remains  -  else an outage would wedge the agent forever. Logged, never silent.
@@ -110,7 +112,7 @@ if ! command -v session_record_read >/dev/null 2>&1 || ! command -v session_reco
     || ! command -v session_record_tail_unreadable >/dev/null 2>&1; then
     _cg_pass_broken_install "the session-record reader hooks/lib/session-record.sh"
 fi
-# The one writer of the counts this guard keeps between stops (lib/stop-count.sh: the stuck-breaker, the claim repeat
+# The one writer of the counts this guard keeps between stops (lib/stop-count.sh: the refusal bound, the claim repeat
 # limit, the free-stop budget): without it no count could release a refusal, so the stop passes loudly (a broken
 # install never holds the agent). [CySec] CWE-636
 . "$(dirname "${BASH_SOURCE[0]}")/lib/stop-count.sh" 2>/dev/null   # sibling-load-ok: the next line lets the stop through as a broken install, naming the file, when it did not load
@@ -133,6 +135,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/json-answer.sh"   # json_read: an empty or cut answer is never a readable one
 . "$HERE/lib/own-lane.sh"   # own_lane_verdict: the Own Lane rule, shared with the story tool
 . "$HERE/lib/gitlab-paged.sh"   # gitlab_paged_walk: the one rule for reading a whole list
+. "$HERE/lib/next-item.sh" 2>/dev/null || true   # sibling-load-ok: checked where it is used (command -v cg_next_item). cg_next_item: the next item next_work offers among the open work (missing = today's text)
 . "$HERE/lib/wake-sources.sh" 2>/dev/null   # wake_evaluate: Quiet Wait's wake-source registry (missing = fail closed, F5)
 
 STATE_DIR="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; mkdir -p "$STATE_DIR" 2>/dev/null || true
@@ -164,7 +167,6 @@ readonly _cg_parked_label="parked"
 DIRECTIVE="$STATE_DIR/continue-directive"
 SIG_FILE="$STATE_DIR/continue-guard.sig"
 CNT_FILE="$STATE_DIR/continue-guard.count"
-WORK_FILE="$STATE_DIR/continue-guard.work"   # cumulative tool_use count at the last stop (progress fingerprint)
 WAKE_SIG_FILE="$STATE_DIR/continue-guard.wake-sig"   # the wake-state signature at the last block (no identical repeat)
 FREE_FILE="$STATE_DIR/continue-guard.free-stops"     # the run of stops let through on a wait: "<count> <since> <fingerprint>"
 CLAIM_FILE="$STATE_DIR/continue-guard.claim-refusal"  # the run of refused claims: "<message digest> <tool calls> <count>"
@@ -182,7 +184,7 @@ _cg_session_record() {
 }
 
 log() { printf '[kyklos] continue-guard: %s\n' "$1" >&2; }
-# ALLOW resets the stuck-breaker streak (this stop is legitimate, not part of a spin).
+# ALLOW resets the refusal bound (this stop is legitimate, not part of a spin).
 # STALE-STORY NUDGE (see _cg_stale_nudge): the stories whose newest delivery is newer than their newest note, worded for
 # the agent. It never changes a decision: an allowed stop shows it to the person as a systemMessage, a block appends it.
 _CG_NUDGE_TEXT=""
@@ -363,7 +365,7 @@ kyklos_control_off "${CONTINUE_GUARD:-}" && exit 0
 # (1)+(2) [REMOVED] both agent-touchable stop escapes - the silent 'stop-ok' AND the 'continue-blocked' reason file.
 #     Either one let the agent self-authorize a pause (the "blocker" was abused for a CI wait during which OTHER open
 #     stories were workable). ANY marker the agent can touch, it will abuse. The only stops left are the two the agent
-#     CANNOT self-author: work-complete + awaiting-user (below). Outage => fail-open; genuine wedge => stuck-breaker.
+#     CANNOT self-author: work-complete + awaiting-user (below). Outage => fail-open; genuine wedge => refusal bound.
 #     A CI wait is not a stop: work another story; if none is open, arm your OWN watch (Monitor) - nothing else wakes you.
 
 # _cg_last_assistant_entry <transcript> -> the last assistant entry among the record's last 800 lines, as one JSON line
@@ -551,7 +553,7 @@ _CG_OWNER_BLOCK_PENDING=""; _CG_OB_TEXT=""; _CG_BARE_QUESTION=""
 # _cg_claim_repeat <text> <refusal> -> the repeat limit of a refused claim, so the check can never wedge the agent (a
 # tracker that is down, a claim the agent cannot reword): when the same closing message is refused for the K-th stop in a
 # row (CONTINUE_GUARD_CLAIM_REPEATS, default 3, never below 2, so the first refusal always reaches the agent; its own
-# setting, never the stuck-breaker's) with no tool call in between, the stop passes loudly: a systemMessage to
+# setting, never the refusal bound's) with no tool call in between, the stop passes loudly: a systemMessage to
 # the person names the refusal, and the claim stays unverified. Any tool call, or another message, starts the count
 # again. Otherwise it returns with _CG_CLAIM_REPEAT set to "<count>/<K>" for the refusal text.
 _CG_CLAIM_REPEAT=""
@@ -1655,28 +1657,124 @@ _cg_owner_blocker_decide() {
 
 [ -n "$_CG_OB_TEXT" ] && _cg_owner_blocker_decide
 
-# (5) stuck-breaker: unchanged open set across K blocked stops -> release + surface.
+# (5) THE NEXT ITEM, THE REASONED EXIT AND THE BOUND (Named Next).
+# The guard names the item next_work offers first among the open work (lib/next-item.sh), so an agent that believes
+# everything waits is told which item does not. An agent that finds the named item cannot be worked says so on one
+# closing line, "Not workable: <project>#<id> - <cause>": for an open item with a cause it is accepted, posted as a note
+# on the item (where the owner sees it) and kept out of the named set for the session. Idling earns nothing: the
+# release no longer reads tool calls. No state refuses the same stop more than K times in a row
+# (CONTINUE_GUARD_STUCK_TURNS, default 3, at least 1); the next stop passes naming the item still believed workable.
+# Any allow resets the run (allow() deletes the count). [CySec] CWE-636: every refusal below has an exit the agent can
+# take by working, by reasoning or by the bound; a read the guard cannot make never refuses on its own.
 K="${CONTINUE_GUARD_STUCK_TURNS:-3}"; case "$K" in ''|*[!0-9]*) K=3 ;; esac; [ "$K" -lt 1 ] && K=1
-_prev="$(cat "$SIG_FILE" 2>/dev/null || echo)"
-_cnt="$(cat "$CNT_FILE" 2>/dev/null || echo 0)"; case "$_cnt" in ''|*[!0-9]*) _cnt=0 ;; esac
-# Progress-aware: the breaker must NOT release while the agent is doing real WORK on an open story (commits
-# pile up but nothing has CLOSED, so the set-signature is unchanged — the mis-fire that let a busy agent stop).
-# Fingerprint = cumulative tool_use count in the transcript; if it grew since the last stop, work happened this
-# turn -> reset the streak. Only a TRUE spin (set unchanged AND no new tool calls between stops) counts toward K.
-_work=0; [ -n "$_trans" ] && [ -f "$_trans" ] && _work="$(session_record_read "$_trans" | LC_ALL=C grep -ac '"type":"tool_use"')"
-case "$_work" in ''|*[!0-9]*) _work=0 ;; esac
-_prevwork="$(cat "$WORK_FILE" 2>/dev/null || echo 0)"; case "$_prevwork" in ''|*[!0-9]*) _prevwork=0 ;; esac
-if [ "$_sig" = "$_prev" ] && [ "$_work" -le "$_prevwork" ]; then _cnt=$((_cnt+1)); else _cnt=1; fi
-# The streak is recorded through the one writer of the Stop guards' counts (lib/stop-count.sh). Any of the three records
-# that cannot be written keeps the streak at 1, so the breaker could never release: that stop is let through loudly.
-kyklos_count_record "$WORK_FILE" "$_work" "continue-guard (stuck-breaker)"
-kyklos_count_record "$SIG_FILE" "$_sig" "continue-guard (stuck-breaker)"
-kyklos_count_record "$CNT_FILE" "$_cnt" "continue-guard (stuck-breaker)"
-if [ "$_cnt" -ge "$K" ]; then
-    rm -f "$CNT_FILE" "$SIG_FILE" "$WORK_FILE" 2>/dev/null || true
-    log "STUCK-BREAKER  -  the open scope story set [$_sig] is unchanged AND no new tool calls happened across $K stops (a genuine spin, not active work). Allowing this stop and surfacing it. If mid-implementation, keep going next turn; if truly stuck, ASK the user."
-    _cg_end_allowed
+_cg_sid="$(printf '%s' "$INPUT" | jq -r '.session_id // "" | tostring' 2>/dev/null || true)"; _cg_sid="$(_cg_trim "$_cg_sid")"
+DECL_FILE="$(_cg_session_record continue-guard-declared "${_cg_sid:-no-session}")"
+_cg_declared="$(tr '\n' ' ' 2>/dev/null < "$DECL_FILE")"
+_cg_projects="${_CG_SCOPE_PROJECTS:-${CONTINUE_GUARD_PROJECTS:-${CONTINUE_GUARD_PROJECT:-${STORY_GITLAB_PROJECT:-${KYKLOS_ISSUES_PROJECT:-}}}}}"
+_cg_projects="$(printf '%s' "$_cg_projects" | tr ',' ' ')"; _cg_home="${_cg_projects%% *}"
+# _cg_in_open <project#id> -> rc 0 when the item is in the open in-scope set (as "<project>#<id>" or, for the home
+# project, a bare "<id>").
+_cg_in_open() {
+    local p="${1%%#*}" id="${1#*#}"
+    case " $_open " in *" $1 "*) return 0 ;; esac
+    [ "$p" = "$_cg_home" ] && case " $_open " in *" $id "*) return 0 ;; esac
+    return 1
+}
+# _cg_name_next -> sets _CG_NEXT ("<project>#<id>"), _CG_NEXT_TITLE, or _CG_NEXT_WHY when no item can be named.
+# [RiskMitigation RA-01] Merged-but-unproven work and open breaks are not left idle: the refused stop names the item
+# next_work offers among the open work, so the agent starts it; a reader that cannot load or a bridge that cannot answer
+# names no item and keeps today's bounded block, so the naming never wedges a session.
+_cg_name_next() {
+    local line rc=0
+    _CG_NEXT=""; _CG_NEXT_TITLE=""; _CG_NEXT_WHY=""
+    if ! command -v cg_next_item >/dev/null 2>&1; then _CG_NEXT_WHY="the next-item reader (hooks/lib/next-item.sh) did not load"; return 0; fi
+    line="$(cg_next_item "$_open" "$_cg_declared" "$_cg_projects")" || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$line" ]; then _CG_NEXT="${line%%$'\t'*}"; _CG_NEXT_TITLE="${line#*$'\t'}"; return 0; fi
+    if [ "$rc" -eq 1 ]; then _CG_NEXT_WHY="next_work offers none of the open items"; else _CG_NEXT_WHY="${NEXT_ITEM_WHY:-next_work could not be read}"; fi
+    log "no next item named: ${_CG_NEXT_WHY}."
+}
+# R5: the closing message's "Not workable" lines. The marker is the catalog phrase not-workable-marker (every active
+# language); the reference is "<project>#<id>", or "#<id>" for the home project; the cause is the rest of the line.
+_cg_not_workable_lines() {
+    local text marker
+    text="$(_cg_last_assistant_text "$_trans" 2>/dev/null)" || return 0
+    [ -n "$text" ] || return 0
+    command -v kyklos_phrase_pattern >/dev/null 2>&1 || return 0
+    marker="$(kyklos_phrase_pattern not-workable-marker 2>/dev/null)" || return 0
+    printf '%s\n' "$text" | kyklos_phrase_normalize 2>/dev/null | LC_ALL=C awk -v marker="$marker" -v home="$_cg_home" '
+        {
+            line = $0
+            # Markdown decoration an agent writes around the line: a bold marker, a reference in backticks or in a link.
+            gsub(/[`*]/, "", line)
+            while (match(line, /\[[^]]*\]\([^)]*\)/)) {
+                label = substr(line, RSTART + 1, RLENGTH - 2); sub(/\]\(.*$/, "", label)
+                line = substr(line, 1, RSTART - 1) label substr(line, RSTART + RLENGTH)
+            }
+            low = tolower(line)
+            if (!match(low, "(" marker ")[[:space:]]*")) next
+            rest = substr(line, RSTART + RLENGTH)
+            if (!match(rest, /^([A-Za-z0-9_.\/-]+)?#[0-9]+/)) next
+            ref = substr(rest, 1, RLENGTH); cause = substr(rest, RLENGTH + 1)
+            sub(/^[^A-Za-z0-9#]+/, "", cause); sub(/[[:space:]]+$/, "", cause)
+            if (length(cause) < 3 || cause == "<cause>" || cause ~ /^<cause>/) next
+            if (substr(ref, 1, 1) == "#") ref = home ref
+            printf "%s\t%s\n", ref, cause
+        }'
+}
+_cg_post_declaration() {   # <project#id> <cause> -> rc 0 when the note was posted
+    local p="${1%%#*}" id="${1#*#}" body reply rc=0
+    command -v bridge_mcp_call >/dev/null 2>&1 || return 1
+    body="Not workable: $1 — $2"$'\n\n'"(posted by the continue guard from the agent's closing message: the agent found this item cannot be worked now, so the guard stopped naming it for this session)"
+    reply="$(bridge_mcp_call story_note "$(jq -cn --arg p "$p" --arg i "$id" --arg b "$body" '{project:$p, id:$i, body:$b}')" 15 2>/dev/null)" || rc=$?
+    [ "$rc" -eq 0 ] && ! bridge_mcp_is_error "$reply"
+}
+_cg_declared_now=""; _cg_decl_unposted=""; _cg_decl_cause=""
+while IFS=$'\t' read -r _nw_ref _nw_cause; do
+    [ -n "$_nw_ref" ] || continue
+    _cg_in_open "$_nw_ref" || { log "a 'Not workable' line names $_nw_ref, which is not open in-scope work: not accepted."; continue; }
+    case " $_cg_declared " in *" $_nw_ref "*) continue ;; esac
+    _cg_declared="$_cg_declared $_nw_ref"; _cg_declared_now="$_cg_declared_now $_nw_ref"; _cg_decl_cause="$_nw_cause"
+    kyklos_count_record "$DECL_FILE" "$(printf '%s' "$_cg_declared" | tr -s ' ' '\n' | sed '/^$/d')" "continue-guard (not workable)"
+    if _cg_post_declaration "$_nw_ref" "$_nw_cause"; then log "accepted 'Not workable: $_nw_ref' and posted it as a note on the item."
+    else _cg_decl_unposted="$_cg_decl_unposted $_nw_ref"; log "accepted 'Not workable: $_nw_ref', but the note was not posted (the bridge or GitLab did not answer)."; fi
+done < <(_cg_not_workable_lines)
+# A declared item stays out of the work the guard refuses on for the rest of the session: the agent said why it cannot
+# be worked, and that reason is on the item where the owner reads it. With every open item declared, the stop passes.
+if [ -n "${_cg_declared// /}" ]; then
+    _cg_left=""
+    for _iss in $_open; do
+        _ref="$_iss"; case "$_iss" in *'#'*) ;; *) _ref="${_cg_home}#${_iss}" ;; esac
+        case " $_cg_declared " in *" $_ref "*) continue ;; esac
+        _cg_left="$_cg_left $_iss"
+    done
+    if [ -z "${_cg_left// /}" ] && [ -z "$_cg_declared_now" ]; then
+        allow "every open in-scope item [${_sig}] was found not workable by the agent this session, each with its reason posted on the item  -  allowing this stop."
+    fi
+    if [ -n "${_cg_left// /}" ]; then
+        _open="$(printf '%s' "$_cg_left" | sed 's/^ *//')"
+        _count="$(printf '%s\n' $_open | grep -c .)"
+        _sig="$(printf '%s\n' $_open | sort | tr '\n' ' ' | sed 's/ *$//')"
+    fi
 fi
+_cg_name_next
+if [ -n "$_cg_declared_now" ] && [ -z "$_CG_NEXT" ]; then
+    _nw_msg="the agent found${_cg_declared_now} not workable (${_cg_decl_cause}) and no other open item is named"
+    [ -n "$_cg_decl_unposted" ] && _nw_msg="$_nw_msg; the note was not posted on${_cg_decl_unposted} (the bridge or GitLab did not answer)"
+    allow "$_nw_msg  -  allowing this stop."
+fi
+_cnt="$(cat "$CNT_FILE" 2>/dev/null || echo 0)"; case "$_cnt" in ''|*[!0-9]*) _cnt=0 ;; esac
+if [ "$_cnt" -ge "$K" ]; then
+    _bound_msg="the stop was refused ${_cnt} times in a row (CONTINUE_GUARD_STUCK_TURNS=${K}), so this one passes"
+    if [ -n "$_CG_NEXT" ]; then _bound_msg="$_bound_msg; the guard still finds ${_CG_NEXT} ${_CG_NEXT_TITLE} workable, and no reason was given why it is not"
+    else _bound_msg="$_bound_msg; open in-scope work remains [${_sig}]"; fi
+    allow "${_bound_msg}  -  allowing this stop. The owner sees the disagreement here."
+fi
+kyklos_count_record "$CNT_FILE" "$((_cnt + 1))" "continue-guard (refusal bound)"
+_cnt=$((_cnt + 1))
+# The repeat block is the short form only while the open set and the named item are both unchanged.
+_prev="$(cat "$SIG_FILE" 2>/dev/null || echo)"
+_sigrec="$_sig ${_CG_NEXT}"
+kyklos_count_record "$SIG_FILE" "$_sigrec" "continue-guard (repeat block)"
 
 # Bridge-health override (before forcing "keep rolling"): we only reach here with open work + no motivation, i.e.
 # about to force continuation. If the bridge is DOWN, that takes precedence over the backlog - the agent must fix
@@ -1691,20 +1789,30 @@ if [ "$_CG_BRIDGE_STATE" = slow ]; then
     log "the KyklosBridge is slow, not down: it ${_CG_BRIDGE_DETAIL}"
 fi
 
+# _cg_named_next_text -> the instruction of a block that names the next item (R1), with the one way to disagree (R5)
+# and no other exit (R2): no Quiet Wait sentence, no live-wait note, no owner-blocker paragraph, no count (R3).
+_cg_named_next_text() {
+    printf 'Start %s %s now: next_work offers it first among your open work, it is open, not blocked and waits on no open item. If you find it cannot be worked, end your message with a line '"'"'Not workable: %s — <cause>'"'"'; the stop then passes and the line is posted on the item.' \
+        "$_CG_NEXT" "$_CG_NEXT_TITLE" "$_CG_NEXT"
+}
+
 # (6) BLOCK the unmotivated stop.
 # MESSAGE DIET: the full ~1.4k-char doctrine is emitted ONCE per work-set; while the set signature
 # is UNCHANGED since the previous blocked stop (the agent already read the doctrine for exactly this set), the block
 # repeats as a ONE-LINE reminder. The DECISION is identical (still a block) — only the verbosity shrinks. An allow
-# or a stuck-breaker release deletes the signature file, so the next block after any reset is full again; an
+# or a release by the refusal bound deletes the signature file, so the next block after any reset is full again; an
 # unreadable state file reads as a changed set (fail-verbose).
 _prevwake="$(cat "$WAKE_SIG_FILE" 2>/dev/null || echo)"
 printf '%s' "$_QW_STATE" > "$WAKE_SIG_FILE" 2>/dev/null || true
-if [ -n "$_prev" ] && [ "$_sig" = "$_prev" ] && [ "$_QW_STATE" = "$_prevwake" ]; then
+if [ -n "$_prev" ] && [ "$_sigrec" = "$_prev" ] && [ "$_QW_STATE" = "$_prevwake" ]; then
     _plural="s"; [ "$_count" = 1 ] && _plural=""
     _ns_short=""; [ -n "${_CG_NONSTORY:-}" ] && _ns_short=" (non-story to triage: ${_CG_NONSTORY})"
     # R6: the short form quotes a bare closing question too, with its route.
     [ -n "${_CG_BARE_QUESTION:-}" ] && _ns_short="${_ns_short} (your question \"${_CG_BARE_QUESTION}\" is on no asking note: post it with story ask <id>, or decide it yourself)"
-    emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short} — the set is unchanged; keep working it (full doctrine in this set's first block; stuck-breaker ${_cnt}/${K}).${_cg_slow_note}${_qw_note}"
+    if [ -n "$_CG_NEXT" ]; then
+        emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short}. $(_cg_named_next_text)${_cg_slow_note}"
+    fi
+    emit_block "BLOCKED (continue-guard): still ${_count} open in-scope work item${_plural} [${_sig}]${_ns_short} — the set is unchanged; keep working it (full doctrine in this set's first block).${_cg_slow_note}${_qw_note}"
 fi
 if [ "$_mode" = directive ]; then _why="a standing continue-directive (any open scope item is fair game  -  keep rolling)"; else _why="an in-progress story you started (story + status::doing) still open"; fi
 _plural="s"; [ "$_count" = 1 ] && _plural=""
@@ -1718,4 +1826,7 @@ fi
 if [ -n "${_CG_NONSTORY:-}" ]; then
     _ns_hint="${_ns_hint} NON-STORY issue(s) among them [${_CG_NONSTORY}]: an open issue with no story label is STILL work — TRIAGE each: adopt it into the lifecycle ('story adopt <iid> --type <t> --epic <E0N>', with '--kind analysis|documentation' for a lightweight research/docs item), ROUTE it to its owner ('agent-msg route <iid> --to <agent>'), PARK it (the parked label), or CLOSE it with a disposition label (wontfix/duplicate/invalid). Silence is not an option: an unlabeled issue never goes invisible again."
 fi
-emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status); while that watch is verifiably running, your stop then passes quietly (Quiet Wait)  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (ask it on the story first: story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and blocks the story on it; the line then links that note). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'. (stuck-breaker ${_cnt}/${K}: it auto-releases only if the open set is unchanged AND you make NO tool calls for ${K} stops — doing real work resets it, so this is not an escape.)${_cg_slow_note}${_qw_note}"
+if [ -n "$_CG_NEXT" ]; then
+    emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user. $(_cg_named_next_text)${_ns_hint}${_cg_slow_note}"
+fi
+emit_block "BLOCKED (continue-guard): you are trying to STOP with ${_count} open in-scope work item${_plural} [${_sig}] and ${_why}  -  nothing is awaited from the user.${_ns_hint} Do NOT pause: pick up the next scope item and keep working (choose it with the bridge's next_work tool: it orders the open work and names the next item). If you are waiting on CI, that is NOT a stop  -  work another open item. If NOTHING else is open and you truly must wait for that pipeline, ARM A WATCH that will notify you the moment it lands (the Monitor tool, or a backgrounded 'bash' until-loop that exits on the terminal status); while that watch is verifiably running, your stop then passes quietly (Quiet Wait)  -  there is NO external poller that re-invokes you on its own; nothing wakes you unless YOU arm it. The ONLY ways to stop are the two you cannot self-author: finish ALL scope work, or ASK the user a real question (awaiting-user). When what stops you is something only the person can do, end your final message with the owner-blocker question: a line '${ASK_OWNER_BLOCKER_MARKER:-Blocked on you:} <what only they can do, and why>' followed by the question ending in '?' (ask it on the story first: story ask <id> --file <file> --searched \"<what you looked at>\" posts the note and blocks the story on it; the line then links that note). There is no agent-touchable stop marker  -  no 'stop-ok', no 'continue-blocked'.${_cg_slow_note}${_qw_note}"

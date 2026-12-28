@@ -163,12 +163,12 @@ block() {
     else printf '{"decision":"block","reason":"%s%s"}' "$reason" "$help"; fi
     exit 0
 }
-# _ac_help_anchor MESSAGE -> the troubleshooting guide's section for a refusal: a broken install; the coverage evidence
-# (coverage, the Test Discipline verdict: also every refusal of refuse_coverage); otherwise the merged-result check
-# (a branch behind its target, its head, a shallow clone, a target that cannot be read).
+# _ac_help_anchor MESSAGE -> the troubleshooting guide's section for a refusal: the coverage evidence (coverage, the
+# Test Discipline verdict: also every refusal of refuse_coverage); otherwise the merged-result check (a branch behind
+# its target, its head, a shallow clone, a target that cannot be read). A broken install never reaches block: the
+# missing libraries are refused at the top of the hook, each naming the broken-install section itself.
 _ac_help_anchor() {
     case "$1" in
-        *"(broken install)"*) printf 'broken-install' ;;
         *[Cc]overage*|*"Test Discipline"*|*ledger*) printf 'auto-merge-arming-blocked-coverage' ;;
         *) printf 'merge-or-arming-blocked-branch-behind-its-target' ;;
     esac
@@ -606,10 +606,8 @@ else
             _mrl="$(gitlab_curl "$_tok" -s --max-time 12 "$_api/projects/$_oproj/merge_requests?state=opened&per_page=20&source_branch=$(jq -rn --arg b "$_mrbr" '$b|@uri')" 2>/dev/null \
                 | jq -c 'select(type == "array")' 2>/dev/null || true)"
         fi
-        # Read only when an answer came back and it is a list (json_test refuses an empty or cut answer). Without the
-        # reader nothing here can be judged, so the arm is refused by name. [CySec] CWE-636
-        command -v json_test >/dev/null 2>&1 \
-            || block "Merge BLOCKED: the JSON reader hooks/lib/json-answer.sh did not load (broken install), so the merge request's target cannot be read. Reinstall or repin the plugin, then arm again."
+        # Read only when an answer came back and it is a list (json_test refuses an empty or cut answer). The reader is
+        # loaded: the hook refused at its top without it. [CySec] CWE-636
         printf '%s' "$_mrl" | json_test 'type == "array"' && _mrread=1
         _known="$(printf '%s\n%s\n' "$_known" "$(printf '%s' "$_mrl" | jq -r '.[]? | .target_branch // empty' 2>/dev/null)")"
         if [ "$_creating" = 1 ] && _ac_bridge_session; then

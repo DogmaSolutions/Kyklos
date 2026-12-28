@@ -187,6 +187,13 @@ the story branch, or the reviewer branch is deleted; a throwaway probe carries n
      `### Noted for later` (not counted; the coordinator moves it to a later story).
    - **Round warning.** From the third round after the branch's newest merge, the note ends with a `Round warning:`
      line and `advreview_post` answers `warning`; it refuses nothing.
+   - **A story too large to read is not reviewed further.** `advreview_post` refuses to record a round on a story that
+     already holds 40 notes, or whose current slice (counted as above) already holds 5 recorded review rounds (bridge
+     settings `KYKLOS_BRIDGE_STORY_SIZE_MAX_NOTES` and `KYKLOS_BRIDGE_STORY_SIZE_MAX_ROUNDS`;
+     `KYKLOS_BRIDGE_STORY_SIZE_LIMIT=off` turns it off). Nothing is posted, and the refusal names the counts. The way out:
+     create a successor story (`story new`), move the open items to it unchanged (each line kept in the old story and
+     marked "moved to" the successor), then review and record there. `advreview_brief` opens with a `Story size:` line
+     when the next post would be refused: read it before reviewing.
 4. **The loop stops** only when a review finds **nothing relevant to fix**, OR after **3** iterations in this story.
    If the third still has findings, STOP and surface them to the user — never silently close. Offer only options the
    close gate reads: one more round, settling a finding that names no spec item with a note (below), or the owner's
