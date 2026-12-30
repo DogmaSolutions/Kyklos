@@ -73,9 +73,17 @@ The sources never disagree: a line counts as run when any of them ran it, and no
   files from a finished, green pipeline of exactly the tested commit whose expected coverage reports are all present. Each
   is signed like a host fact and its run id names the pipeline and its jobs (`ci-pipeline-<id> (<jobs>)`), so a reader can
   always tell where a fact came from. The setting `Agile:Proof:ContentLedgerCiFacts=false` turns this source off (default on).
-- **Where it is:** `content-ledger/facts.jsonl` in the Bridge's state folder (setting `KYKLOS_BRIDGE_STATE_DIR`; on
+- **Where it is:** `content-ledger/<key>/facts.jsonl` in the Bridge's state folder (setting `KYKLOS_BRIDGE_STATE_DIR`; on
   Windows by default under `%LOCALAPPDATA%\KyklosBridge`). That folder is on the host and is mounted in no agent container,
-  so the agent has no write path to it.
+  so the agent has no write path to it. Each Bridge has its own ledger. `<key>` is a short hash of the project name the
+  Launcher gives the Bridge, or of the Bridge's solution root when it has no name. Several Launcher configurations on one
+  computer share the state folder, but never a ledger: one Bridge's record of test runs is never read or written by
+  another, whatever key each signs with. Earlier versions kept one shared
+  `content-ledger/facts.jsonl`. The first time a Bridge opens its own ledger, it copies over the lines of that shared file
+  that its own key verifies. When several configurations on the computer use the same signing key (by default they do),
+  that includes their lines too, which is correct: the key vouches for each of them. It copies each line once, and it
+  finishes an interrupted copy without duplicates. The shared file is never changed, so you can delete it once no Bridge
+  of an earlier version runs on the computer.
 - **Retention and size:** a fact whose content no branch of the repository has referenced for 30 days is dropped (setting
   `Agile:Proof:ContentLedgerRetentionDays`), and so is a fact that can never count again: one whose test files no branch
   holds, or one another fact of the same content and tests supersedes. No fact is dropped for size: a ledger file that
@@ -127,7 +135,7 @@ flowchart TD
         L["Launcher: first launch creates<br/>KYKLOS_PROOF_HMAC_KEY<br/>(32 random bytes) in the<br/>OS credential store"] --> B["Bridge process environment<br/>(the only process that<br/>receives the key)"]
         B --> R["Test run with coverage<br/>(build, test hosts: key removed<br/>from their environment,<br/>own temporary folder per run)"]
         R -- "green, no process left alive" --> W["Write one fact per file:<br/>blob, executable lines,<br/>lines run, tests<br/>+ HMAC-SHA256 under the key"]
-        W --> LED[("content-ledger/facts.jsonl<br/>in the Bridge state folder")]
+        W --> LED[("content-ledger/&lt;key&gt;/facts.jsonl<br/>this Bridge's own ledger<br/>in the Bridge state folder")]
     end
     subgraph Close["Story close<br/>(story_close in the Bridge)"]
         Q["Read changed lines from git objects<br/>(story head vs merge base)"] --> V{"Each fact's signature<br/>verifies under the key?"}
@@ -397,7 +405,7 @@ the [adversarial review](ADVERSARIAL_REVIEW.md).
 
 | What | Where | Shared? | What it is for |
 |------|-------|---------|----------------|
-| **Content ledger** | `content-ledger/facts.jsonl` in the [Bridge](COMPONENTS.md#kyklos-bridge)'s state folder (`KYKLOS_BRIDGE_STATE_DIR`) | No: each line is signed with the key of the machine whose Bridge wrote it | The one Test Discipline evidence, for C# and shell: which lines of which content passing runs executed, from every source. Read by [`test_facts`](#the-answer-for-a-story-test_facts), the arm and the close. |
+| **Content ledger** | `content-ledger/<key>/facts.jsonl` in the [Bridge](COMPONENTS.md#kyklos-bridge)'s state folder (`KYKLOS_BRIDGE_STATE_DIR`), one per Bridge | No: each line is signed with the key of the Bridge that wrote it, and each Bridge keeps its own file | The one Test Discipline evidence, for C# and shell: which lines of which content passing runs executed, from every source. Read by [`test_facts`](#the-answer-for-a-story-test_facts), the arm and the close. |
 | **CI pipeline reports** | The artifacts of the branch's pipelines on the CI server | Yes: every developer's Bridge can read them | Each Bridge folds a pipeline's reports into its own ledger, so evidence measured in CI counts on every computer without a new run. |
 
 **What this means for a team.** The ledger is not shared; the evidence behind it can be. A pipeline's reports count on
