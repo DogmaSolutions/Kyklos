@@ -28,8 +28,10 @@
 SCRIPT_READER_MAX_BYTES=65536
 SCRIPT_READER_MAX_FILES=8
 _KYKLOS_LOAD_PROBLEM_SCRIPT_READER=""
+declare -F require_lib_into >/dev/null || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=shell-scan.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shell-scan.sh" || _KYKLOS_LOAD_PROBLEM_SCRIPT_READER="${_KYKLOS_LOAD_PROBLEM_SCRIPT_READER:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/shell-scan.sh: the file is missing or failed to load}}"  # SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
+require_lib_into _KYKLOS_LOAD_PROBLEM_SCRIPT_READER "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shell-scan.sh" var:SHELL_SCAN_ASSIGNMENT_RE var:SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_SCRIPT_READER="${_KYKLOS_LOAD_PROBLEM_SCRIPT_READER:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # SHELL_SCAN_ASSIGNMENT_RE, SHELL_SCAN_ASSIGNMENTS_FOLLOW_RE
 
 # _script_reader_wanted <file> -> rc 0 when the file is a readable regular text file the agent may have written. Only a
 # file its repository tracks and that is the same as at the fork point of HEAD with the remote trunk (origin/develop,

@@ -197,7 +197,9 @@ the row:
 - the question, quoted, and for each part of it where the deliverable answers it (the link of the note that holds the
   answer, or the path of the document);
 - for each premise the requester stated as fact, `kept` when the answer rests on it as stated, or the link of the story
-  note that questioned it (the agent asks on the story before building on a source that seems to contradict a premise).
+  note that questioned it. When a source seems to contradict a premise, the agent first checks it itself (reads the source
+  again, runs the command); it asks on the story only when it stays unsettled and the answer changes what is built, and
+  meanwhile goes on with the work that does not depend on it.
 
 A part of the question left unanswered, or a premise replaced by the agent's own reading without a note, keeps the row
 UNPROVEN. The draft keeps the row the agent wrote, and the [adversarial review](ADVERSARIAL_REVIEW.md) checks it against

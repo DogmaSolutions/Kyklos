@@ -12,8 +12,10 @@ _KYKLOS_LOAD_PROBLEM_REFS_RULE=""
 # What a `Refs:` footer cites is defined once, in refs-footer.sh (also read by the proof gate, Trunk Reach and the bridge):
 # a list of items, a remark after it never read for numbers, `group/project#N` own or foreign by its project path.
 # Sourced; needs git-cmd-detect.sh (story_num_from_branch).
+declare -F require_lib_into >/dev/null || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=refs-footer.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" 2>/dev/null || _KYKLOS_LOAD_PROBLEM_REFS_RULE="${_KYKLOS_LOAD_PROBLEM_REFS_RULE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/refs-footer.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_REFS_RULE "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" refs_footer_cited refs_footer_own_project 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_REFS_RULE="${_KYKLOS_LOAD_PROBLEM_REFS_RULE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 # refs_rule_numbers MESSAGE [OWN] [command] -> the items the `Refs:` footers of MESSAGE cite (refs_footer_cited), one per
 # line, sorted, unique: `N` for an item of the story's own project (OWN is its project path), `group/project#N` for

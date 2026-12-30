@@ -79,7 +79,7 @@ _cfg="$PROJECT_DIR/.claude/standards.env"
 # PARSE, never source (CWE-829): a malformed line can't execute (would break the guard + spam the TUI). Robust by construction.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/standards-env.sh"; load_standards_env "$_cfg"
 STORIES_DIR="$PROJECT_DIR/Stories"
-_PSG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/lib" && pwd)"
+_PSG_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/lib" && pwd)" || _PSG_LIB_DIR="$(dirname "${BASH_SOURCE[0]:-$0}")/lib"
 BACKLOG="$STORIES_DIR/BACKLOG.md"
 
 INPUT="$(cat || true)"
@@ -358,7 +358,7 @@ if [ "${STORY_BACKEND:-local}" = gitlab ]; then
           _gl_proof_required "$_h" || continue   # skip a close that predates the proof-note regime
           # A proof that cannot be read reads as none (the missing-proof check below then blocks), never as an exit.
           _proof="$(backend_proof_read "$STORIES_DIR" "$_h" 2>/dev/null)" || _proof=""
-          _ph="$(printf '%s' "$_proof" | sha1sum 2>/dev/null | cut -c1-16)"
+          _ph="$(printf '%s' "$_proof" | sha1sum 2>/dev/null | cut -c1-16)" || _ph=""   # no hash: the proof is judged anew
           # A proof judged clean on an earlier Stop is not judged again (a new proof is judged anew).
           session_close_judged "$_sc_scope" "$_h" "$_ph" && continue
           _sc_pend_h="$_h"; _sc_pend_ph="$_ph"; _sc_pend_before="$gl_problems"
@@ -409,7 +409,7 @@ if [ "${STORY_BACKEND:-local}" = gitlab ]; then
           elif command -v proof_count_unproven >/dev/null 2>&1; then
               if _n="$(proof_count_unproven "$_proof" 2>/dev/null)"; then _prc=0; else _prc=$?; fi
           else
-              _n="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $3 ~ /UNPROVEN/ {c++} END{print c+0}')"; _prc=0
+              if _n="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $3 ~ /UNPROVEN/ {c++} END{print c+0}')"; then _prc=0; else _prc=$?; fi
               echo "[kyklos] WARNING: proof-dimensions.sh unavailable — story-proof verdict validation degraded to the legacy count (reinstall kyklos)." >&2
           fi
           if [ "$_prc" -ne 0 ]; then
@@ -456,7 +456,7 @@ if [ "${STORY_BACKEND:-local}" = gitlab ]; then
           # [RA forcing-function on gitlab] SAME rules as the FS path, via the seam: NOT_PERTINENT needs a recorded
           # Risk-Assessment-Waived line (the agent may never self-waive); PROVEN needs the persisted '## Risk assessment
           # criteria' in CLAUDE.md AND a non-empty RA-## register. The register is read via backend_ra_read (the RA note).
-          _rav="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $2 ~ /Risk Assessment/ {print $3; exit}')"
+          _rav="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $2 ~ /Risk Assessment/ {print $3; exit}')" || true   # awk's early exit can end printf by SIGPIPE (141): the verdict awk printed is kept
           _ratext="$(backend_ra_read "$STORIES_DIR" "$_h" 2>/dev/null || true)"
           # With the bridge judging, the register and the waiver are its call; the CLAUDE.md interview stays a check
           # of this container's files.
@@ -572,7 +572,7 @@ if [ "${STORY_BACKEND:-local}" = gitlab ]; then
           fi
           # [Documentation interview, gitlab] a PROVEN Documentation verdict requires the persisted '## Documentation
           # conventions' section in CLAUDE.md (the first-run interview) — same rule as the FS path.
-          _docv="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $2 ~ /Documentation/ {print $3; exit}')"
+          _docv="$(printf '%s' "$_proof" | awk -F'|' 'NF>=3 && $2 ~ /Documentation/ {print $3; exit}')" || true   # as above: the verdict awk printed is kept
           if proof_verdict_is_proven "$_docv"; then
               grep -qE '^##[[:space:]]+Documentation conventions[[:space:]]*$' "$PROJECT_DIR/CLAUDE.md" 2>/dev/null \
                 || gl_problems="${gl_problems}; issue #$_h marks Documentation PROVEN but CLAUDE.md has no '## Documentation conventions' — run the update-docs interview, persist the section, then re-close"

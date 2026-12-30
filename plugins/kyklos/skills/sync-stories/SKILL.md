@@ -31,7 +31,8 @@ something that no longer exists. The purpose is that **each story matches what t
   the result. Where an item's wording is outdated, keep the original words and add a dated remark at the end of its line.
 - **Read the description again right before you write it,** and keep a copy of the old text: someone else may have changed it.
 - **Never delete or untick a spec item yourself once the story is past Design.** When one no longer applies, ask the person on
-  the story to untick it: one ask per story with all its items, why each no longer applies, and what happens if it stays.
+  the story to untick it: one ask per story with all its items, why each no longer applies, and what happens if it stays,
+  with exactly one answer box `- [ ] Set aside <ids>` naming every item, for the owner to tick.
   Such an ask blocks the story, so when other work on it can go on, finish that first and name the items in your note.
 - **Never make a story look better than it is.** Something promised and not built stays open and is named. Work you find
   missing is recorded, not started here.

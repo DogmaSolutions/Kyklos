@@ -27,8 +27,10 @@
 # Test seam: a test sources this file and redefines bridge_mcp_call to answer offline.
 
 _KYKLOS_LOAD_PROBLEM_COORDINATION_READ=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=bridge-mcp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_COORDINATION_READ="${_KYKLOS_LOAD_PROBLEM_COORDINATION_READ:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/bridge-mcp.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_COORDINATION_READ "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_text 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_COORDINATION_READ="${_KYKLOS_LOAD_PROBLEM_COORDINATION_READ:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 _coordination_reason_file() { printf '%s/coordination-read-reason.%s' "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}" "$$"; }
 _coordination_reason_set() {

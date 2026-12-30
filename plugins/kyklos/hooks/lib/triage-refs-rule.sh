@@ -11,9 +11,10 @@
 # settle or close reads it, so a commit already in a branch's history never stops that branch or its story.
 # Default-on; KYKLOS_TRIAGE_REFS=off switches it off (an operator setting).
 # Sourced; needs refs-footer.sh (refs_footer_cited, refs_footer_own_project) and git-cmd-detect.sh (story_num_from_branch).
+_KYKLOS_LOAD_PROBLEM_TRIAGE_REFS_RULE=""
+declare -F require_lib_into >/dev/null || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=refs-footer.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" 2>/dev/null \
-    || { REQUIRE_LIB_PROBLEM="cannot load $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh"; return 1; }   # sibling-load-stops: the commit guard tests triage_refs_judgement and refuses a broken install
+require_lib_into _KYKLOS_LOAD_PROBLEM_TRIAGE_REFS_RULE "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/refs-footer.sh" refs_footer_cited refs_footer_own_project 2>/dev/null || { REQUIRE_LIB_PROBLEM="${_KYKLOS_LOAD_PROBLEM_TRIAGE_REFS_RULE:-cannot load $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/require-lib.sh: the file is missing or failed to load}"; return 1; }   # sibling-load-stops: the commit guard tests triage_refs_judgement and refuses a broken install
 
 # The bridge verb that answers whether an item is a triage item, and its two answers.
 TRIAGE_REFS_VERB="triage_item"

@@ -55,7 +55,7 @@ trap 'printf %s "{\"decision\":\"block\",\"reason\":\"BLOCKED (broken kyklos ins
 guard_load "$_AMG_HERE/lib/hook-input.sh" hook_input_refuse_json || guard_refuse
 hook_input_refuse_json "$INPUT" && guard_done
 [ -n "$cmd" ] || guard_done
-guard_load "$_AMG_HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE var:IAD_NORMALISER_BROKEN iad_normalize_cmd iad_refuse_broken_normaliser iad_cmd_is_issue_create iad_split_segments iad_seg_is_raw_issue_write iad_seg_hits_issue_item iad_seg_hits_notes || guard_refuse
+guard_load "$_AMG_HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE var:IAD_NORMALISER_BROKEN iad_normalize_cmd iad_python_heredoc_data iad_refuse_broken_normaliser iad_cmd_is_issue_create iad_split_segments iad_seg_is_raw_issue_write iad_seg_hits_issue_item iad_seg_hits_notes || guard_refuse
 guard_load "$_AMG_HERE/lib/script-reader.sh" script_reader_files script_reader_text || guard_refuse
 # [json-answer-required] In a session with a bridge the issue-kind lookup reads the bridge's answer through the one JSON
 # reader; without it a check would exit 127, so a broken install refuses every command by name. [CySec] CWE-636
@@ -79,6 +79,10 @@ if [ -n "$_amg_files" ]; then
     _amg_scripts="$(script_reader_text "${_amg_list[@]}" | grep -E "$IAD_CLIENT_RE|/issues|glab" || true)"
     [ -n "$_amg_scripts" ] && cmd="$cmd"$'\n'"$_amg_scripts"
 fi
+# A python heredoc's string literal that holds a write call is text the program handles (a planted call written into a
+# test file), never a call it makes: it is emptied first. [CySec] CWE-284: only such literals are set aside, and a
+# reader that fails keeps the command whole, so a failure never lets a creation through.
+_amg_cmd="$(iad_python_heredoc_data "$cmd")" && [ -n "$_amg_cmd" ] && cmd="$_amg_cmd"
 # Program names and glab flags are read the way the shell and glab read them (c""url, glab -R a/b issue ...).
 cmd="$(iad_normalize_cmd "$cmd")"
 [[ $cmd == "$IAD_NORMALISER_BROKEN" ]] && { iad_refuse_broken_normaliser "agent-msg"; exit 0; }

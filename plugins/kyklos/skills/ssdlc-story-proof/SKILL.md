@@ -37,7 +37,12 @@ documentation, analysis or data-only story with no test passes `story` to the br
 **A check only a person can make is an owner check.** Mark the item on its own spec list entry with
 `(real environment: person)`. It is covered only by a note whose first line reads
 `Owner check <item>: <what was observed>`, followed by `- [ ] I saw this`, ticked by an owner account; never by an
-agent's tick, a test or a review. The draft names the note to post.
+agent's tick, a test or a review. The draft names the note to post. When the evidence is something you can read yourself
+(a closed story, a stored proof, the history), the owner may delegate the check instead: a note the owner writes whose
+first line reads `Owner delegates <item>: <what you may verify>`. It is a delegation and nothing else; never write it
+for the owner. Verify, then post `Agent check <item> per note <delegation note>: <what you verified, and where>` after
+the work's last push. That covers the item while no `Owner check <item>:` note is posted after the delegation. When
+the owner rewords the delegation, post the agent check again.
 
 **A run only a consumer project's pipeline can make is a consumer run.** Mark the item on its own spec list entry with
 `(real environment: consumer <group/project> job <job name>)`. It is covered only by a passing run of that job, in that
@@ -46,7 +51,12 @@ project, that started after the deliverable's merged head was committed; the dra
 **An item the owner set aside needs no evidence.** A spec item (the `FAIL-HARD` and `FAIL-OPEN` lines included) whose box an owner account unticked in the tracker
 (`- [ ] R7 ...`) stays in the spec, but no row cites it and every rendering shows it as `ignored by the owner`.
 `proof_discipline_get` lists `Set aside` items and `Unticked, still required` ones with the reason. Never delete an
-item yourself: ask the owner (`story ask`) to untick it.
+item yourself: ask the owner (`story ask`) to untick it, with exactly one answer box naming every item, such as
+`- [ ] Set aside R2, AC1` (a note with a second box is refused; for separate choices, post separate asks). An owner
+account's tick of that box sets the named items aside once their boxes are unticked, by you or by the owner, as long
+as no box of them is ticked after the answer. Never post the box ticked: a box ticked at posting never counts.
+GitLab names only the last editor of a note, so never edit an answered ask: your edit makes the answer yours, and it
+no longer counts.
 
 **Every verified review round counts.** An item an earlier verified round checked keeps that cover unless a later
 round's finding names it (or an unsettled later finding names no item).
@@ -295,7 +305,12 @@ The **Metrics gate** is on by default (opt out with `PROOF_METRICS_GATE=off`; `p
   receipt is linked. The CI floor `COVERAGE_THRESHOLD` is a different control.
 - **Non-Duplication report-link** — the cell **links** the scan output: attach it with `story attach <report-file>`
   and paste the link it prints.
-- **Documentation changed-file link** — the cell **links the changed doc file(s)** in the source repository.
+- **Documentation changed-file link** — the cell **links the changed doc file(s)** in the source repository. When the
+  story's Proof Discipline ticks **documentation kinds** (child lines under Documentation, listed with their paths by
+  `proof_discipline_get`), the row also needs one `Doc (<kind>)` metric per ticked kind (written by `proof_draft` from
+  the changed files; never by hand), or the line `Kind <name>: not affected, <reason>` in the row's evidence. One Bridge
+  rule judges it at draft, `proof_set`, `proof_validate` and close; an unknown or unconfigured kind, or the project
+  opt-out `KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK=false`, asks nothing and is named.
 - **Proof↔story correlation** (`PROOF_METRICS_CORRELATION`) — every identifier declared in a story section (`UC#`,
   `FM#`, `AC#`) appears in the Metrics cell of its correlated PROVEN dimension. Declared means a line that opens with
   the id or an id list (`R3, R4`, `R3/R4`, `R3 and R4`), after optional markup (heading, bullet, number, table pipe,

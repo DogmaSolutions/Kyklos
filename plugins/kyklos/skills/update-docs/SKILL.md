@@ -59,6 +59,12 @@ Persist the confirmed answers verbatim under `## Documentation conventions` in `
 
 ## Step 1 — find the docs the change impacts
 
+Start from the story's **ticked documentation kinds**: `proof_discipline_get` lists each ticked kind with its path
+patterns (the project's catalogue), and each one is a target. For every ticked kind, update a document that matches its
+paths, or, when the change truly does not affect that kind, write in the Documentation row's evidence the line
+`Kind <name>: not affected, <reason>` (the reason is checked by the adversarial review). A kind whose paths include
+`tool:doc_build` is also shown by a successful `doc_build` run for the story. Then cover anything else the change affects.
+
 From the story/diff, list the docs that describe the touched surface: public READMEs, `docs/` topics, per-service
 runbooks, CLI `--help`/usage, config references, CHANGELOG/HISTORY, and any consumer-facing index that links them.
 Missing-but-required counts as impacted (criterion **EXIST**).

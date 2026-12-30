@@ -18,8 +18,11 @@
 # WHAT COUNTS AS POSTED (read from this session's transcript, the tool calls and their answers): a `story ask` or
 # `agent-msg` shell command that succeeded and answered a note link on the item (".../-/issues/<iid>#note_<n>"),
 # "replied on #<iid>" or "opened #<iid>"; or a bridge call of story_note (not in shadow mode) or coordination_reply
-# that succeeded, for the item it names. A note link on the item in the closing message also admits it (a reminder
-# that points to a note asked earlier).
+# that succeeded, for the item it names. Such a post counts only when it is an ask to the owner (post_is_ask): `story
+# ask` and story_note in ask mode always are (the bridge refuses an ask whose note would not read as one); a plain
+# story_note never is; a coordination post is when its body (an agent-msg body read from its --file) mentions one of
+# the owner's names (KYKLOS_OWNER_NAMES) and holds a task-list box. A note link on the item in the closing message also
+# admits it (a reminder that points to a note asked earlier).
 #
 # NEVER A WEDGE: when the check cannot tell (no transcript, an unreadable one, no jq or perl) it lets the stop
 # through and says so on stderr. The same refusal (the same unposted items) is given at most
@@ -145,7 +148,8 @@ HOME_PROJECT="${STORY_GITLAB_PROJECT:-}"
 CALLS="$(session_record_read "$TRANSCRIPT" | LC_ALL=C grep -aE '"tool_use"' | LC_ALL=C grep -aE 'story_note|coordination_reply|agent-msg|story.{0,40}ask' \
     | jq -Rc 'fromjson? // empty | objects | (.message.content // .content) | if type == "array" then .[] else empty end
              | select(type == "object" and .type == "tool_use")
-             | {id, name, cmd: (.input.command // ""), project: ((.input.project // "") | tostring), item: ((.input.id // .input.iid // "") | tostring)}
+             | {id, name, cmd: (.input.command // ""), project: ((.input.project // "") | tostring), item: ((.input.id // .input.iid // "") | tostring),
+                ask: ((.input.ask // "") | tostring | ascii_downcase), body: ((.input.body // "") | tostring)}
              | select((.name | test("(^|__)(story_note|coordination_reply)$")) or .name == "Bash")' 2>/dev/null)"
 POSTED=""
 if [ -n "$CALLS" ]; then
@@ -209,17 +213,20 @@ if [ -n "$CALLS" ]; then
                     ($c.cmd | ([scan("STORY_GITLAB_PROJECT=([^\\s]+)"), scan("--project[ =]([^\\s]+)")] | flatten | .[0] // "") | gsub("[\"\u0027]"; "")) as $pp
                     | ($segs | any(.verb | test("new$"))) as $isnew
                     | ($segs | map(.rest | first_item)) as $args
+                    | ($segs | map(select(.verb | test("^story")) | [.rest | first_item][0] // "")) as $asked
                     | ([($t | scan("https?://[^/\\s]+/(\\S*?)/-/(?:" + $w + ")/([0-9]+)#note_[0-9]+") | {iid: .[1], lp: .[0]}),
                         ($t | scan("replied on #([0-9]+)") | {iid: .[0], lp: ""}),
                         ($t | scan("opened #([0-9]+)") | {iid: .[0], lp: ""}),
                         ($t | scan("posted the note on story ([0-9]+)") | {iid: .[0], lp: ""})]
                        | .[] | select($isnew or (.iid as $i | $args | index($i) != null))
-                       | "\(.iid)\u001f\($pp)\u001f\(.lp)")
+                       | "\(.iid)\u001f\($pp)\u001f\(.lp)\u001f" + (.iid as $i | if ($asked | index($i)) != null then "ask\u001f" else "cmd\u001f" + ($c.cmd | @base64) end))
                 end
           elif ($c.name | test("story_note$")) and ($t | test("\\[shadow\\]")) then empty
           else ($c.item | gsub("[^0-9]"; "")) as $iid | select($iid | length > 0)
                | ([$t | scan("https?://[^/\\s]+/(\\S*?)/-/(?:" + $w + ")/" + $iid + "#note_[0-9]+")] | .[0][0] // "") as $lp
-               | "\($iid)\u001f\($c.project)\u001f\($lp)"
+               | "\($iid)\u001f\($c.project)\u001f\($lp)\u001f"
+                 + (if ($c.name | test("story_note$")) then (if ($c.ask | IN("true", "yes", "1")) then "ask\u001f" else "plain\u001f" end)
+                    else "body\u001f" + ($c.body | @base64) end)
           end' 2>/dev/null)"
 fi
 
@@ -243,13 +250,43 @@ on_project() {
     return 0
 }
 
+# post_is_ask <kind> <base64 payload>: the post asks the owner, by the bridge's ask reader (OwnerAsks): a note that
+# mentions an owner and holds a task-list box. [CySec] Prevents CWE-841 "Improper Enforcement of Behavioral Workflow":
+# a note to another agent, or a status line, no longer stands in for the ask the owner must see (it failed open).
+# `story ask` and story_note in ask mode ("ask") are asks: the bridge refuses an ask whose note would not read as one.
+# A story_note without ask mode ("plain") never is: the bridge refuses a plain note that reads as an ask. A coordination
+# post ("body": the bridge call's body; "cmd": the agent-msg command, whose --file is read) is judged here by the same
+# two parts, the owner's names coming from KYKLOS_OWNER_NAMES (default "owner"), because the bridge does not judge it.
+# A body that cannot be read is no ask (the repeat limit still lets a stuck stop through).
+post_is_ask() {
+    local kind="$1" body="" file=""
+    case "$kind" in
+        ask) return 0 ;;
+        body) body="$(printf '%s' "$2" | base64 -d 2>/dev/null)" || return 1 ;;
+        cmd)
+            body="$(printf '%s' "$2" | base64 -d 2>/dev/null)" || return 1
+            file="$(printf '%s' "$body" | perl -ne 'if (/--file[ =]("[^"]*"|\x27[^\x27]*\x27|\S+)/) { my $f = $1; $f =~ s/^["\x27]|["\x27]$//g; print $f; exit }')"
+            if [ -n "$file" ]; then [ "$file" != "-" ] && [ -r "$file" ] || return 1; body="$(cat -- "$file" 2>/dev/null)" || return 1; fi ;;
+        *) return 1 ;;
+    esac
+    KYKLOS_ASK_BODY="$body" perl -e '
+        my $b = $ENV{KYKLOS_ASK_BODY} // "";
+        $b =~ s/\\n/\n/g;                                   # an inline body written with \n escapes
+        exit 1 unless $b =~ /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\]/m;
+        my @names = grep { length } map { s/^\s+|\s+$//gr } split /[;,]/, ($ENV{KYKLOS_OWNER_NAMES} // "owner");
+        @names = ("owner") unless @names;
+        for my $n (@names) { exit 0 if $b =~ /(?<![\w.-])\@\Q$n\E(?![\w])/i }
+        exit 1'
+}
+
 UNPOSTED=""
 while IFS=$'\t' read -r iid qp; do
     [ -n "$iid" ] || continue
     found=0
     # The fields are split on a unit separator, never a tab: a tab IFS would merge an empty project into the next field.
-    while IFS=$'\x1f' read -r piid pp lp; do
+    while IFS=$'\x1f' read -r piid pp lp pkind ppayload; do
         [ "$piid" = "$iid" ] || continue
+        post_is_ask "$pkind" "$ppayload" || continue
         on_project "$pp" "$lp" "$qp" && { found=1; break; }
     done <<<"$POSTED"
     if [ "$found" -eq 0 ]; then
@@ -285,7 +322,7 @@ refuse_or_let_through() {
 if [ -n "$UNPOSTED" ]; then
     refuse_or_let_through "$(printf '%s' "$UNPOSTED" | tr -d ' ')" \
         "the closing message still asks the owner about $UNPOSTED with no note posted on it this session. The question is NOT on the story; post it there (story ask <id> --file <file>) as soon as you can." \
-        "BLOCKED (story-ask guard): your closing message asks the owner about story or issue ${UNPOSTED}, but no note asking it was posted on that item in this session. A question for the owner about a story is asked ON the story, so it is recorded next to the work and the owner is notified. Write the question (context, references, why it is theirs, each option with its effect, one tickable box per option) into a file with your editor tool, run: story ask <id> --file <that file>, and in the closing message point to the note link it prints (for a coordination issue: agent-msg reply <iid> \"<body>\"). Then block the story on the answer: story block <id> --kind user --on <the link> --reason $'<what blocks it>\nsearched: <what you looked at>'. If the closing message only reports and asks nothing, rephrase it without the question. Off-switch: KYKLOS_STORY_ASK_CHECK=off."
+        "BLOCKED (story-ask guard): your closing message asks the owner about story or issue ${UNPOSTED}, but no note asking it was posted on that item in this session (a note counts only when it is an ask to the owner: story ask, story_note in ask mode, or a coordination reply that mentions the owner and holds a box per option). A question for the owner about a story is asked ON the story, so it is recorded next to the work and the owner is notified. Write the question (context, references, why it is theirs, each option with its effect, one tickable box per option) into a file with your editor tool, run: story ask <id> --file <that file>, and in the closing message point to the note link it prints (for a coordination issue: agent-msg reply <iid> \"<body>\"). Then block the story on the answer: story block <id> --kind user --on <the link> --reason $'<what blocks it>\nsearched: <what you looked at>'. If the closing message only reports and asks nothing, rephrase it without the question. Off-switch: KYKLOS_STORY_ASK_CHECK=off."
 fi
 
 # Every asked item has its note: each asked STORY must also be blocked on the user. The one shared check

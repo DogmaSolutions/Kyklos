@@ -107,6 +107,36 @@ fi
 HIT="$(mktemp "${TMPDIR:-/tmp}/audience-lint.XXXXXX")" || { echo "audience-lint: mktemp failed" >&2; exit 2; }
 trap 'rm -f "$HIT"' EXIT
 
+# One pass over every file before the per-file loop: a file can hit only if its text matches a pattern, and the masks
+# change only a file that holds AL_VERSION_MASK_WORD or an AL_DATE date (every mask expression needs one of them). Any other
+# file's masked text is its own text, so a file outside both lists has no hit and is skipped without a process of its
+# own. A grep that fails (an invalid pattern, an unreadable file) makes every file a candidate, as before this pass.
+# Why: one grep per pattern per file cost about 42 minutes on a 6,200-file tree.
+# [RiskMitigation RA-01] A file is skipped only when it provably has no finding; the comparison test
+# (tests/test-audience-lint-one-pass.sh) holds the findings byte-identical to the engine before this pass.
+# [RiskMitigation RA-02] A one-pass grep that fails checks every file, never fewer.
+AL_ALL="$(mktemp "${TMPDIR:-/tmp}/audience-lint.XXXXXX")" || { echo "audience-lint: mktemp failed" >&2; exit 2; }
+AL_MASKED="$(mktemp "${TMPDIR:-/tmp}/audience-lint.XXXXXX")" || { echo "audience-lint: mktemp failed" >&2; exit 2; }
+trap 'rm -f "$HIT" "$AL_ALL" "$AL_MASKED"' EXIT
+declare -A AL_CANDIDATE=()
+AL_EVERY_FILE=0
+al_candidates() {
+  local -a files=() found=()
+  local f
+  for f in "$@"; do [ -f "$f" ] && files+=("$f"); done
+  [ "${#files[@]}" -gt 0 ] && [ "${#PATTERNS[@]}" -gt 0 ] || return 0
+  printf '%s\n' "${PATTERNS[@]}" > "$AL_ALL"
+  # File names are read NUL-separated (-Z), so a name holding a newline is never split into a name that misses.
+  grep -lZE ${AL_CASE[@]+"${AL_CASE[@]}"} -f "$AL_ALL" -- "${files[@]}" > "$HIT" 2>/dev/null
+  [ "$?" -le 1 ] || { AL_EVERY_FILE=1; return 0; }
+  mapfile -d '' -t -O "${#found[@]}" found < "$HIT"
+  grep -lZE -e "$AL_VERSION_MASK_WORD" -e "$AL_DATE" -- "${files[@]}" > "$HIT" 2>/dev/null
+  [ "$?" -le 1 ] || { AL_EVERY_FILE=1; return 0; }
+  mapfile -d '' -t -O "${#found[@]}" found < "$HIT"
+  for f in ${found[@]+"${found[@]}"}; do AL_CANDIDATE["$f"]=1; done
+}
+al_candidates "$@"
+
 rc=0
 for f in "$@"; do
   if [ ! -f "$f" ]; then
@@ -129,8 +159,15 @@ for f in "$@"; do
       rc=1
     done < <(al_org_scan "$f" "$AL_ORG_ENTRIES" | sort -t$'\t' -k1,1n -u)
   fi
+  [ "$AL_EVERY_FILE" = 1 ] || [ -n "${AL_CANDIDATE["$f"]:-}" ] || continue
+  [ "${#PATTERNS[@]}" -gt 0 ] || continue
+  # The file is masked once, and its masked text is read by one grep with every pattern: no match (exit 1) means no
+  # pattern finds anything in it. A match or a failure (exit 2) runs every pattern on that same masked text, as before.
+  al_mask_versions "$f" | al_mask_published_dates "$f" > "$AL_MASKED"
+  grep -qE ${AL_CASE[@]+"${AL_CASE[@]}"} -f "$AL_ALL" < "$AL_MASKED" 2>/dev/null
+  [ "$?" -eq 1 ] && continue
   for i in "${!PATTERNS[@]}"; do
-    if al_mask_versions "$f" | al_mask_published_dates "$f" | grep -nE ${AL_CASE[@]+"${AL_CASE[@]}"} -- "${PATTERNS[$i]}" >"$HIT" 2>/dev/null; then
+    if grep -nE ${AL_CASE[@]+"${AL_CASE[@]}"} -- "${PATTERNS[$i]}" < "$AL_MASKED" >"$HIT" 2>/dev/null; then
       while IFS= read -r hit; do
         al_allowed "$f" "$hit" && continue
         echo "LEAK  $f: internal marker [${LABELS[$i]}] -> $hit"

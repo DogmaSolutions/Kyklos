@@ -263,6 +263,11 @@ _shell_scan_ssh() {
     (( k < n )) || return 0
     remote="${a[*]:k}"
     "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${remote}" "$depth"
+    _shell_scan_stopped && return 0
+    # The same words read as a command of their own, as they were quoted locally: a remote shell's -c script
+    # (ssh host sh -c 'rm ...') is then unwrapped like a local one. The remote shell may split it differently; the
+    # judge errs toward reading the script the person wrote.
+    "${SHELL_SCAN_EXEC_JUDGE:-:}" "$depth" "${a[@]:k}"
 }
 
 # shell_scan_unwrap <depth> <word>... - the command a simple command really runs, read through what only runs another
@@ -436,9 +441,17 @@ _shell_scan_unwrap_body() {
             if [ "${a[j]:-}" = -c ]; then sg_script="${a[j+1]:-}"; else sg_script="${a[*]:j}"; fi
             [ -n "$sg_script" ] && "${SHELL_SCAN_SCRIPT_JUDGE:-:}" "${sg_script}" "$depth" ;;
         ip)
-            # ip netns exec <name> <command...>: the command runs in that network namespace.
-            if [ "${a[k+1]:-}" = netns ] && [ "${a[k+2]:-}" = exec ] && (( k + 4 < n )); then
-                "${SHELL_SCAN_EXEC_JUDGE:-:}" "$depth" "${a[@]:k+4}"
+            # ip [options] netns exec <name> [--] <command...>: the command runs in that network namespace. ip's own
+            # options come first (-4, -n <ns>, -netns <ns>, -b <file>, ...), and a -- after the name only ends options.
+            local j=$((k + 1))
+            while (( j < n )) && [[ "${a[j]}" == -* ]]; do
+                [[ "${a[j]}" =~ ^-(n|netns|b|batch|f|family|rc|rcvbuf)$ ]] && j=$((j + 1))
+                j=$((j + 1))
+            done
+            if [ "${a[j]:-}" = netns ] && [ "${a[j+1]:-}" = exec ]; then
+                j=$((j + 3))   # netns exec <name>
+                [ "${a[j]:-}" = -- ] && j=$((j + 1))
+                (( j < n )) && "${SHELL_SCAN_EXEC_JUDGE:-:}" "$depth" "${a[@]:j}"
             fi ;;
         *) _ssu_k=$k ;;
     esac

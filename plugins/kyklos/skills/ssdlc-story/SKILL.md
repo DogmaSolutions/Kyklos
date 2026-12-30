@@ -420,7 +420,8 @@ The order of steps is the managed policy's "How a story is worked, step by step"
    - `user`: the target is the link to the asking note (`#note_<n>`). Post the question with
      `story ask <id> --file <file> --searched "<what you looked at>" [--reason "<what it waits on>"]` (`--file -` reads
      standard input): it
-     posts the note and blocks on it in one step, and prints the link last. If the block fails, the note is retired and
+     posts the note and blocks on it in one step, and prints the link last. The note must mention an owner account and
+     hold a task-list box per option, or nothing is posted. If the block fails, the note is retired and
      the command fails. If it fails in transport, read the story's newest notes before retrying. Never post the
      question by a raw API call or the `AGENT_MSG_RAW_OK=1` escape; a question asked only in the terminal is refused at
      Stop (`kyklos-story-ask-guard.sh`, off-switch `KYKLOS_STORY_ASK_CHECK=off`). The reason needs a line

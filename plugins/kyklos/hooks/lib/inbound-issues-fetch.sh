@@ -30,11 +30,14 @@ _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH=""
 #                              REPLACES the single PROJECT/GROUP scope. An unknown token fails CLOSED (rc 3).
 #
 # bash + curl + jq only. No side effects on source (defines functions); the query runs only when called.
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
+require_lib_into _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_read json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
 _INBOUND_LIB_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=bridge-mcp.sh
-. "$_INBOUND_LIB_HERE/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-${REQUIRE_LIB_PROBLEM:-cannot load $_INBOUND_LIB_HERE/bridge-mcp.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH "$_INBOUND_LIB_HERE/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_text 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH="${_KYKLOS_LOAD_PROBLEM_INBOUND_ISSUES_FETCH:-cannot load $_INBOUND_LIB_HERE/require-lib.sh: the file is missing or failed to load}"
 
 # Populated by inbound_issues_collect.
 INBOUND_LINES=""

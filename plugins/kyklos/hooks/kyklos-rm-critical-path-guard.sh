@@ -27,9 +27,12 @@
 # after a shell keyword (sudo A=/git rm, then A=1 rm, ! A=1 rm, time A=1 rm), so an assignment's value is never taken
 # for the command; a whole-word brace list is expanded ({rm,-f,x}) and a word is split at an IFS expansion (rm${IFS}x); ripgrep's
 # --pre command runs on every searched file; git's `!` aliases and command-valued -c settings run through a shell;
-# ssh runs its remote words (after an optional --) as a command. Any other command is read
-# as a wrapper, and judged from its rm word on (chrt -i 0 rm, nsenter -t 1 rm), only when every word before the rm
-# word is an option, an option's value, a number (decimal or 0x hex) or a path. A plain word before it (terraform state rm) or rm as the first
+# ssh runs its remote words (after an optional --) as a command, a remote shell's -c script included (ssh host sh -c
+# '...'); ip's own options before netns exec (-n ns, -4) and a -- after the namespace hide nothing. Any other command is
+# read as a wrapper, and judged from its rm word (or a shell's -c script: unshare -m bash -c '...') on (chrt -i 0 rm,
+# nsenter -t 1 rm), only when every word before it is an option, an option's value, a number (decimal or 0x hex) or a
+# path; an rm right after an option known to take a value (--exclude, --exclude-dir, -k) is that option's value (tar
+# --exclude rm, pytest -k rm). Text where rm only ends another word (perform) is not scanned at all. A plain word before it (terraform state rm) or rm as the first
 # argument (docker-compose rm, pm2 rm) names the command's own subcommand and is left alone, as are commands whose
 # arguments are data or that are known to have an rm subcommand (echo, grep, git, docker, kubectl, ...), also behind an
 # assignment prefix or the tool's own global options (A=x/sudo git rm, git -C dir rm, docker -H h rm); git never runs
@@ -89,7 +92,7 @@ fi
 cat >&2 <<EOF
 [kyklos] rm critical-path guard: REFUSED - $RMC_REASON.
 Claude Code stops every rm/rmdir on a critical path for an approval nobody gives in an unattended session (it waits two minutes, then denies; after three denials it denies all at once). Rewrite the command in a safe form:
-  - a git worktree: git worktree remove --force <literal path> (it also drops the worktree's record, even when its folder is gone);
+  - a git worktree: git worktree remove --force <literal path> (it also drops the worktree's record, even when its folder is gone), or worktree remove --force <literal path> for one the worktree command made;
   - one literal, full path per call (rm -rf /tmp/work/build), never a glob, a trailing slash, "." or "..";
   - a variable: "\${D:?}/name" (the :? stops on an empty D), never "\$D", "\$D/name", "\$D"/* or "\$D"/;
   - a command substitution: run it first, then remove the literal paths it printed.

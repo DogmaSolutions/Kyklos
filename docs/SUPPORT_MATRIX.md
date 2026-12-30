@@ -81,9 +81,10 @@ listed here.
   `Performance`, `Risk Assessment`, `Contract`, `i18n` and `Adversarial Review`, and its metric lines
   `Max CRAP Score`, `Min Coverage`, `Min Changed-Line Coverage`, `Mutation Level`, `Min Mutation Score` and
   `Blocking Severity`. The proof table uses the same dimension names.
-- **Proof table**: the section `## Proof`; its verdicts `PROVEN`, `UNPROVEN` and `NOT_PERTINENT`.
+- **Proof table**: the section `## Proof`; its verdicts `PROVEN`, `UNPROVEN` and `NOT_PERTINENT`; in a Documentation row, the line `Kind <name>: not affected, <reason>` for a ticked documentation kind the change does not touch.
 - **Review reports**: the headings `### Summary`, `### Mechanisms considered`, `### Findings`, `### Hygiene`,
-  `### New adversarial tests`, `### Noted for later` and `### Checked, no finding`; the labels `Reviewed head:`,
+  `### New adversarial tests`, `### Noted for later`, `### Checked, no finding` and the optional last section
+  `### Class matrix after review round <r>`, which holds the class matrix; the labels `Reviewed head:`,
   `Checked:`, `Not checked:` and `Repeat in mechanism:`; the severities `blocker`, `major` and `minor`; the counts
   `hygiene items` in the summary; a mechanism line that names the check in code, then `— looked for:` and
   `; verdict:`, with `captured:` for a kept hand-written check, or the single line `- none — <why>`; a new test marked `expected to FAIL` or `expected to PASS`; and the
@@ -97,7 +98,9 @@ listed here.
   question, `Override cause:` before the cause of an override, and `Reopen-Root-Cause:` in the note that says why a
   closed story was reopened.
 - **Owner answers**: `Owner check R1: <what you saw>` for a check by a person, and the ticked boxes
-  `- [x] I saw this` and `- [x] accept this finding`.
+  `- [x] I saw this`, `- [x] accept this finding` and `- [x] Set aside R1, AC2` (the answer to an ask to untick items);
+  `Owner delegates R3: <what the agent may verify>` hands a person check to the agent, which records it with
+  `Agent check R3 per note <delegation note>: <what it verified>`.
 
 ## Programming languages at a glance
 

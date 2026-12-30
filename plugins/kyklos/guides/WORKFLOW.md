@@ -647,7 +647,8 @@ reads them, so a new check is listed the moment it is written.
 
 **Limits** in the same file tune a rule without switching it off:
 
-- `KYKLOS_MAX_IN_PROGRESS` (default 8): the most stories that may be In-progress at once. All but one need a story branch of their own.
+- `KYKLOS_MAX_IN_PROGRESS` (default 8): the most stories that may be In-progress at once. All but one need a story branch of their own. The branch is looked for in the
+  workspace's repository, in its declared source folder, and in every repository cloned inside the workspace at the first or second level.
 - `KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS` (default 600, from 1 to 3600): how long a gate waits for the Bridge to check a signed token. A large change can take minutes.
 - `KYKLOS_PROOF_VERIFY_BUDGET_SECONDS` (default 3600, from 1 to 3600): the total time one gate waits for all such checks. It can only make a gate refuse sooner, never later.
 

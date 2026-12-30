@@ -55,12 +55,14 @@
 # require_lib refuses naming the missing reader, and one that loads this file bare keeps bridge_mcp_is_error, which
 # without the reader counts every reply as an error (fails closed).
 _BRIDGE_MCP_LOAD_PROBLEM=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" \
-  || _BRIDGE_MCP_LOAD_PROBLEM="${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
+require_lib_into _BRIDGE_MCP_LOAD_PROBLEM "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_read json_test 2>/dev/null \
+  || _BRIDGE_MCP_LOAD_PROBLEM="${_BRIDGE_MCP_LOAD_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
 _KYKLOS_LOAD_PROBLEM_BRIDGE_MCP=""
 # shellcheck source=lib/seal-rule.sh
-. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_MCP="${_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/seal-rule.sh: the file is missing or failed to load}}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
+require_lib_into _KYKLOS_LOAD_PROBLEM_BRIDGE_MCP "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" kyklos_seal_refuses kyklos_test_sealed kyklos_url_host kyklos_url_is_loopback 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_BRIDGE_MCP="${_KYKLOS_LOAD_PROBLEM_BRIDGE_MCP:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
 bridge_mcp_session_record() { printf '%s' "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}/session-mcp-json"; }
 
 bridge_mcp_record_session() {

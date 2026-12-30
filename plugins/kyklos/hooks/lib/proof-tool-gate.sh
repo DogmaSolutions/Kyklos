@@ -1570,14 +1570,15 @@ proof_tool_emit() {
     # session has one: a keyless token is never accepted by the close, so it is never written where a signed one can be had.
     # Opt-out: KYKLOS_PROOF_TOOL_MINT=off writes the keyless token locally (the container's own checks read it; the close
     # still refuses it), for the plugin's own tests of keyless tokens and a bridge too old to have the verb.
+    # The project that holds the story keys the token, for every dimension (see "Tokens kept per project"). It is bound
+    # before the mint, so the bridge is asked in the story's own project, never the session's.
+    if [ -n "$root_opt" ]; then _proof_tool_bind_project_for "$root_opt" "$story"; else
+        local _pd; _pd="$(dirname "$1" 2>/dev/null)"; [ -d "$_pd" ] || _pd="."; _proof_tool_bind_project_for "$_pd" "$story"; fi
     if proof_tool_judged_at_result "$dim" && [ -z "${KYKLOS_PROOF_HMAC_KEY:-}" ] && ! kyklos_control_off "${KYKLOS_PROOF_TOOL_MINT:-}"; then
         local _mint_rc=0
         _proof_tool_mint_on_bridge "$dim" "$story" "$#" || _mint_rc=$?
         [ "$_mint_rc" = 2 ] || return "$_mint_rc"
     fi
-    # The project that holds the story keys the token, for every dimension (see "Tokens kept per project").
-    if [ -n "$root_opt" ]; then _proof_tool_bind_project_for "$root_opt" "$story"; else
-        local _pd; _pd="$(dirname "$1" 2>/dev/null)"; [ -d "$_pd" ] || _pd="."; _proof_tool_bind_project_for "$_pd" "$story"; fi
     dir="$(_proof_tool_dir)"; mkdir -p "$dir" 2>/dev/null || return 1
     mkdir -p "$(dirname "$(_proof_tool_token_file "$dim" "$story" write)")" 2>/dev/null || return 1
     # A SHELL-side emit is agent-callable with no tool run, so every emission leaves a DURABLE greppable trail —

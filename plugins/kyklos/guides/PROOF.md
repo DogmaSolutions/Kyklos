@@ -189,6 +189,32 @@ holds the close. The line carries its allowed values after its name:
 - Only the owner's change counts, as for every other line: an agent's edit is put back to the signed value, and the
   owner's change is shown on the Adversarial Review row with the original value, the new value, who decided and when.
   Raising the value (`Major`, `Blocker`) lets more findings through, so only the owner can make it.
+Under Documentation the section lists one tick box per **documentation kind** the project knows:
+
+```markdown
+* [x] **Documentation**
+  * [x] **Developer onboarding**
+  * [x] **User web documentation**
+  * [ ] **User manual**
+  * [ ] **Configuration reference**
+  * [ ] **Changelog and release notes**
+  * [ ] **API reference**
+  * [ ] **Operations runbook**
+```
+
+- A new story gets one line per kind of the project's catalogue (the setting `KYKLOS_PROOF_DOCUMENTATION_KINDS`; empty
+  means the seven built-in kinds above), ticked as the catalogue's default says. A kind of story without the
+  Documentation row (analysis) gets none.
+- For each ticked kind, a proven Documentation row must cite a changed file of that kind, or carry the agent's line
+  `Kind <name>: not affected, <reason>`; see [the per-kind check](PROOF_DIMENSION_DOCUMENTATION.md#per-kind-check). An
+  unticked kind asks nothing.
+- The owner ticks or unticks a kind like any other line of the section; the agent can ask for a change with
+  `proof_discipline_ask` and the subject `Documentation: <kind>`. Unticking the whole Documentation line disables every
+  kind with it.
+- A story without kind lines, every story written before they existed included, is judged as before. A line that names a
+  kind the catalogue does not know, or a kind with no paths, asks nothing and is named. The project's opt-out,
+  `KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK=false`, keeps the lines but judges the row without them.
+- A Bridge older than these lines reads them as unreadable lines: it names them and refuses nothing.
 
 The section belongs to the owner of the project, and it applies to that one story. Unticking a dimension disables it, ticking one
 requires it, and writing a number changes a threshold, relaxed or tightened. The [Bridge](COMPONENTS.md#kyklos-bridge) alone reads it. An agent can read it and

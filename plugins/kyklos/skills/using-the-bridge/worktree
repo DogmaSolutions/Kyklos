@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# worktree - make, repair and remove git worktrees that the host's bridge can build.
+#
+# git writes both records of a worktree with absolute paths: the worktree's .git file (`gitdir: <repo>/.git/worktrees/
+# <name>`) and the admin folder's back-link (`<repo>/.git/worktrees/<name>/gitdir`). A worktree made in the container
+# then names container paths, which the bridge on the Windows host cannot open, so it refuses the tree. Git 2.48 can
+# write relative records (worktree.useRelativePaths), older git cannot. This command writes both records relative after
+# git made them, so they resolve on the host and in the container alike, and LOCKS the worktree: git before 2.48 reads
+# a relative back-link against the current folder, calls the worktree prunable, and a plain `git worktree prune` would
+# drop it. remove writes git's absolute records back first, so git removes the worktree as usual.
+#
+# Usage: worktree add <git worktree add arguments>   run `git worktree add` with them, then make the new worktree's
+#                                                     records relative and lock it; prints the worktree's path
+#        worktree fix <path>                          make an existing worktree's records relative and lock it
+#        worktree remove [--force] <path>             put the absolute records back, unlock, and `git worktree remove`;
+#                                                     a lock someone else set is never removed (exit 2)
+# add and fix also check tracked links out as links in a worktree on a filesystem that holds them (see real_links).
+# Run add from inside the repository (or its main checkout). Exit: 0 done, 1 a tracked link with local changes was
+# left as a plain file (named), 2 a usage error or a worktree whose records cannot be trusted (nothing changed), else
+# git's own exit status.
+set -euo pipefail
+
+usage() { sed -n 's/^# Usage: /usage: /p; s/^#        /       /p' "$0" | sed -n '1,3p' >&2; exit 2; }
+die() { printf 'worktree: %s\n' "$1" >&2; exit "${2:-2}"; }
+
+# resolved <folder> <path>: <path> made absolute (a relative record is read from the folder that holds it), normalized.
+resolved() { case "$2" in /*) realpath -m "$2" ;; *) realpath -m "$1/$2" ;; esac; }
+file_record() { sed -n 's/^gitdir: //p' "$1/.git" 2>/dev/null | head -n 1; }   # <worktree>
+admin_record() { head -n 1 "$1/gitdir" 2>/dev/null || true; }                  # <admin folder>
+
+# admin_of <worktree>: the worktree's admin folder, read from git's own record in its .git file (never guessed from the
+# name); it must exist and its own record must name this worktree back. Anything else stops the command (exit 2)
+# before a record is written, so another worktree's records are never rewritten.
+# [RiskMitigation RA-01] A record is rewritten only for an admin folder that names this worktree back.
+admin_of() {
+  local wt="$1" rec admin back
+  [ -f "$wt/.git" ] || die "$wt is not a linked worktree (it has no .git file); nothing was changed"
+  rec="$(file_record "$wt")"
+  [ -n "$rec" ] || die "$wt/.git names no admin folder; nothing was changed"
+  admin="$(resolved "$wt" "$rec")"
+  [ -d "$admin" ] || die "$wt/.git names $admin, which does not exist; nothing was changed"
+  [ "$(basename "$(dirname "$admin")")" = worktrees ] || die "$wt/.git names $admin, not a folder under .git/worktrees; nothing was changed"
+  back="$(admin_record "$admin")"
+  [ -n "$back" ] || die "the admin folder $admin has no record of its worktree; nothing was changed"
+  [ "$(resolved "$admin" "$back")" = "$(realpath -m "$wt/.git")" ] \
+    || die "the admin folder $admin belongs to $back, not to $wt; nothing was changed"
+  printf '%s\n' "$admin"
+}
+
+# The lock this command sets starts with OWN_LOCK; any other lock text was set by someone else and is never removed.
+readonly OWN_LOCK='relative records for the host;'
+own_lock() { [ -f "$1/locked" ] && [ "$(head -c ${#OWN_LOCK} "$1/locked")" = "$OWN_LOCK" ]; }   # <admin>
+
+# put <file> <text>: the file replaced in one rename, so a reader sees the old record or the new one, never half of it.
+put() { printf '%s\n' "$2" > "$1.kyklos-new" && mv -f "$1.kyklos-new" "$1"; }
+
+# relative <worktree> <admin>: both records written relative, each from the folder that holds it; then the lock, unless
+# the worktree is locked already (a foreign lock is kept as it is).
+relative() {
+  local wt admin
+  wt="$(realpath -m "$1")"; admin="$(realpath -m "$2")"
+  put "$wt/.git" "gitdir: $(realpath -m --relative-to="$wt" "$admin")"
+  put "$admin/gitdir" "$(realpath -m --relative-to="$admin" "$wt/.git")"
+  [ -f "$admin/locked" ] || printf '%s remove it with: worktree remove %s\n' "$OWN_LOCK" "$wt" > "$admin/locked"
+}
+# absolute <worktree> <admin>: git's own records, which every git version resolves.
+absolute() {
+  local wt admin
+  wt="$(realpath -m "$1")"; admin="$(realpath -m "$2")"
+  put "$wt/.git" "gitdir: $admin"
+  put "$admin/gitdir" "$wt/.git"
+}
+
+# Tracked links. The main checkout of a clone on a host mount keeps core.symlinks=false in its own config (right for
+# Windows), and git worktree add copies that config to the new worktree, so every tracked link there is a small plain
+# file holding the link's target, and whatever runs the link finds a text file. A worktree on another filesystem that
+# holds links gets core.symlinks=true in its OWN config (never the shared one, which the host's checkout reads) and its
+# links checked out again; on the main checkout's own filesystem the main checkout's setting is the right one.
+links() { git -C "$1" ls-files -s | awk '$1 == "120000" { sub(/^[^\t]*\t/, ""); print }'; }   # <worktree>
+holds_links() {   # <folder>: a link made there reads back as a link
+  local probe="$1/.worktree-link-probe" held=1
+  ln -s probe "$probe" 2>/dev/null && [ -L "$probe" ] && held=0
+  rm -f -- "$probe"
+  return "$held"
+}
+# real_links <worktree>: the tracked links checked out as links where they belong (above); a plain-file link with local
+# changes is kept and named, and the status is then 1.
+real_links() {
+  local wt="$1" main p left=0
+  [ "$(git -C "$wt" config --bool --get core.symlinks 2>/dev/null || echo true)" = false ] || return 0
+  [ -n "$(links "$wt")" ] || return 0
+  main="$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")"
+  [ "$(stat -c %d "$wt")" != "$(stat -c %d "$main")" ] || return 0
+  holds_links "$wt" || return 0
+  # [RiskMitigation RA-03] Without per-worktree config, git config --worktree writes the SHARED config, which the
+  # host's checkout reads; a true there makes the host check links out it cannot make. Nothing is written then.
+  if [ "$(git -C "$wt" config --bool --get extensions.worktreeConfig 2>/dev/null || true)" != true ]; then
+    printf 'worktree: %s keeps its tracked links as plain files: the repository has no per-worktree config (git config extensions.worktreeConfig true, with core.symlinks moved into the main checkout'"'"'s own config), so the setting cannot be given to this worktree alone\n' "$wt" >&2
+    return 0
+  fi
+  git -C "$wt" config --worktree core.symlinks true
+  while IFS= read -r p; do
+    [ -L "$wt/$p" ] && continue
+    # A plain-file copy of a link holds the link's target, the blob the index records; other content is a local change.
+    if [ "$(git -C "$wt" hash-object --no-filters -- "$wt/$p")" != "$(git -C "$wt" ls-files -s -- "$p" | awk '{ print $2 }')" ]; then
+      printf 'worktree: %s/%s has local changes, so it was left as a plain file (commit or discard them, then run: worktree fix %s)\n' "$wt" "$p" "$wt" >&2
+      left=1; continue
+    fi
+    rm -f -- "${wt:?}/$p" && git -C "$wt" checkout -- "$p"
+  done < <(links "$wt")
+  return "$left"
+}
+
+# worktree_paths <repo dir>: every worktree path git lists, one per line.
+worktree_paths() { git -C "$1" worktree list --porcelain | sed -n 's/^worktree //p'; }
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  add)
+    [ $# -gt 0 ] || usage
+    git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository: run add from the repository"
+    before="$(worktree_paths .)"
+    git worktree add "$@" || exit $?
+    new="$(comm -13 <(printf '%s\n' "$before" | sort) <(worktree_paths . | sort))"
+    [ "$(printf '%s' "$new" | grep -c .)" -eq 1 ] || die "git added a worktree, but it cannot be told apart in git worktree list; run: worktree fix <its path>"
+    admin="$(admin_of "$new")"
+    relative "$new" "$admin"
+    rc=0; real_links "$new" || rc=1
+    printf 'worktree %s: records relative, locked (remove it with: worktree remove %s)\n' "$new" "$new"
+    exit "$rc"
+    ;;
+  fix)
+    [ $# -eq 1 ] || usage
+    wt="$(realpath -m "$1")"
+    admin="$(admin_of "$wt")"
+    relative "$wt" "$admin"
+    rc=0; real_links "$wt" || rc=1
+    printf 'worktree %s: records relative, locked\n' "$wt"
+    exit "$rc"
+    ;;
+  remove)
+    force=()
+    [ "${1:-}" = --force ] && { force=(--force); shift; }
+    [ $# -eq 1 ] || usage
+    wt="$(realpath -m "$1")"
+    admin="$(admin_of "$wt")"
+    # A lock someone else set stays: git alone would refuse to remove a locked worktree, and so does this command.
+    if [ -f "$admin/locked" ] && ! own_lock "$admin"; then
+      die "$wt is locked by someone else ($(head -n 1 "$admin/locked")); unlock it with git worktree unlock first; nothing was changed"
+    fi
+    lock="$(cat "$admin/locked" 2>/dev/null || true)"
+    absolute "$wt" "$admin"
+    rm -f "$admin/locked"
+    # git judges the worktree from its main checkout; on a refusal (changes without --force) the worktree goes back to
+    # the state it had: relative records and the lock.
+    if ! git -C "$wt" worktree remove "${force[@]}" "$wt"; then
+      relative "$wt" "$admin"
+      [ -z "$lock" ] || printf '%s\n' "$lock" > "$admin/locked"
+      exit 1
+    fi
+    ;;
+  *) usage ;;
+esac

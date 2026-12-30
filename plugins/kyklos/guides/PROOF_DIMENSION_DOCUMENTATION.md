@@ -117,11 +117,60 @@ those items (`UC1 (tool receipt): doc_build run <id>`) in the [Completeness](PRO
 documentation or analysis story, which has no tests to name its items, a successful manual build that names them plays the
 same role. A failed build records no receipt.
 
+### Per-kind check
+
+The owner's [Proof Discipline](PROOF.md#the-owners-proof-discipline) lists, under Documentation, one tick box per
+documentation kind of the project (the setting `KYKLOS_PROOF_DOCUMENTATION_KINDS`, described in
+[Documentation kinds](INSTALL_AND_CONFIG.md#documentation-kinds)). Each kind has path patterns. The ticked kinds are the
+agent's target: `proof_discipline_get` lists each with its paths before the work starts.
+
+- **Drafting.** `proof_draft` matches every file the story's deliverables changed against every kind's patterns and writes
+  one `Doc (<kind>)` metric per file and kind, linked at the deliverable's commit. A file that matches two kinds counts for
+  both. A changed document that matches no kind is still listed as `Doc (blob)`. A kind whose patterns hold
+  `tool:doc_build` is also shown by a successful `doc_build` run recorded for the story: `Doc (User manual): doc_build run <id>`.
+- **The rule.** A PROVEN Documentation row needs, for every ticked kind, one `Doc (<kind>)` metric citing a file of that
+  kind (or a `doc_build` run, for a kind that takes it), or the agent's line `Kind <name>: not affected, <reason>` in the
+  row's evidence. The line needs a reason; the adversarial review reads it and checks that the reason holds. `proof_draft`
+  keeps such a line from the stored row when it drafts again.
+- **Structure only.** The Bridge checks that a cited file matches the kind's patterns and, at the close, that it is among
+  the files the story changed. A cited `doc_build run <id>` counts only when a `doc_build` receipt the Bridge recorded for
+  the story has that run id; when the receipts cannot be read, the run counts for nothing and the statement line is the
+  way out. It never reads a document's text: content stays with the update-docs pass, the audience lint
+  and the review.
+- **Where it is judged.** One rule, in the Bridge, used by `proof_draft`, `proof_set`, `proof_validate` and the close.
+- **Lenient by design.** A kind the catalogue does not know, a kind with no patterns, a catalogue item that cannot be read,
+  or the project's opt-out (`KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK=false`) asks nothing beyond the rest of this row; the
+  drafted row, `proof_discipline_get`, the doctor and every refusal of `proof_set`, `proof_validate` and the close name the
+  cause ("Documentation kinds not applied: ..."), so a configuration slip is never silent; nothing is refused for it. A
+  success answer stays as it is (`proof_validate` answers exactly `clean`), since tools read those answers. A story
+  without kind lines is judged exactly as before. A NOT_PERTINENT row
+  (a change that touches neither documents nor source) is not asked for kinds.
+- **Repository roles.** A pattern prefixed `companion:` or `source:` counts only files of that repository. When the
+  repository of a file cannot be told, the pattern counts it (the lenient reading).
+
+**Example.** A story ticks Developer onboarding and User web documentation, and changes `CONTRIBUTING.md` and
+`docs/guide/setup.md`:
+
+| Quality Dimension | Verdict | Evidence | Metrics |
+|---|---|---|---|
+| Documentation | ✅ PROVEN | Drafted by proof_draft: the change updates 2 documentation file(s), linked at the deliverable's commit; the Documentation token is authentic. | <kbd>Doc (Developer onboarding):</kbd> `CONTRIBUTING.md` at the deliverable's commit<br><kbd>Doc (User web documentation):</kbd> `docs/guide/setup.md` at the deliverable's commit |
+
+The same story changing only `CONTRIBUTING.md` stays open until the agent updates a page under `docs/` or writes the
+statement:
+
+| Quality Dimension | Verdict | Evidence | Metrics |
+|---|---|---|---|
+| Documentation | ❌ UNPROVEN | OPEN (proof_draft): the documentation kinds the story's Proof Discipline ticks are not all shown: kind User web documentation is ticked but no changed or generated file of it is cited (its paths: README.md, \*\*/README.md, docs/\*\*/\*.md, doc/\*\*/\*.md); update a document of that kind and run proof_draft again, or state in the row's evidence the line 'Kind User web documentation: not affected, &lt;reason&gt;'. | – |
+
+With the statement `Kind User web documentation: not affected, the change only renames an internal helper` in the row's
+evidence, the row is PROVEN with the one `Doc (Developer onboarding)` link.
+
 ## Metrics enforced
 
 | Metric | Rule |
 |--------|------|
 | `Doc (blob)` | **required** for PROVEN: at least one link to a changed document pinned at a commit (`/-/blob/<commit>/`). |
+| `Doc (<kind>)` | **required** for PROVEN, once per kind the story's Proof Discipline ticks, unless the evidence states `Kind <name>: not affected, <reason>`: a file of that kind the story changed, pinned at a commit, or a `doc_build` run for a kind that takes one. |
 | `Audience lint` | the lint's result on the consumer-facing files, for example `0 findings`. |
 | `Docs updated (update-docs)` | how many documents were updated or created. |
 | one metric per specification item the row proves | as for every row; for a documentation story, often every item. |

@@ -3,8 +3,9 @@
 # nothing when it has none.
 #
 # A task section runs from a heading titled "Tasks", "Task list", "To do", "Work", "Remaining work", "Open work" or
-# "<up to two words> tasks" to the next heading of the same or a higher level (the grammar the bridge's block verb uses
-# when it marks the open tasks of a blocked story). An open task is a "[ ]" or "[~]" checkbox of a "-", "*", "+" or
+# "<up to two words> tasks" to the next heading of the same or a higher level. The patterns are the ones the bridge's
+# block verb marks the open tasks of a blocked story with, read from story-grammar.generated.sh beside this script; a
+# missing or unreadable file stops the reader. An open task is a "[ ]" or "[~]" checkbox of a "-", "*", "+" or
 # numbered bullet inside such a section. It can still be worked unless it ends with the wait the block verb appends,
 # "(waits on <what>)". A done task ("[x]") and a blocked one ("[!]") are not open. Lines inside fenced code are never
 # tasks.
@@ -18,10 +19,33 @@
 # nothing is judged), or nothing.
 use strict;
 use warnings;
+use File::Basename qw(dirname);
 
 no warnings 'utf8';
 binmode STDIN, ':encoding(UTF-8)';
 binmode STDOUT, ':encoding(UTF-8)';
+
+# story_pattern <name> -> the pattern of that name, compiled.
+my %patterns;
+{
+    my $file = dirname(__FILE__) . '/story-grammar.generated.sh';
+    open(my $fh, '<:encoding(UTF-8)', $file) or die "open-tasks: the story grammar $file cannot be read\n";
+    while (my $line = <$fh>) { $patterns{$1} = $2 if $line =~ /^(KYKLOS_RULE_[A-Z_]+)='([^']*)'\s*$/; }
+    close($fh);
+}
+sub story_pattern {
+    my ($name) = @_;
+    die "open-tasks: the story grammar holds no $name\n" unless defined $patterns{$name};
+    return qr/$patterns{$name}/;
+}
+my $HEADING = story_pattern('KYKLOS_RULE_HEADING');
+my $TITLE_MARKUP = story_pattern('KYKLOS_RULE_TITLE_MARKUP');
+my $TITLE_TAIL = story_pattern('KYKLOS_RULE_TITLE_TAIL');
+my $TASK_TITLE = story_pattern('KYKLOS_RULE_TASK_TITLE');
+my $OPEN_TASK = story_pattern('KYKLOS_RULE_OPEN_TASK');
+my $ANY_TASK = story_pattern('KYKLOS_RULE_ANY_TASK');
+my $WAITING_TASK = story_pattern('KYKLOS_RULE_WAITING_TASK');
+
 local $/;
 my $text = <STDIN>;
 $text = '' unless defined $text;
@@ -34,25 +58,25 @@ my $structure = 0;
 for my $line (split /\n/, $text, -1) {
     if ($line =~ /^\s*(```|~~~)/) { $fenced = !$fenced; next; }
     next if $fenced;
-    $structure = 1 if $line =~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+\[[ ~xX!]\]/;
-    if ($line =~ /^[ \t]*(#{1,6})[ \t]+(\S.*)$/) {
+    $structure = 1 if $line =~ $ANY_TASK;
+    if ($line =~ $HEADING) {
         $structure = 1;
         my ($hashes, $title) = (length $1, lc $2);
         $level = 0 if $level > 0 && $hashes <= $level;
         if ($level == 0) {
-            $title =~ s/[*_`]|<[^>]*>//g;
-            $title =~ s/[ \t]*(\(|:| - | \x{2014} | \x{2013} ).*$//;
+            $title =~ s/$TITLE_MARKUP//g;
+            $title =~ s/$TITLE_TAIL//;
             $title =~ s/^[ \t.:!?]+|[ \t.:!?]+$//g;
             $title =~ s/[ \t]+/ /g;
-            if ($title =~ /^(tasks?|task list|tasklist|todo|to do|to-do|([a-z0-9]+ ){1,2}tasks|(remaining |open )?work)$/) { $level = $hashes; $sectionSeen = 1; }
+            if ($title =~ $TASK_TITLE) { $level = $hashes; $sectionSeen = 1; }
         }
         next;
     }
     next unless $level > 0;
-    next unless $line =~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+\[( |~)\]/;
-    next if $line =~ /\(waits on [^()]*\)\s*$/;
+    next unless $line =~ $OPEN_TASK;
+    next if $line =~ $WAITING_TASK;
     (my $task = $line) =~ s/^\s+|\s+$//g;
-    (my $words = $task) =~ s/^([-*+]|[0-9]+[.)])[ \t]+\[[ ~]\][ \t]*//;
+    (my $words = $task) =~ s/$OPEN_TASK[ \t]*//;
     $words =~ s/^[*_`\s]+//;
     next if $words =~ /^(proof|close|merge|release|review)\b/i;
     print substr($task, 0, 160), "\n";

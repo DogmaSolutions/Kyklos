@@ -18,8 +18,10 @@
 _KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT=""
 # The heredoc/quote strip is the SHARED normalization (lib/cmd-strip.sh), so the git + dotnet detectors cannot drift
 # on the mention-vs-invocation rule. dotnet_cmd_strip is kept as the public name its callers already use.
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=cmd-strip.sh
-. "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT="${_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/cmd-strip.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT "$(dirname "${BASH_SOURCE[0]}")/cmd-strip.sh" cmd_strip 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT="${_KYKLOS_LOAD_PROBLEM_DOTNET_CMD_DETECT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 dotnet_cmd_strip() { cmd_strip "$1"; }
 

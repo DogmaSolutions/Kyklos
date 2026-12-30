@@ -20,7 +20,7 @@ _kyklos_rulebook_dir="${BASH_SOURCE[0]%/*}"; [ "$_kyklos_rulebook_dir" = "${BASH
 # (exit 1, or a "command not found" read as "no") lets the command through. [RiskMitigation RA-01]
 kyklos_rulebook_or_refuse() {
     [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ] && return 0
-    printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh) did not load whole (broken install: a file is missing, empty or cut short), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' \
+    printf '{"decision":"block","reason":"BLOCKED (%s): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh or hooks/lib/story-grammar.generated.sh) did not load whole (broken install: a file is missing, empty or cut short), so this check cannot run. Reinstall or repin the kyklos plugin.%s"}\n' \
         "${0##*/}" "$(. "$_kyklos_rulebook_dir/help-link.sh" 2>/dev/null && kyklos_help_json_suffix broken-install)"   # sibling-load-ok: the help link is an optional suffix; without it the refusal is printed whole, without the link
     exit 0
 }
@@ -53,6 +53,8 @@ fi
 #   kyklos_phrase_normalize         -> stdin to stdout: line ends, typographic apostrophes and accents in composed form
 #   kyklos_phrase_match <key> <text> -> rc 0 when the text matches, 1 when not, 2 when the table or the key is missing
 #   kyklos_rulebook_or_refuse       -> for a PreToolUse guard: the block decision when the rulebook did not load whole
+# How a story's text is read (its blocker bullet, its task headings, a task, the blocked-on-user label) comes from
+# story-grammar.generated.sh, written from StoryTextGrammar and checked the same way.
 # Broken data (missing, empty, cut short) or a reader cut short fails closed: sourcing this file then answers rc 2 with a
 # message naming it; a missing phrase table stops only the phrase functions (rc 2, naming the file), so a hook that reads
 # no phrase loads.
@@ -60,18 +62,22 @@ fi
 # Pure helper, defined before the data check so a caller that survives a missing rulebook never meets an undefined function.
 kyklos_rule_word_in() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 
-_kyklos_rulebook_data="$_kyklos_rulebook_dir/rulebook.generated.sh"
-# Every value the data file holds. tests/test-rulebook.sh compares this list with the file, so a new value is never left out.
+# Every value the two data files hold. tests/test-rulebook.sh and tests/test-story-grammar.sh compare each list with its
+# file, so a new value is never left out.
 KYKLOS_RULEBOOK_VALUES="KYKLOS_RULE_SWITCH_ON KYKLOS_RULE_PUSH_SWITCHES KYKLOS_RULE_CLOSE_MODES_THAT_PUSH KYKLOS_RULE_MR_CLOSE_MODES \
 KYKLOS_RULE_SELF_DRIVE_DEFAULT KYKLOS_RULE_API_CAPABLE_SCOPES KYKLOS_RULE_TOKEN_STATE_VAR KYKLOS_RULE_TOKEN_STATES \
 KYKLOS_RULE_TOPOLOGIES KYKLOS_RULE_COMPANION_TOPOLOGIES KYKLOS_RULE_SECRETS_MODES KYKLOS_RULE_TOPOLOGY_ROWS \
 KYKLOS_RULE_ISSUE_LINK_WORDS KYKLOS_RULE_ITEM_LINK_WORDS"
+KYKLOS_GRAMMAR_VALUES="KYKLOS_RULE_BLOCKED_ON_USER_LABEL KYKLOS_RULE_BLOCKED_ON_BULLET KYKLOS_RULE_BLOCKED_SINCE KYKLOS_RULE_HEADING \
+KYKLOS_RULE_TITLE_MARKUP KYKLOS_RULE_TITLE_TAIL KYKLOS_RULE_TASK_TITLE KYKLOS_RULE_OPEN_TASK KYKLOS_RULE_ANY_TASK KYKLOS_RULE_WAITING_TASK"
 
-# _kyklos_rulebook_load -> rc 0 when the data file loaded and set every value; an empty or cut file is as broken as a
-# missing one. The values are cleared first, so one left by an earlier load or by the environment never hides the damage.
+# _kyklos_rulebook_load <data file> <its values> -> rc 0 when the file loaded and set every value; an empty or cut file is
+# as broken as a missing one. The values are cleared first, so one left by an earlier load or by the environment never
+# hides the damage.
 _kyklos_rulebook_load() {
     local name names
-    IFS=' ' read -ra names <<<"$KYKLOS_RULEBOOK_VALUES"
+    _kyklos_rulebook_data="$_kyklos_rulebook_dir/$1"
+    IFS=' ' read -ra names <<<"$2"
     unset "${names[@]}"
     [ -f "$_kyklos_rulebook_data" ] && [ -r "$_kyklos_rulebook_data" ] || return 1
     # shellcheck source=/dev/null
@@ -80,7 +86,8 @@ _kyklos_rulebook_load() {
 }
 
 # [RiskMitigation RA-01] a broken rulebook stops the caller by name; a guard never goes inert on missing data.
-if _kyklos_rulebook_load; then
+if _kyklos_rulebook_load rulebook.generated.sh "$KYKLOS_RULEBOOK_VALUES" \
+    && _kyklos_rulebook_load story-grammar.generated.sh "$KYKLOS_GRAMMAR_VALUES"; then
     _kyklos_rulebook_whole=1
 else
     printf 'kyklos: the rulebook data %s is missing, empty or cut short; reinstall the plugin.\n' "$_kyklos_rulebook_data" >&2

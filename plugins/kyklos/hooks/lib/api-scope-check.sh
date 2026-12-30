@@ -17,8 +17,11 @@ if [ "${1:-}" = "--ledger" ]; then
     exit 1
 fi
 _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK=""
-. "$(dirname "${BASH_SOURCE[0]}")/api-scope.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/api-scope.sh: the file is missing or failed to load}}"
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-api-base.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-api-base.sh: the file is missing or failed to load}}"
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK "$(dirname "${BASH_SOURCE[0]}")/api-scope.sh" api_scope_report api_scope_state api_scope_verdict 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK "$(dirname "${BASH_SOURCE[0]}")/gitlab-api-base.sh" gitlab_api_base 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK="${_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 # A sibling did not load: this script is run, never sourced, so it answers the broken install itself, as the check that
 # could not run (exit 3), instead of going on into a function that is not there.
 [ -z "$_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK" ] || { echo "verdict: cannot check (a broken install: $_KYKLOS_LOAD_PROBLEM_API_SCOPE_CHECK; reinstall or repin the kyklos plugin)"; exit 3; }

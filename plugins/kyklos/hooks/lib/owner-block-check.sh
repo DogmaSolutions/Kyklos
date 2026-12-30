@@ -72,8 +72,14 @@ _OWNER_BLOCK_HERE="$(cd "$_OWNER_BLOCK_HERE" && pwd)"
 # shellcheck source=session-record.sh
 . "$_OWNER_BLOCK_HERE/session-record.sh" || return 2
 
-# The label of a story blocked on the user, as the bridge's block verb sets it.
-readonly OWNER_BLOCK_STATUS_LABEL="status::blocked-on-user"
+# The label of a story blocked on the user, as the bridge's block verb sets it (the rulebook's story grammar).
+readonly OWNER_BLOCK_STATUS_LABEL="$KYKLOS_RULE_BLOCKED_ON_USER_LABEL"
+
+# _owner_block_note_link <item number, or a pattern for it> -> the pattern (grep -E, jq) of a link to a note on it.
+_owner_block_note_link() { printf 'https?://[^[:space:]]+/-/(%s)/%s#note_[0-9]+' "$KYKLOS_RULE_ISSUE_LINK_WORDS" "$1"; }
+
+# The pattern of the header bullet of an item blocked on the user, up to the link of its asking note.
+readonly _OWNER_BLOCK_RECORD="${KYKLOS_RULE_BLOCKED_ON_BULLET}[[:space:]]*user ${KYKLOS_RULE_BLOCKED_SINCE}"
 
 _owner_block_note() { printf '[kyklos] owner-block check: %s\n' "$1" >&2; }
 
@@ -150,8 +156,8 @@ _owner_block_judge() {
     [ -n "$pid" ] && [ "$pid" = "$(owner_block_home_project)" ] && proj="$pid"
     desc="$(printf '%s' "$out" | json_read '(.description // "")')"
     ppath="$(printf '%s' "$out" | json_read '((.references.full // "") | sub("#[0-9]+$"; "")) as $r | if $r != "" then $r else ((.web_url // "") | capture("^https?://[^/]+/(?<p>.+)/-/(?:" + $w + ")/") | .p) // "" end' --arg w "$KYKLOS_RULE_ISSUE_LINK_WORDS")"
-    note="$(printf '%s\n' "$desc" | tr -d '\r' | grep -E "^[[:space:]]*[-*][[:space:]]+\*\*Blocked-On:\*\*[[:space:]]*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/$iid#note_[0-9]+" | head -n 1 \
-        | grep -oE "https?://[^[:space:]]+/-/($KYKLOS_RULE_ISSUE_LINK_WORDS)/$iid#note_[0-9]+")"
+    note="$(printf '%s\n' "$desc" | tr -d '\r' | grep -E "$_OWNER_BLOCK_RECORD$(_owner_block_note_link "$iid")" | head -n 1 \
+        | grep -oE "$(_owner_block_note_link "$iid")")"
     case ",$labels," in
         *,story,*) : ;;
         *)
@@ -186,7 +192,8 @@ _owner_block_judge() {
         status::blocked-on-*)
             printf 'refuse\t%s\t%s\t\tstory %s is blocked on something else (%s), not on you; it waits on that blocker, so do not ask the owner about it\n' "$iid" "$proj" "$iid" "$other"; return 0 ;;
     esac
-    task="$(printf '%s' "$desc" | perl "$_OWNER_BLOCK_HERE/open-tasks.pl" 2>/dev/null)"
+    # A reader that stops (its grammar cannot be read) judged nothing: the refusal then says the work is not known, not that none is left.
+    task="$(printf '%s' "$desc" | perl "$_OWNER_BLOCK_HERE/open-tasks.pl" 2>/dev/null)" || task=UNRECOGNISED
     if [ "$task" = UNRECOGNISED ]; then
         printf 'refuse\t%s\t%s\t\tstory %s has no task section this check recognises (a heading such as "Tasks" or "To do"), so whether work can still be done is not known; give it one\n' "$iid" "$proj" "$iid"; return 0
     fi
@@ -406,12 +413,12 @@ owner_block_live_list() {
     if [ "$rc" != 0 ] || ! printf '%s' "$out" | json_test 'type == "array"'; then
         printf 'the bridge did not list them (%s)\n' "$(coordination_read_reason | tr '\t\n' '  ')"; return 1
     fi
-    printf '%s' "$out" | jq -r --arg w "$KYKLOS_RULE_ISSUE_LINK_WORDS" '.[] | select((.state // "opened") != "closed")
-        | (.iid | tostring) as $i
+    printf '%s' "$out" | jq -r --arg record "$_OWNER_BLOCK_RECORD" --arg own "$(_owner_block_note_link '<iid>')" --arg any "$(_owner_block_note_link '[0-9]+')" '.[] | select((.state // "opened") != "closed")
+        | (.iid | tostring) as $i | ($own | sub("<iid>"; $i)) as $l
         | ((.description // "") | gsub("\r"; "") | split("\n")
-           | map(select(test("^\\s*[-*]\\s+\\*\\*Blocked-On:\\*\\*\\s*user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://\\S+/-/(?:" + $w + ")/" + $i + "#note_[0-9]+")))
-           | (.[0] // "") | (capture("(?<l>https?://\\S+/-/(?:" + $w + ")/[0-9]+#note_[0-9]+)") | .l) // "") as $link
-        | "\($i)\t\($link)\t\((.title // "") | gsub("[\t\n]"; " "))"' 2>/dev/null
+           | map(select(test($record + $l)))
+           | (.[0] // "") | (match($any) | .string) // "") as $note
+        | "\($i)\t\($note)\t\((.title // "") | gsub("[\t\n]"; " "))"' 2>/dev/null
 }
 
 # _owner_block_live_text -> the sentence that lists the owner's live blocked items and their links (or says why not).

@@ -15,8 +15,10 @@
 # Test seam: KYKLOS_BRIDGE_SECRET_BIN overrides the bridge-secret executable.
 
 _KYKLOS_LOAD_PROBLEM_SECRET_VALUE=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/seal-rule.sh
-. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" || _KYKLOS_LOAD_PROBLEM_SECRET_VALUE="${_KYKLOS_LOAD_PROBLEM_SECRET_VALUE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/seal-rule.sh: the file is missing or failed to load}}"  # kyklos_test_sealed: a test shell never asks the live secret store
+require_lib_into _KYKLOS_LOAD_PROBLEM_SECRET_VALUE "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" kyklos_test_sealed 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_SECRET_VALUE="${_KYKLOS_LOAD_PROBLEM_SECRET_VALUE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # kyklos_test_sealed: a test shell never asks the live secret store
 
 # kyklos_bridge_session -> rc 0 when this session has a bridge (the launcher gave the container KYKLOS_BRIDGE_AUTH_TOKEN).
 # The route of every GitLab request follows from it, never from probing whether a token can be read.

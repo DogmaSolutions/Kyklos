@@ -312,6 +312,70 @@ iad_seg_is_opaque_graphql_write() {
 # command starts python/node anywhere, a segment that carries that language's STRONG write hint (an explicit post/put,
 # a mutating method, urlopen; never a bare `data=`, which a read's query string can carry) at an issues collection counts.
 IAD_PY_STRONG_WRITE_RE='(\.(post|put|request)\(|requests\.(post|put)|method[[:space:]]*=[[:space:]]*\\?['"'"'"](POST|PUT)|urlopen\()'
+
+# iad_python_heredoc_data <cmd> -- the command with the stand-in calls of a python heredoc taken out: in the body of a
+# heredoc that python itself runs (python3 - <<'EOF', python <<EOF), a string literal holding an HTTP write call
+# (.post( .put( .patch( .delete( .request( requests.post urlopen() is text the program handles, such as a planted call
+# written into a test file, never a call the program makes; its content is emptied. Everything else is kept as written:
+# a call in the program's own code, a route in a literal (url + '/issues'), an f-string (its {} parts are code), and a
+# heredoc that another command reads (cat > x.py <<EOF writes a program that runs later, judged whole). A guard reads
+# the command through it before iad_normalize_cmd, which lifts every quoted text out as words of its own.
+# [RiskMitigation RA-01] Only literals of a heredoc python itself runs relax; a call in the program's code stays refused.
+iad_python_heredoc_data() {
+    printf '%s' "$1" | awk '
+        function judge_literal(body) { return (body ~ /\.(post|put|patch|delete|request)\(|requests\.(post|put|patch|delete)|urlopen\(/) }
+        # blank(line): the line with each finished literal holding a write call emptied; an open triple-quoted
+        # literal carries over to the next line (lit, litq, litpre, litbody).
+        function blank(line,    i, n, c, out, q, pre, j) {
+            out = ""; n = length(line); i = 1
+            if (lit) {
+                j = index(line, litq)
+                if (j == 0) { litbody = litbody "\n" line; return "" }
+                litbody = litbody "\n" substr(line, 1, j - 1)
+                out = litpre litq (judge_literal(litbody) && litpre !~ /[fF]/ ? "" : litbody) litq
+                lit = 0; i = j + length(litq)
+            }
+            while (i <= n) {
+                c = substr(line, i, 1)
+                if (c == "#") { out = out substr(line, i); break }
+                if (c == "\"" || c == "\047") {
+                    pre = ""; j = length(out)
+                    while (j > 0 && substr(out, j, 1) ~ /[rRbBuUfF]/) { pre = substr(out, j, 1) pre; j-- }
+                    if (j > 0 && substr(out, j, 1) ~ /[A-Za-z0-9_]/) pre = ""
+                    q = (substr(line, i, 3) == c c c) ? c c c : c
+                    i += length(q)
+                    out = substr(out, 1, length(out) - length(pre))
+                    body = ""
+                    while (i <= n) {
+                        if (length(q) == 1 && substr(line, i, 1) == "\\") { body = body substr(line, i, 2); i += 2; continue }
+                        if (substr(line, i, length(q)) == q) break
+                        body = body substr(line, i, 1); i++
+                    }
+                    if (i > n && length(q) == 3) { lit = 1; litq = q; litpre = pre; litbody = body; return out }
+                    out = out pre q (judge_literal(body) && pre !~ /[fF]/ ? "" : body) q
+                    i += length(q); continue
+                }
+                out = out c; i++
+            }
+            return out
+        }
+        BEGIN { term = ""; py = 0; lit = 0 }
+        {
+            line = $0
+            if (term != "") {
+                t = line; if (strip) sub(/^\t+/, "", t)
+                if (t == term) { if (lit) { printf "%s", litpre litq litbody; lit = 0 } term = ""; print line; next }
+                print (py ? blank(line) : line); next
+            }
+            print line
+            if (match(line, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*["\047]?/) && substr(line, RSTART, 3) != "<<<") {
+                h = substr(line, RSTART, RLENGTH); strip = (h ~ /^<<-/)
+                term = h; sub(/^<<-?[ \t]*["\047]?/, "", term); sub(/["\047]$/, "", term)
+                py = (substr(line, 1, RSTART - 1) ~ /(^|[^[:alnum:]_\/]|\/)python3?([^[:alnum:]_.]|$)/) ? 1 : 0
+            }
+        }'
+}
+
 iad_cmd_is_issue_create() {
     local cmd="$1" seg py=1 nd=1 client=1
     iad_seg_has_python "$cmd" && py=0

@@ -14,8 +14,11 @@
 # name is invalid, no token is available, or the value is not a plain token (it could otherwise inject curl config).
 
 _KYKLOS_LOAD_PROBLEM_GITLAB_CURL=""
-. "$(dirname "${BASH_SOURCE[0]}")/secret-value.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/secret-value.sh: the file is missing or failed to load}}"  # kyklos_secret: the one way to read a named secret
-. "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/seal-rule.sh: the file is missing or failed to load}}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_GITLAB_CURL "$(dirname "${BASH_SOURCE[0]}")/secret-value.sh" kyklos_bridge_session kyklos_secret 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # kyklos_secret: the one way to read a named secret
+require_lib_into _KYKLOS_LOAD_PROBLEM_GITLAB_CURL "$(dirname "${BASH_SOURCE[0]}")/seal-rule.sh" kyklos_seal_refuses 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_GITLAB_CURL="${_KYKLOS_LOAD_PROBLEM_GITLAB_CURL:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # kyklos_seal_refuses: a test shell reaches only loopback stand-ins
 
 # Per-process cache of resolved values, keyed by setting name. It is written and read only while tracing is off, so
 # a trace never shows it; it saves one secret lookup (a bridge round-trip in bridge mode) per request.

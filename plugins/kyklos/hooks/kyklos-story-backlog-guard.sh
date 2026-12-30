@@ -121,6 +121,21 @@ if [ "${inprogress:-0}" -gt 1 ]; then
     else
         _repos=("$PROJECT_DIR")
         [ -n "${KYKLOS_SOURCE_DIR:-}" ] && _repos+=("$PROJECT_DIR/$KYKLOS_SOURCE_DIR")
+        # A workspace may change other repositories through clones inside it, and a story's branch then lives in its
+        # clone: every repository with its own .git folder at the first or second level is read too (a worktree has a
+        # .git file and shares its refs with its repository, so it is never read twice).
+        # The listing is captured whole and its status checked: a find that fails part-way hands over a partial list.
+        # Then only the workspace repository is read (the guard's reading before clones were read), and one warning
+        # names why; refusing instead would stop every session over a passing find error.
+        _rc=0; _gits="$(find "$PROJECT_DIR" -mindepth 2 -maxdepth 3 -type d -name .git -prune 2>/dev/null)" || _rc=$?
+        if [ "$_rc" -ne 0 ]; then
+            echo "[kyklos] backlog guard: nested repository listing failed (exit $_rc); only the workspace repository is read." >&2
+            _gits=""
+        fi
+        while IFS= read -r _git; do
+            [ -n "$_git" ] || continue
+            _repos+=("${_git%/.git}")
+        done <<<"$_gits"
         _unbound=""; _nunbound=0
         while IFS= read -r _id; do
             [ -n "$_id" ] || continue

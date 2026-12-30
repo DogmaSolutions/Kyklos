@@ -22,9 +22,12 @@
 # direct) and its scope are now decided by ci-access.sh from the container's configuration, not by these arguments.
 
 _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
-. "$(dirname "${BASH_SOURCE[0]}")/ci-access.sh" || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/ci-access.sh: the file is missing or failed to load}}"  # the bridge-first CI seam; the token never leaves its helpers
+require_lib_into _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_read json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
+require_lib_into _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT "$(dirname "${BASH_SOURCE[0]}")/ci-access.sh" ci_access_jobs 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT="${_KYKLOS_LOAD_PROBLEM_AI_REVIEW_VERDICT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # the bridge-first CI seam; the token never leaves its helpers
 
 # The name of the GitLab CI job that runs the AI review.
 AI_REVIEW_JOB_NAME="ai-review"

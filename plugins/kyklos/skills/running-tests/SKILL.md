@@ -93,7 +93,9 @@ Never pass a larger `timeoutMinutes` instead.
 Shard a long suite by declaring its test shards (`CoverageShards` in the committed run settings), and test a change by
 the scoped route by default: `test_facts` names the test projects that reach the changed lines, and `run_tests` or
 `get_coverage` with those `projects` runs only them; every test launch prints a one-line shard check (in the bridge's
-answer, or from a hook on a raw `dotnet test`) that informs and never blocks.
+answer, or from a hook on a raw `dotnet test`) that informs and never blocks. Batch the slice: an inner loop per
+requirement (its test red, the code, its test green, in a filtered or `projects` run) and an outer loop once per slice
+(one whole-solution run); a story's second whole run with no trunk merge in between carries a `two loops:` line saying so.
 
 A run ends what it started: when the run's own process has ended, the bridge ends any process it recorded for the run
 that is still alive and names it in the run's output, so no `kill_process` is needed after a run. A process it could
@@ -126,12 +128,12 @@ is that YOUR change caused it — you either broke it or implemented it poorly. 
 "it was already broken" is the easiest way to wrongly declare victory, and it is almost always wrong.
 
 To claim a failure predates your work you must *demonstrate* it, not assert it:
-1. Check out the branch's last commit in a separate worktree (`git worktree add <folder> HEAD`): your own
+1. Check out the branch's last commit in a separate worktree (`worktree add <folder> HEAD`, which the host's bridge can build): your own
    changes stay where they are, and no stash entry is needed (a bare `git stash pop` in a repository of several
    worktrees takes the newest entry, whoever made it, and is refused).
 2. Run the same failing test in that worktree (same filter).
 3. Show the output.
-4. Remove the worktree (`git worktree remove <folder>`).
+4. Remove the worktree (`worktree remove <folder>`).
 
 If it fails on the clean tree too, it is genuinely pre-existing — say so with that evidence attached. If
 it passes clean, it is your regression: fix it. The last commit on the branch is the baseline. Failing or

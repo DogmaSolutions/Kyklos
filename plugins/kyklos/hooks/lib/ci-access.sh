@@ -53,12 +53,16 @@ _CI_ACCESS_NO_BRIDGE_CLIENT=""
 # shellcheck source=lib/bridge-mcp.sh
 . "$_CI_ACCESS_DIR/bridge-mcp.sh" || _CI_ACCESS_NO_BRIDGE_CLIENT=1
 _KYKLOS_LOAD_PROBLEM_CI_ACCESS=""
+declare -F require_lib_into >/dev/null || . "$_CI_ACCESS_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/gitlab-curl.sh
-. "$_CI_ACCESS_DIR/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/gitlab-curl.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_CI_ACCESS "$_CI_ACCESS_DIR/gitlab-curl.sh" gitlab_curl gitlab_token_present 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-cannot load $_CI_ACCESS_DIR/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=lib/gitlab-paged.sh
-. "$_CI_ACCESS_DIR/gitlab-paged.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/gitlab-paged.sh: the file is missing or failed to load}}"  # gitlab_paged_walk: the one rule for reading a whole list
+require_lib_into _KYKLOS_LOAD_PROBLEM_CI_ACCESS "$_CI_ACCESS_DIR/gitlab-paged.sh" gitlab_paged_walk 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-cannot load $_CI_ACCESS_DIR/require-lib.sh: the file is missing or failed to load}"  # gitlab_paged_walk: the one rule for reading a whole list
 # shellcheck source=lib/json-answer.sh
-. "$_CI_ACCESS_DIR/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_ACCESS_DIR/json-answer.sh: the file is missing or failed to load}}"  # json_test: an empty or cut answer is never a valid one
+require_lib_into _KYKLOS_LOAD_PROBLEM_CI_ACCESS "$_CI_ACCESS_DIR/json-answer.sh" json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_CI_ACCESS="${_KYKLOS_LOAD_PROBLEM_CI_ACCESS:-cannot load $_CI_ACCESS_DIR/require-lib.sh: the file is missing or failed to load}"  # json_test: an empty or cut answer is never a valid one
 
 # --- configuration (read from the environment the launcher/standards.env already provide) ----------------------
 # The DIRECT path still needs an instance + project + token NAME, exactly as the pre-migration hooks did. The

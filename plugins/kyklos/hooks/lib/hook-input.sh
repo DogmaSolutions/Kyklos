@@ -18,8 +18,9 @@ HOOK_INPUT_REASON=""
 # guard that still loads this file bare keeps the functions it calls.
 _HOOK_INPUT_LOAD_PROBLEM=""
 # shellcheck source=json-escape.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null \
-  || _HOOK_INPUT_LOAD_PROBLEM="cannot load $(dirname "${BASH_SOURCE[0]}")/json-escape.sh: the file is missing or failed to load"
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _HOOK_INPUT_LOAD_PROBLEM "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" kyklos_json_escape 2>/dev/null \
+  || _HOOK_INPUT_LOAD_PROBLEM="${_HOOK_INPUT_LOAD_PROBLEM:-cannot load $(dirname "${BASH_SOURCE[0]}")/require-lib.sh: the file is missing or failed to load}"
 
 # [CySec] CWE-636 (not failing securely), CWE-20 (improper input validation): an unreadable hook input is refused,
 # never judged from its raw text.

@@ -688,6 +688,10 @@ story_emit_row() {
     "$(story_escape_cell "$branch")" "$(story_escape_cell "$summary")"
 }
 
+# The plan line a story's task checklist opens with (Two Loops): the copyable _TEMPLATE/tasks.md carries the same line, and
+# test-story-plan-line.sh holds the two equal.
+STORY_PLAN_LINE='> Batch the slice: inner loop per requirement, outer loop once per slice.'
+
 # story_emit_tasks_template <id> -> the tasks.md scaffold (shared by BOTH backends: the FS backend writes it on
 # `new`, and the GitLab backend materializes it beside the issue-derived requirements.md so a story's on-disk
 # folder is complete and BACKLOG links resolve).
@@ -698,6 +702,7 @@ story_emit_tasks_template() { # $1=id
 > Living checklist — keep in sync with the story Status. Legend: \`[ ]\` todo · \`[~]\` in progress · \`[x]\` done · \`[!]\` blocked.
 
 ## Work
+$STORY_PLAN_LINE
 - [ ] **T1** — <task> _(→ R1 / AC1)_
 
 ## Proof

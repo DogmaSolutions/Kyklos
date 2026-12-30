@@ -21,8 +21,9 @@
 [ -n "${_KYKLOS_STOP_COUNT_LOADED:-}" ] && return 0
 _KYKLOS_STOP_COUNT_LOADED=1
 # kyklos_json_escape: the one escaper for text inside a JSON answer.
-. "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" 2>/dev/null \
-    || { unset _KYKLOS_STOP_COUNT_LOADED; REQUIRE_LIB_PROBLEM="cannot load $(dirname "${BASH_SOURCE[0]}")/json-escape.sh"; return 1; }   # sibling-load-stops: the guards that load it test kyklos_count_record and let the stop through, naming the missing file
+_KYKLOS_LOAD_PROBLEM_STOP_COUNT=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_STOP_COUNT "$(dirname "${BASH_SOURCE[0]}")/json-escape.sh" kyklos_json_escape 2>/dev/null || { unset _KYKLOS_STOP_COUNT_LOADED; REQUIRE_LIB_PROBLEM="${_KYKLOS_LOAD_PROBLEM_STOP_COUNT:-cannot load $(dirname "${BASH_SOURCE[0]}")/require-lib.sh: the file is missing or failed to load}"; return 1; }   # sibling-load-stops: the guards that load it test kyklos_count_record and let the stop through, naming the missing file
 
 kyklos_state_write() {
     { printf '%s\n' "$2" > "$1"; } 2>/dev/null

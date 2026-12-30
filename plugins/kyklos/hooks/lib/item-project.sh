@@ -26,10 +26,15 @@
 
 _IP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT=""
+declare -F require_lib_into >/dev/null || . "$_IP_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=/dev/null
-. "$_IP_DIR/repo-facts.sh" || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-${REQUIRE_LIB_PROBLEM:-cannot load $_IP_DIR/repo-facts.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT "$_IP_DIR/repo-facts.sh" repo_facts 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-cannot load $_IP_DIR/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=/dev/null
-command -v bridge_mcp_call >/dev/null 2>&1 || . "$_IP_DIR/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-${REQUIRE_LIB_PROBLEM:-cannot load $_IP_DIR/bridge-mcp.sh: the file is missing or failed to load}}"
+if ! command -v bridge_mcp_call >/dev/null 2>&1; then
+    require_lib_into _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT "$_IP_DIR/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_text 2>/dev/null \
+        || _KYKLOS_LOAD_PROBLEM_ITEM_PROJECT="${_KYKLOS_LOAD_PROBLEM_ITEM_PROJECT:-cannot load $_IP_DIR/require-lib.sh: the file is missing or failed to load}"
+fi
 
 # _ip_limit -> the seconds one bridge read of a lookup may take: 30, or what is left of the one budget a caller set for its
 # whole lookup (ITEM_LOOKUP_DEADLINE, in epoch seconds), so a lookup of several reads never takes 30 seconds per read;

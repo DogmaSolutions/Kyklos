@@ -24,7 +24,7 @@ The table shows each component and its main features per host operating system. 
 | | Credential store for tokens and for the control-panel login | Windows Credential Manager | 🚧 a self-hosted secrets server or an encrypted file vault, named in the Launcher's settings (see section 4.4 below); the process environment is read only when neither is configured, and then the login cannot be set up | ❌ |
 | | One isolated development container per project, with the [`Kyklos Plugin`](COMPONENTS.md#kyklos-plugin) and the wiring to the `Kyklos Bridge` | ✅ | 🚧 (the container reaches the Bridge through Docker's host gateway) | ❌ |
 | | Checks a configuration before launch (settings, folders, tokens' scopes, Bridge settings) | ✅ | 🚧 | ❌ |
-| | Downloads the `Kyklos Bridge` and checks it | ✅ checksum; the code signature too when [`Launcher:Bridge:RequireAuthenticode`](WORKFLOW.md#launcher-opt-outs) is on (off by default) | 🚧 checksum only | ❌ |
+| | Downloads the `Kyklos Bridge` and checks it | ✅ checksum; the code signature too when [`Launcher:Bridge:RequireAuthenticode`](WORKFLOW.md#launcher-opt-outs) is on (off by default) | 🚧 installed from its NuGet.org package, whose signature is checked against the pinned NuGet.org certificate ([`Launcher:Bridge:NuGetSignerFingerprints`](#on-linux-the-bridge-comes-from-nugetorg)); needs the .NET 10 SDK | ❌ |
 | | Opens the agent's session | ✅ in a new console window | 🚧 in the configured terminal, else the first of `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xterm`; without a desktop session, the page shows the command to attach | ❌ |
 | | Unlocks BitLocker-encrypted drives a launch needs (workspace, extra mounts, drives you name) before the launch, then mounts them into Docker Desktop's virtual machine (see [Encrypted and extra drives](#encrypted-and-extra-drives-windows-only)) | ✅ you type the password in Windows' own elevated prompt | not applicable (skipped) | not applicable |
 | | PowerShell script fallbacks for the launch steps | ✅ | ❌ native steps only | ❌ |
@@ -160,6 +160,18 @@ flowchart TD
 ```
 
 A launch that cannot reach the release page uses the cached copy only when its hash still equals the one recorded beside it. A truncated, changed or planted file is never run. The code signature check is an extra layer you switch on with [`Launcher:Bridge:RequireAuthenticode`](WORKFLOW.md#launcher-opt-outs) (off by default). A refused Bridge means no launch: download the release again, or report a checksum that does not match.
+
+#### On Linux, the Bridge comes from NuGet.org
+
+On Linux the code signature of the release's Bridge program cannot be checked, so the Launcher takes the Bridge from its signed NuGet.org package instead. The version is still the one the release names. For each new version the Launcher:
+
+1. checks that the .NET 10 SDK is installed (`dotnet --list-sdks`); without it the launch stops and says so;
+2. downloads only the package file from NuGet.org into its cache folder;
+3. runs `dotnet nuget verify --all` with the certificate fingerprints of `Launcher:Bridge:NuGetSignerFingerprints` (by default NuGet.org's repository certificate, `1F4B311D9ACC115C8DC8018B5A49E00FCE6DA8E2855F9F014CA6F34570BC482D`). A package signed by another certificate is refused with `NU3034`, naming the certificate it carries; any other failed check is refused with its NuGet code. The refused file is deleted;
+4. installs the tool with `dotnet tool install` from that verified file alone: the only package source is the folder that holds it, and the install uses its own package folder;
+5. records the hash of the installed files and starts the Bridge from there.
+
+Both SDK commands always run with `DOTNET_NUGET_SIGNATURE_VERIFICATION=true`; if your environment sets it to anything else, the Launcher's log says once that it was overridden. A later launch reuses the install, also when NuGet.org cannot be reached, only while its files still match the recorded hash; a changed install is installed again, or refused when offline. If NuGet.org cannot give the package of the version the release names (for example a release published a few minutes ago), the newest older install that still matches its recorded hash is started, and the launch says so in its warnings; a package whose signature is refused is never replaced by an older install. The Launcher never falls back to the release's program on Linux. If NuGet.org ever signs with a new certificate, add its fingerprint to `Launcher:Bridge:NuGetSignerFingerprints`, separated by `;`.
 
 #### Getting the Bridge from NuGet.org
 
@@ -602,6 +614,43 @@ At every launch the [Launcher](COMPONENTS.md#kyklos-launcher) starts the project
 
    The server name must be exactly `KyklosBridge`: the Plugin's [hooks](HOOKS_AND_SKILLS.md#how-a-hook-decides) and [skills](HOOKS_AND_SKILLS.md#how-the-agent-knows-what-to-do-skills) call its tools as `mcp__KyklosBridge__*`. Claude Code replaces `${KYKLOS_BRIDGE_AUTH_TOKEN}` with the value of that variable in the session's environment, so the secret is never written in the file. **Check:** in the session, `/mcp` lists `KyklosBridge` as connected.
 
+#### Documentation kinds
+
+A story's Proof Discipline lists, under **Documentation**, one tick box per kind of documentation the project knows
+(developer onboarding, the user manual, the public web documentation, and so on). For each ticked kind, a proven
+Documentation row must cite at least one file of that kind that the story changed, or a statement that the story does
+not affect it (see [the Documentation dimension](PROOF_DIMENSION_DOCUMENTATION.md#per-kind-check)). The project setting
+`KYKLOS_PROOF_DOCUMENTATION_KINDS` defines the kinds; leave it empty to use the built-in seven.
+
+The value is a list, not JSON: items separated by `;`, each `Name|on|pattern,pattern`:
+
+- **Name**: the kind's name, as the tick box shows it (letters, digits, blanks and `. _ & ' / -`; no parentheses).
+  `blob` is reserved (it names a changed document of no kind) and is refused.
+- **on** or **off**: whether a new story starts with the kind ticked.
+- **patterns**: comma-separated paths relative to the repository. `*` stands for any characters except `/`, `?` for one
+  character, `**` for any number of folders. Letter case is ignored; a blank is part of a name (`docs/User Manual/**`). Prefix a pattern with `companion:` or `source:` to
+  restrict it to that repository of a companion topology. `tool:doc_build` counts a manual built with the `doc_build`
+  tool for the story.
+
+Example, a project with its own onboarding folder and a generated manual:
+
+```text
+Developer onboarding|on|CONTRIBUTING.md,docs/dev/**;User web documentation|on|README.md,docs/**/*.md;User manual|off|tool:doc_build,docs/manual/**
+```
+
+What happens when something is wrong:
+
+- **An item that does not follow the form** (for example `Manual|maybe|docs/**`) is refused when the configuration is
+  saved. If such a value reaches the Bridge anyway, the item is left out, the Bridge's doctor names it, and no story is
+  refused because of it.
+- **A kind with no pattern** asks nothing until it has one; the doctor, the drafted row, `proof_discipline_get` and every
+  refusal of `proof_set`, `proof_validate` and the close name it, as they name a ticked kind the catalogue no longer holds.
+- **A pattern that matches every file** (`**`) is reported by the doctor: any change would count as a document of that
+  kind.
+
+`KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK` switches the per-kind check; it is on by default, and `false` is the opt-out.
+With `false` the tick boxes are still shown, and the Documentation row is judged as it was before the kinds existed.
+
 ---
 
 ## Part 7: Build and test
@@ -614,7 +663,7 @@ The [`Kyklos Bridge`](COMPONENTS.md#kyklos-bridge) builds and tests the project 
 | `KYKLOS_BRIDGE_SOLUTION_FILE` | the solution the Bridge builds and tests | without it, the Launcher looks for a single solution file in the workspace and does not guess between several |
 | `COVERAGE_THRESHOLD` | the line-coverage floor the changed code must meet | a story whose changed lines are below it cannot earn its Test Discipline proof |
 
-For long or special suites: `KYKLOS_BRIDGE_RUN_TIMEOUT_SECONDS` (the time limit of one run), `KYKLOS_BRIDGE_RUNSETTINGS` (a `.runsettings` file for every run), `KYKLOS_BRIDGE_SEQUENTIAL` (one test host at a time, for suites that share a device), `KYKLOS_BRIDGE_CAP_ADVISORY` (mute the advice about build-node caps), `KYKLOS_BRIDGE_RUN_PRIORITY` (`normal` turns off the lowered priority of runs) and `KYKLOS_BRIDGE_RESOURCES` (a host resource, such as a shared database, held by one run at a time). A product bound by a contract can also declare its contract requirements: `KYKLOS_CONTRACT_GRAPH_FILE` names a YAML file the bridge answers questions about through its `contract_` verbs (Beta; [Contracts](CONTRACTS.md) shows the format and a worked example). The [appendix](#appendix-every-project-setting) lists the rest. The bridge builds and tests separate checkouts (for example the git worktrees of parallel agents, named with `tree`) at the same time, up to `KYKLOS_BRIDGE_PARALLEL_RUNS` runs at once, an environment variable of the host (1 to 8; when unset, the host's cores divided by 8, from 1 to 4); runs of the same checkout always wait for each other, and `KYKLOS_BRIDGE_PARALLEL_RUNS=1` runs one at a time. A tree outside the solution root must be a git worktree (made with `git worktree add`) of a repository the bridge serves, under one of its tree roots. The read-only `run_plan` verb says whether a run of a tree would start now, wait behind a run of the same checkout, or wait for a free slot, and the bridge page's Runs page shows the runs in flight and queued. An application started with `host_app_start` holds its checkout while it runs, so builds and tests of that checkout wait for it.
+For long or special suites: `KYKLOS_BRIDGE_RUN_TIMEOUT_SECONDS` (the time limit of one run), `KYKLOS_BRIDGE_RUNSETTINGS` (a `.runsettings` file for every run), `KYKLOS_BRIDGE_SEQUENTIAL` (one test host at a time, for suites that share a device), `KYKLOS_BRIDGE_CAP_ADVISORY` (mute the advice about build-node caps), `KYKLOS_BRIDGE_RUN_PRIORITY` (`normal` turns off the lowered priority of runs) and `KYKLOS_BRIDGE_RESOURCES` (a host resource, such as a shared database, held by one run or one running application at a time). A product bound by a contract can also declare its contract requirements: `KYKLOS_CONTRACT_GRAPH_FILE` names a YAML file the bridge answers questions about through its `contract_` verbs (Beta; [Contracts](CONTRACTS.md) shows the format and a worked example). The [appendix](#appendix-every-project-setting) lists the rest. The bridge builds and tests separate checkouts (for example the git worktrees of parallel agents, named with `tree`) at the same time, up to `KYKLOS_BRIDGE_PARALLEL_RUNS` runs at once, an environment variable of the host (1 to 8; when unset, the host's cores divided by 8, from 1 to 4); runs of the same checkout always wait for each other, and `KYKLOS_BRIDGE_PARALLEL_RUNS=1` runs one at a time. A tree outside the solution root must be a git worktree (made with `git worktree add`) of a repository the bridge serves, under one of its tree roots. The read-only `run_plan` verb says whether a run of a tree would start now, wait behind a run of the same checkout, or wait for a free slot, and the bridge page's Runs page shows the runs in flight and queued. An application started with `host_app_start` holds its checkout while it runs, so builds and tests of that checkout wait for it.
 
 ---
 
@@ -990,6 +1039,9 @@ To give the agent a credential it lacks, store it under a name of your choice, t
 | `KYKLOS_BRIDGE_STORY_SIZE_LIMIT` | Whether the bridge refuses to record another review round on a story that has grown past what an agent can read in full (`KYKLOS_BRIDGE_STORY_SIZE_MAX_NOTES` notes, or `KYKLOS_BRIDGE_STORY_SIZE_MAX_ROUNDS` recorded review rounds in its current slice). 'on', the default, refuses the review post, naming the counts and the way out: move the open items unchanged to a successor story and record the review there. 'off' turns the limit off. | `on` |
 | `KYKLOS_BRIDGE_STORY_SIZE_MAX_NOTES` | The note limit of the story-size limit: a story that already holds this many notes (system notes not counted) records no further review round. A whole number from 1 to 10000. | `40` |
 | `KYKLOS_BRIDGE_STORY_SIZE_MAX_ROUNDS` | The round limit of the story-size limit: a story whose current slice (the review rounds since the newest merge of the story's branch, or since it started) already holds this many recorded review rounds records no further one. A whole number from 1 to 100. | `5` |
+| `KYKLOS_BRIDGE_STORY_SPLIT_HINT` | Whether the bridge advises splitting a story that has grown large, before the story-size limit stops its review rounds. `on`, the default, adds one `Split hint:` line to `next_work` and `advreview_brief` for a story past `KYKLOS_BRIDGE_STORY_SPLIT_HINT_NOTES` notes or `KYKLOS_BRIDGE_STORY_SPLIT_HINT_SLICES` merged slices: move its unfinished items to a successor story with `story_residuals_split` and close it on what it delivered. The line is advice and refuses nothing. `off` turns it off. | `on` |
+| `KYKLOS_BRIDGE_STORY_SPLIT_HINT_NOTES` | The note threshold of the split hint: a story holding this many notes (system notes not counted) gets the hint. A whole number from 1 to 10000. | `25` |
+| `KYKLOS_BRIDGE_STORY_SPLIT_HINT_SLICES` | The merged-slice threshold of the split hint: a story with this many merged merge requests of its own branches gets the hint. A whole number from 1 to 100. | `3` |
 | `KYKLOS_BRIDGE_SHELL_COVERAGE_ROOTS` | The folders the project's shell coverage measures (the folders its coverage job runs bashcov from). A changed shell script inside them counts toward Test Discipline; one outside them is named but not counted. Empty, the default, means the whole repository. |  |
 | `KYKLOS_BRIDGE_ADVERSARIAL_AGENT_HARDENING` | Whether the bridge also guards against an agent that acts deliberately against the process: 'off', the default, changes nothing; 'on' makes the comment verbs refuse a note under a marker the bridge reserves for a story section, and makes a story's close refuse a proof row that cites a spec item the last proof draft found no evidence for. The launcher writes it into the bridge's story settings (Agile:Proof:AdversarialAgentHardening). Off by default: it guards against deliberate misuse, not against mistakes. | `off` |
 | `KYKLOS_BRIDGE_CI_COVERAGE_REPORTS` | CI coverage reports the Bridge folds into its content ledger: for the same commit, each named job's report is read from the commit's newest green pipeline, else its newest (only when the job succeeded), so a line only another platform runs counts as run. Empty, the default, merges nothing. |  |
@@ -1003,12 +1055,17 @@ To give the agent a credential it lacks, store it under a name of your choice, t
 | `KYKLOS_CONTRACT_PROOF_SUSPENDED` | When 1, new stories of this project get no Contract row in their Proof Discipline and Proof Table. 0, the default, gives every new story the row while `KYKLOS_CONTRACT_GRAPH_FILE` names a contract graph file; without a declared file no story gets it. A story that already has the row keeps it: only an owner can untick it there. See [the Contract dimension](PROOF_DIMENSION_CONTRACT.md). | `0` |
 | `KYKLOS_BRIDGE_SEQUENTIAL` | Run one test host at a time in run_tests and get_coverage, for suites that share a device or start many processes. | `0` |
 | `KYKLOS_BRIDGE_CAP_ADVISORY` | Add one advisory line to run_tests, build and get_coverage answers when the project sets no build-node cap of its own (RunConfiguration.MaxCpuCount in its .runsettings, -maxcpucount in a Directory.Build.rsp). Never changes a run; 0, false or off mutes it, and the default cap stays. | `1` |
+| `KYKLOS_BRIDGE_LOW_DISK_WARNING` | Warn when a drive the bridge builds on has less free space than KYKLOS_BRIDGE_LOW_DISK_MB: one information line in every verb answer, a state in the status endpoint and the launcher's bridge panel, and a doctor warning. Never blocks or refuses anything; off turns the warning off. | `on` |
+| `KYKLOS_BRIDGE_LOW_DISK_MB` | The free space, in MB, under which the bridge warns that a drive it builds on is low (the drive of the solution root and of each tree root). A whole number from 1 up; the default 2048 is 2 GB. | `2048` |
+| `KYKLOS_BRIDGE_LOW_DISK_INTERVAL_SECONDS` | How often, in seconds, the bridge measures the free space of the drives it builds on, in the background (at least 10). A verb reads the last measure and never waits on the disk. | `300` |
 | `KYKLOS_BRIDGE_RUN_PRIORITY` | Process priority of the bridge's build and test runs and everything they start (Windows job priority; a lowered priority elsewhere). below-normal keeps the host usable while a run is going; normal turns it off. | `below-normal` |
 | `KYKLOS_BRIDGE_GUI_AUTOLAUNCH` | Auto-open the bridge GUI in a browser when the listener binds; turn off on a headless host. | `1` |
 | `KYKLOS_BRIDGE_DOCTOR` | Switches the bridge's doctor: the checks of its Health page and of its doctor verb (the projects it serves, its tokens and their scopes, the agent's identity, the test runner, CI access and its tool families). On by default; off is the one opt-out, and a check then reports that nothing was checked. | `on` |
 | `KYKLOS_BRIDGE_MUTATION_LEVEL` | The mutation-testing level the bridge requests. |  |
 | `KYKLOS_PROOF_MUTATION_LEVEL` | The Mutation Level a new story's Proof Discipline starts with, when mutation testing is on for this project. Write one of none, basic, standard, advanced, complete (any case). Examples: "none" (the default, also when empty): a story needs no mutation report unless the owner sets a level on that story. "basic": every new story needs one quick mutation run before it closes; a good start for a library with security checks. "standard": every new story needs a more thorough run; for code where a missed check costs a lot. The owner can still change the level on each story. |  |
-| `KYKLOS_BRIDGE_RESOURCES` | Named host resources (e.g. a shared SQL database) each run holds through a host-wide lock. |  |
+| `KYKLOS_PROOF_DOCUMENTATION_KINDS` | The kinds of documentation a story's Proof Discipline can ask for, one tickable line each under Documentation. Empty, the default, uses the built-in seven kinds: Developer onboarding and User web documentation ticked; User manual, Configuration reference, Changelog and release notes, API reference and Operations runbook unticked. For each ticked kind, a proven Documentation row must cite a changed file of that kind, or state "Kind &lt;name&gt;: not affected, &lt;reason&gt;". The owner can tick or untick each kind on each story. Written as a list, not JSON: items separated by `;`, each `Name\|on\|pattern,pattern` (see [Documentation kinds](#documentation-kinds)). |  |
+| `KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK` | The per-kind documentation check, on by default: a proven Documentation row must show every documentation kind the story ticks. false switches it off for this project; the kind lines are still shown and the row is judged as without them. | `true` |
+| `KYKLOS_BRIDGE_RESOURCES` | Named host resources (e.g. a shared SQL database) each run, and each application started with `host_app_start` while it runs, holds through a host-wide lock. |  |
 | `KYKLOS_BRIDGE_COVERAGE_EXCLUDED_FIXTURES` | Test fixtures left out of coverage runs only (they run their code in another process, so no coverage can be captured from them); the normal test run still runs them. |  |
 | `KYKLOS_BRIDGE_NO_PARALLEL_LOCK` | A lock-file path that serialises bridge runs across sessions on one host. |  |
 | `KYKLOS_BRIDGE_NO_PARALLEL_LOCK_STALENESS_SECONDS` | How long before a held no-parallel lock is treated as stale; 0 disables the cutoff. | `120` |

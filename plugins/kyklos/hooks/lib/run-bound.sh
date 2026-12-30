@@ -25,8 +25,11 @@
 
 _TRB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_RUN_BOUND=""
-. "$_TRB_DIR/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-${REQUIRE_LIB_PROBLEM:-cannot load $_TRB_DIR/cmd-strip.sh: the file is missing or failed to load}}"  # _cmd_strip_heredocs: heredoc bodies are data
-. "$_TRB_DIR/shell-scan.sh" || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-${REQUIRE_LIB_PROBLEM:-cannot load $_TRB_DIR/shell-scan.sh: the file is missing or failed to load}}"  # shell_scan: the simple commands of the text, words unquoted
+declare -F require_lib_into >/dev/null || . "$_TRB_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_RUN_BOUND "$_TRB_DIR/cmd-strip.sh" _cmd_strip_heredocs 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-cannot load $_TRB_DIR/require-lib.sh: the file is missing or failed to load}"  # _cmd_strip_heredocs: heredoc bodies are data
+require_lib_into _KYKLOS_LOAD_PROBLEM_RUN_BOUND "$_TRB_DIR/shell-scan.sh" shell_scan 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_RUN_BOUND="${_KYKLOS_LOAD_PROBLEM_RUN_BOUND:-cannot load $_TRB_DIR/require-lib.sh: the file is missing or failed to load}"  # shell_scan: the simple commands of the text, words unquoted
 
 # shellcheck disable=SC2034  # read by the guard and the reaper that source this file
 readonly TRB_DEFAULT_LIMIT=60m

@@ -24,10 +24,13 @@
 # [CySec] CWE-636 "Not Failing Securely": every doubt answers "not current". [RiskMitigation RA-03]
 
 _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=bridge-mcp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/bridge-mcp.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE "$(dirname "${BASH_SOURCE[0]}")/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_served_root bridge_mcp_text 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE="${_KYKLOS_LOAD_PROBLEM_BRIDGE_BUILD_STATE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 # bridge_root_in <host-root> <dir> -> the ancestor of <dir> (or <dir> itself) that is the bridge's host root <host-root>
 # seen from here: the one whose trailing folder names match the host path's the longest (case ignored; the host is

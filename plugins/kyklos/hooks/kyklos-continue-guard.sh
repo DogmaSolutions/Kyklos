@@ -345,18 +345,24 @@ _CG_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # bridge's story_block verb (the story tool: `story block`), which records what it waits on as a `Blocked-On:` header
 # bullet. This guard only checks that bullet; the bridge alone reads the reference and lifts the block.
 _cg_blocker_check_enabled() { ! kyklos_control_off "${KYKLOS_BLOCKER_CHECK:-}"; }
+# _cg_story_rules -> rc 0 when the rulebook (a story's text patterns and links are in it) loaded whole; loaded here only
+# when it was not yet, and judged by its flags, never by the status of the load: an empty reader loads with status 0.
+_cg_story_rules() {
+    [ "${_kyklos_rulebook_whole:-}" = 1 ] && return 0
+    . "$_CG_HERE/lib/rulebook.sh" 2>/dev/null || return 1
+    [ "${_kyklos_rulebook_whole:-}" = 1 ] && [ "${_kyklos_rulebook_reader_whole:-}" = 1 ]
+}
 # _cg_blocker_recorded (an issue description on stdin) -> rc 0 when its header records a blocker: the bullet's value
 # starts with a reference the bridge writes (#<n>, !<n>, <project>#<n>, <project>!<n>, or an issue / merge request web
 # link), or is a user or external blocker as the bridge writes it (`user since <yyyy-MM-dd>: <link to the question>`,
 # `external since <yyyy-MM-dd>: <who or what>`). A hand-edited bullet that names neither is not a recorded blocker (the
-# story then counts as open work). A web link is read in every form GitLab serves (the path words come from the one
-# rulebook, KYKLOS_RULE_ITEM_LINK_WORDS); a rulebook that cannot be loaded leaves no recorded blocker, so the story
-# counts as open work (fail closed).
+# story then counts as open work). The bullet and the web links are read by the one rulebook
+# (KYKLOS_RULE_BLOCKED_ON_BULLET, KYKLOS_RULE_ITEM_LINK_WORDS: every form GitLab serves); a rulebook that cannot be
+# loaded leaves no recorded blocker, so the story counts as open work (fail closed).
 _cg_blocker_recorded() {
-    [ -n "${KYKLOS_RULE_ITEM_LINK_WORDS:-}" ] || . "$_CG_HERE/lib/rulebook.sh" 2>/dev/null || return 1
-    [ -n "${KYKLOS_RULE_ITEM_LINK_WORDS:-}" ] || return 1
-    local w="$KYKLOS_RULE_ITEM_LINK_WORDS"
-    tr -d '\r' | grep -Ec "^[[:space:]]*[-*][[:space:]]+\\*\\*Blocked-On:\\*\\*[[:space:]]*(([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^[:space:]]+/-/($w)/[0-9]+)([[:space:]]|\$)|user since [0-9]{4}-[0-9]{2}-[0-9]{2}: https?://[^[:space:]]+/-/($w)/[0-9]+#note_[0-9]+|external since [0-9]{4}-[0-9]{2}-[0-9]{2}: [^[:space:]])" >/dev/null
+    _cg_story_rules || return 1
+    local w="$KYKLOS_RULE_ITEM_LINK_WORDS" since="$KYKLOS_RULE_BLOCKED_SINCE"
+    tr -d '\r' | grep -Ec "${KYKLOS_RULE_BLOCKED_ON_BULLET}[[:space:]]*(([A-Za-z0-9._/-]*[#!][0-9]+|https?://[^[:space:]]+/-/($w)/[0-9]+)([[:space:]]|\$)|user ${since}https?://[^[:space:]]+/-/($w)/[0-9]+#note_[0-9]+|external ${since}[^[:space:]])" >/dev/null
 }
 
 # Default ON.
@@ -998,7 +1004,7 @@ _cg_partition() {
             skip:routed)      _sk_route="$_sk_route $id" ;;
             skip:parked)      _sk_park="$_sk_park $id" ;;
             skip:blocked)     _sk_block="$_sk_block $id"; _cg_blocked_checkable "$labels" && _CG_BLOCKED="$_CG_BLOCKED $id"
-                              case ",${labels}," in *,status::blocked-on-user,*) _CG_USERWAIT="$_CG_USERWAIT $id" ;; esac ;;
+                              _cg_story_rules && case ",${labels}," in *,"$KYKLOS_RULE_BLOCKED_ON_USER_LABEL",*) _CG_USERWAIT="$_CG_USERWAIT $id" ;; esac ;;
             skip:disposition) _sk_disp="$_sk_disp $id" ;;
         esac
     done
@@ -1204,8 +1210,8 @@ _CG_BLOCKED_SPLIT=0
 #   scope   -> _CG_SCOPE_PROJECTS holds the projects (possibly empty when only groups or SCOPE_ALL name the scope);
 #   config  -> no scope can be derived from the configuration, a DEFINITE answer: no setting names one, and either no
 #              bridge is configured for the session (bridge client exit 2) or the bridge ANSWERED that it serves no single
-#              story project (PROJECT-REQUIRED, PROJECT-NOT-SERVED, PROJECT-AMBIGUOUS, a bridge that serves no project
-#              list, or a project that holds no stories); a setting whose value is neither a GitLab id nor a path is one too;
+#              story project (PROJECT-REQUIRED, PROJECT-NOT-SERVED, PROJECT-AMBIGUOUS, PROJECT-LIST-MISSING for a bridge
+#              that serves no project list, or a project that holds no stories); a setting whose value is neither a GitLab id nor a path is one too;
 #   none    -> the stories are kept as files (STORY_BACKEND=fs|filesystem) and nothing names a tracker scope: the guard
 #              has no issue list to read, so it does not apply (logged; the doctor says the same);
 #   outage  -> the bridge could not be asked (unreachable, a timeout, an unreadable answer, another session's bridge, a
@@ -1282,11 +1288,12 @@ _cg_scope_resolve() {
     if [ -n "$code" ]; then
         local message
         message="$(printf '%s' "$text" | jq -r '.message // ""' 2>/dev/null | tr '\n"\\' '   ' | cut -c1-200)"
-        # The codes are the bridge's ProjectResolutionCodes. PROJECT-UNKNOWN means GitLab could not tell (an outage), except
-        # the answer of a bridge that serves no project list at all, which is its configuration. A code this guard does not
-        # know says nothing definite about the configuration, so it is never reported as a configuration error.
+        # The codes are the bridge's ProjectResolutionCodes. PROJECT-UNKNOWN means GitLab could not tell (an outage);
+        # PROJECT-LIST-MISSING is a bridge that serves no project list at all, which is its configuration. An older bridge
+        # answered that case with PROJECT-UNKNOWN and the words below, so they still count as configuration. A code this
+        # guard does not know says nothing definite about the configuration, so it is never reported as a configuration error.
         case "$code" in
-            PROJECT-REQUIRED|PROJECT-NOT-SERVED|PROJECT-AMBIGUOUS|PROJECT-NOT-JUDGEABLE) _CG_SCOPE_STATE=config ;;
+            PROJECT-REQUIRED|PROJECT-NOT-SERVED|PROJECT-AMBIGUOUS|PROJECT-NOT-JUDGEABLE|PROJECT-LIST-MISSING) _CG_SCOPE_STATE=config ;;
             PROJECT-UNKNOWN)
                 case "$message" in
                     *"serves no project list"*) _CG_SCOPE_STATE=config ;;

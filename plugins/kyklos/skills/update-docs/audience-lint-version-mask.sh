@@ -12,6 +12,9 @@
 # private address written there is a plausible mistake. Lines are kept one for one, so a hit still names its own line.
 
 # The dotted number of a version value.
+# AL_VERSION_MASK_WORD - every version mask expression below holds this word literally, so a file without it is never
+# changed by the masks (the engine's one-pass filter relies on it; test-audience-lint-one-pass.sh checks it).
+AL_VERSION_MASK_WORD='Version'
 AL_VERSION_NUMBER='[0-9]+(\.[0-9]+){1,3}'
 # The dependency-manifest keys, exact and case-sensitive: "assemblyVersion": "1.0.0.0", "fileVersion": "1.0.0.0".
 AL_VERSION_MASK_MANIFEST='("(assemblyVersion|fileVersion)"[[:space:]]*:[[:space:]]*")'"${AL_VERSION_NUMBER}"'(([-+][0-9A-Za-z.+-]*)?")'

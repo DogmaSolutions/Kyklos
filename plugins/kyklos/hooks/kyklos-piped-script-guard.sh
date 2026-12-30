@@ -36,9 +36,23 @@ fi
 _ps_download_words='(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloadfile|webclient)'
 INPUT="$(cat || true)"
 # [CySec] CWE-636 "Not Failing Securely": without jq the command cannot be read; one that names a download tool is
-# refused, naming jq.
+# refused, naming jq. Only whole words of the command field count (R33 B10): a download word inside another word
+# (firmware holds irm) or only in another field (the working folder) is no download. Every "command" string is read;
+# JSON's \n, \t, \r and \/ escapes become separators first, and an input with a \u escape or no command field at all is
+# matched whole, as before, so a field this reader cannot take apart is judged toward refusing. [RiskMitigation RA-01]
 if ! command -v jq >/dev/null 2>&1; then
-    if [[ "${INPUT,,}" =~ $_ps_download_words ]]; then
+    _ps_text="" _ps_rest="$INPUT"
+    _ps_field_re='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"(.*)$'
+    while [[ "$_ps_rest" =~ $_ps_field_re ]]; do
+        _ps_text+=" ${BASH_REMATCH[1]}"; _ps_rest="${BASH_REMATCH[3]}"
+    done
+    if [ -z "$_ps_text" ] || [[ "$_ps_text" == *'\u'* ]]; then
+        _ps_nojq_re="$_ps_download_words"; _ps_text="$INPUT"
+    else
+        _ps_text="${_ps_text//\\n/ }"; _ps_text="${_ps_text//\\t/ }"; _ps_text="${_ps_text//\\r/ }"; _ps_text="${_ps_text//\\\//\/}"
+        _ps_nojq_re="(^|[^a-z0-9_-])${_ps_download_words}([^a-z0-9_-]|$)"
+    fi
+    if [[ "${_ps_text,,}" =~ $_ps_nojq_re ]]; then
         printf '[kyklos] piped-script guard: REFUSED - jq (the JSON reader) is not installed, so this command, which names a download tool, cannot be checked. Restore jq in the container image.\n' >&2
         exit 2
     fi

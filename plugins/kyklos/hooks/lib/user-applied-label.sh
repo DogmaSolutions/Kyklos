@@ -22,13 +22,18 @@ _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL=""
 # by KYKLOS_ISSUES_TOKEN_ENV only as the logged fallback for a bridge without the verb (dereferenced in-place —
 # never on argv, never logged; [CySec] CWE-522). Test seam: KYKLOS_LABEL_EVENTS_TEST — a JSON object keyed "<project>#<iid>" ->
 # the events array, so the authorship logic is exercised WITHOUT a network round-trip.
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
-. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/coordination-read.sh: the file is missing or failed to load}}"  # coordination_read: the bridge reads the events with its own token
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-paged.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-paged.sh: the file is missing or failed to load}}"  # gitlab_paged_walk: the one rule for reading a whole list
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" gitlab_curl gitlab_token_present 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
+require_lib_into _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" coordination_read coordination_read_fallback 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # coordination_read: the bridge reads the events with its own token
+require_lib_into _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL "$(dirname "${BASH_SOURCE[0]}")/gitlab-paged.sh" gitlab_paged_walk 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # gitlab_paged_walk: the one rule for reading a whole list
 
 _ual_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=resolve-agent-identity.sh
-. "$_ual_here/resolve-agent-identity.sh" || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-${REQUIRE_LIB_PROBLEM:-cannot load $_ual_here/resolve-agent-identity.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL "$_ual_here/resolve-agent-identity.sh" resolve_agent_identity 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL="${_KYKLOS_LOAD_PROBLEM_USER_APPLIED_LABEL:-cannot load $_ual_here/require-lib.sh: the file is missing or failed to load}"
 
 # label_events "<project_id>" "<iid>" -> the issue's resource_label_events JSON array (empty string on any error /
 # when GitLab is not configured). Honors the KYKLOS_LABEL_EVENTS_TEST seam.

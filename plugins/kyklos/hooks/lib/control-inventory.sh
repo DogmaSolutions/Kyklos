@@ -20,8 +20,10 @@
 
 _CI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY=""
+declare -F require_lib_into >/dev/null || . "$_CI_LIB_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/control-switch.sh
-. "$_CI_LIB_DIR/control-switch.sh" || _KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY="${_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY:-${REQUIRE_LIB_PROBLEM:-cannot load $_CI_LIB_DIR/control-switch.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY "$_CI_LIB_DIR/control-switch.sh" kyklos_control_off kyklos_switch_explicit_on 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY="${_KYKLOS_LOAD_PROBLEM_CONTROL_INVENTORY:-cannot load $_CI_LIB_DIR/require-lib.sh: the file is missing or failed to load}"
 
 declare -gA _CONTROL_INVENTORY_DEFAULTS=()
 CONTROL_INVENTORY_CONTROLS=""

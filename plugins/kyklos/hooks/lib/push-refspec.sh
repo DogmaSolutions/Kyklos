@@ -17,8 +17,10 @@ _PR_PRINTERS=' echo printf true false : cat grep '
 # Directory of THIS lib, so the co-located `awk -f` program resolves whether the file is sourced or run.
 _PR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC=""
+declare -F require_lib_into >/dev/null || . "$_PR_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=git-cmd-detect.sh
-. "$_PR_DIR/git-cmd-detect.sh" || _KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC="${_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC:-${REQUIRE_LIB_PROBLEM:-cannot load $_PR_DIR/git-cmd-detect.sh: the file is missing or failed to load}}"  # _gtd_drop_message_text: heredoc bodies + message text are data, not the push
+require_lib_into _KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC "$_PR_DIR/git-cmd-detect.sh" _gtd_drop_message_text 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC="${_KYKLOS_LOAD_PROBLEM_PUSH_REFSPEC:-cannot load $_PR_DIR/require-lib.sh: the file is missing or failed to load}"  # _gtd_drop_message_text: heredoc bodies + message text are data, not the push
 
 # push_positionals <push-cmd> — emit the positional args (remote, then refspec(s)) one per line, in order, after
 # the `push` subcommand, skipping options and any value they consume. Word-split on whitespace (git remotes/

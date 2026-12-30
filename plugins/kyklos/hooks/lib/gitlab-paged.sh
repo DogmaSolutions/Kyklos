@@ -30,8 +30,10 @@
 # [RiskMitigation RA-01] every page is read, or the reader says it could not and the caller refuses to judge.
 
 _KYKLOS_LOAD_PROBLEM_GITLAB_PAGED=""
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_GITLAB_PAGED="${_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
+require_lib_into _KYKLOS_LOAD_PROBLEM_GITLAB_PAGED "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_read json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_GITLAB_PAGED="${_KYKLOS_LOAD_PROBLEM_GITLAB_PAGED:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
 GITLAB_PAGE_SIZE=100
 
 # gitlab_page_cap -> the page cap in force: GITLAB_PAGE_CAP when it is a positive number, else 50. It bounds the reads

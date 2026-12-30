@@ -258,6 +258,14 @@ When the tracker answers no note id, the note is found by its text; when the blo
 
 **What to do:** fix the named cause (for example the question's issue could not be read on the tracker) and ask again. A note that could not be retired either (or could not be found) is named with the `story_ask_retire` call that retires it; until then the doctor's `stories.ask-drift` check reports it.
 
+## Story write refused: another write or edit of the same story
+
+**Message:** `Nothing was written: story #<n> of project <p> is being written by another call, which held it for more than <s> seconds ...`, `Nothing was written: story #<n> could not be read afresh before the write ...`, or `Story #<n> was not saved: it was changed on the tracker while this call ran, on the same lines this call changes or next to them ...`. When the call had already saved something before it stopped, the first two start with `The call stopped here, and what it saved before this point stays:` instead.
+
+**Why:** two writes to one story never drop each other's change. Every Bridge verb that changes a story holds the story's lock from its read to its last write, so a second write waits and then reads the story as the first one left it. A wait longer than five minutes is refused, as is a read that fails inside the write. A person's edit in the tracker is not held back by the lock: right before it writes, the Bridge reads the issue again and keeps an edit on other lines together with its own change; an edit of the same or neighbouring lines refuses the write instead of overwriting it. Labels, the title and the open or closed state a person changed meanwhile are kept too: the write carries only its own changes of them.
+
+**What to do:** read the story again (the other change is in it, and so is anything the command saved before it stopped) and run the command again. If a write stays refused for the lock, find the call still writing that story (a long `story close`, for example) and let it end.
+
 ## Doctor: stories.ask-drift
 
 **Message:** `stories.ask-drift: <n> items disagree between what waits on the owner and the asks to the owner: ...`, in the full doctor report and in the report at session start.
@@ -281,7 +289,10 @@ When the tracker answers no note id, the note is found by its text; when the blo
 A triage list collects a release's findings until they are grouped by class. The fix for a finding belongs to a story
 for its class, never to the list, so the commit guard refuses a new commit that cites a triage list in its `Refs:`
 trailer, or that is made on a story branch (`feature/story-<n>-...`) whose number is a triage list. The bridge decides
-what a triage list is (its read-only verb `triage_item`); the plugin keeps no copy of that rule. Only new commits are
+what a triage list is (its read-only verb `triage_item`); the plugin keeps no copy of that rule. An item is a triage
+list when it carries the label `triage` (or `kind::triage`); its title is never read, so a story whose title starts
+"Triage for" stays a story. `story_new` labels an item whose title starts "Triage for" as a triage list when it creates
+it, and a residuals split refuses a new title that starts that way. Only new commits are
 judged: a commit already in a branch's history never stops a push, an arm, a settle or a story close.
 
 | You see | Cause | Fix (agent) |
@@ -315,7 +326,7 @@ A read counts only when it covers the **whole file** of **exactly that path**. A
 
 ## Broken install
 
-**You see:** `BLOCKED (<hook name>): the JSON reader hooks/lib/json-answer.sh did not load (broken install) ...`, or `BLOCKED (<hook name>): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh) did not load whole (broken install: a file is missing, empty or cut short) ...`. Until the plugin is repaired, the agent's commands and edits are refused; reading files still works. The end of a turn is never held: the continue guard, the story-ask guard and the proof guard let the stop through and show `[kyklos] <hook name>: <file> did not load (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container.`
+**You see:** `BLOCKED (<hook name>): the JSON reader hooks/lib/json-answer.sh did not load (broken install) ...`, or `BLOCKED (<hook name>): the rulebook (hooks/lib/rulebook.sh, or its data hooks/lib/rulebook.generated.sh or hooks/lib/story-grammar.generated.sh) did not load whole (broken install: a file is missing, empty or cut short) ...`. Until the plugin is repaired, the agent's commands and edits are refused; reading files still works. The end of a turn is never held: the continue guard, the story-ask guard and the proof guard let the stop through and show `[kyklos] <hook name>: <file> did not load (broken install), so this stop was not checked and passes. Reinstall the plugin or relaunch the container.`
 
 A guard that loads its files through the shared guard prologue says it in one form: `BLOCKED (broken kyklos install): the Kyklos install is broken, so <guard> cannot run its check: cannot load <file> ...` on a command. At the end of a turn, on a prompt or at session start, the same guard does not stop the session: it lets the event through and shows `[kyklos] broken kyklos install: ... was let through UNCHECKED, so the session can go on; tell the owner`. Either text names the missing file. The guard that keeps work off the protected branches still lets an edit of a file outside any git repository through (the scratchpad, the agent's memory), so a damaged file outside a repository can be repaired in place; until the install is repaired it refuses every command, wherever it runs, and every edit inside a git repository.
 

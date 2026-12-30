@@ -30,8 +30,10 @@
 
 _RF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_REPO_FACTS=""
+declare -F require_lib_into >/dev/null || . "$_RF_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=/dev/null
-. "$_RF_DIR/repo-role.sh" || _KYKLOS_LOAD_PROBLEM_REPO_FACTS="${_KYKLOS_LOAD_PROBLEM_REPO_FACTS:-${REQUIRE_LIB_PROBLEM:-cannot load $_RF_DIR/repo-role.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_REPO_FACTS "$_RF_DIR/repo-role.sh" _rr_getkey 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_REPO_FACTS="${_KYKLOS_LOAD_PROBLEM_REPO_FACTS:-cannot load $_RF_DIR/require-lib.sh: the file is missing or failed to load}"
 
 REPO_FACTS_TTL_SECONDS="${REPO_FACTS_TTL_SECONDS:-60}"
 

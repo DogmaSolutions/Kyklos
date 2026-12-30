@@ -78,7 +78,7 @@ replacing the text does not switch the hook off.
 <!-- kyklos:rule tier1.never-rm-critical-path hook=kyklos-rm-critical-path-guard off=KYKLOS_RM_CRITICAL_PATH_GUARD=off -->
 - **Never rm a critical path.** One literal, full path per `rm`: never `/`, a root child, `~`, `.`/`..`, a glob, an
   unguarded variable (use `"${D:?}/name"`) or a substitution's output; a worktree goes with `git worktree remove
-  --force <path>` (`kyklos-rm-critical-path-guard`).
+  --force <path>`, or `worktree remove --force <path>` if `worktree add` made it (`kyklos-rm-critical-path-guard`).
 <!-- kyklos:rule tier1.commit-after-each-change -->
 - **Commit after every feature/fix,** with its docs in the same commit.
 <!-- kyklos:rule tier1.durable-knowledge-in-repo hook=kyklos-infra-persistence-guard off=none -->
@@ -274,7 +274,10 @@ The order of the work; each step points at its rule, skill or KyklosBridge verb 
    Deployment, Review; keep the `## Tasks` checklist current; `story block` only when no task can be worked.
 6. **Build on a story branch.** `feature/story-<n>-<slug>` in the repository holding the source; check each consumer of
    a shared thing you change; never skip the checks (no `--no-verify`).
-7. **Test through the bridge, after every edit.** `build` and `run_tests` (skill `running-tests`), never a bare `dotnet`
+7. **Test through the bridge, in two loops.** **Inner loop, per requirement:** its test red, the code, its test green,
+   running only that test (a filtered or `projects` run, or the container). **Outer loop, once per slice:** one
+   whole-solution build, one host run of the projects `test_facts` names, one coverage measurement, one review, one
+   pipeline. `build` and `run_tests` (skill `running-tests`), never a bare `dotnet`
    where the bridge is the build channel; paths are host paths; one run of yours at a time. Beside other agents on one
    repository, build and test in your own git worktree named with `tree`: runs of separate checkouts share the host, runs
    of one checkout wait for each other, and `run_plan` says before a long run whether it would wait. Test the scoped

@@ -32,8 +32,11 @@ _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY=""
 # referenced by the NAME of its env var (KYKLOS_ISSUES_TOKEN_ENV) and dereferenced in-place for the single /user
 # call — never on argv, never logged, never written to disk. [CySec] Mitigates CWE-290 "Authentication Bypass by Spoofing": the identity is bound to the
 # token (unforgeable), not an agent-writable env var. bash + curl + jq only.
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
-. "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/coordination-read.sh: the file is missing or failed to load}}"  # coordination_read: the bridge answers with its own token
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" gitlab_curl gitlab_token_present 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # gitlab_curl / gitlab_token_present: the token never leaves the helper
+require_lib_into _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY "$(dirname "${BASH_SOURCE[0]}")/coordination-read.sh" coordination_read coordination_read_fallback 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY="${_KYKLOS_LOAD_PROBLEM_RESOLVE_AGENT_IDENTITY:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # coordination_read: the bridge answers with its own token
 
 resolve_agent_identity() {
     # 1) cache — the cache file is AGENT-WRITABLE, so it is a performance artifact, never an authority: honor it

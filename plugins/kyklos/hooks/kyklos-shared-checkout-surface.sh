@@ -178,7 +178,7 @@ done < <(shared_checkout_candidates)
 - (${skipped} more location(s) not checked: too slow, the ${BUDGET}s scan budget or a git timeout ran out)"
 [ -n "$report" ] || exit 0
 msg="[kyklos] WARNING: work left behind in a checkout:${report}
-Leftover edits in a shared checkout belong to no story: later sessions misread them and a later pull turns them into merge conflicts. For each repo, either COMMIT them to their story branch, MOVE the work to a git worktree (git worktree add), or DISCARD them (after saving anything needed, e.g. git stash / a named branch). An empty leftover branch should be deleted. Opt-out: KYKLOS_SHARED_CHECKOUT_WARN=off."
+Leftover edits in a shared checkout belong to no story: later sessions misread them and a later pull turns them into merge conflicts. For each repo, either COMMIT them to their story branch, MOVE the work to a git worktree (worktree add), or DISCARD them (after saving anything needed, e.g. git stash / a named branch). An empty leftover branch should be deleted. Opt-out: KYKLOS_SHARED_CHECKOUT_WARN=off."
 
 if [ "$MODE" = "session-start" ]; then
     jq -nc --arg m "$msg" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$m}}' 2>/dev/null || true

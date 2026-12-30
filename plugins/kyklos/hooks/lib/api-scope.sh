@@ -24,9 +24,12 @@
 #                                      switch set in a bridge session) | 2 error (api-capable token readable while host-only)
 
 _KYKLOS_LOAD_PROBLEM_API_SCOPE=""
-. "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/gitlab-curl.sh: the file is missing or failed to load}}"
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
+require_lib_into _KYKLOS_LOAD_PROBLEM_API_SCOPE "$(dirname "${BASH_SOURCE[0]}")/gitlab-curl.sh" gitlab_curl gitlab_token_present 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=/dev/null
-. "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh" || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/rulebook.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_API_SCOPE "$(dirname "${BASH_SOURCE[0]}")/rulebook.sh" kyklos_rule_word_in 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_API_SCOPE="${_KYKLOS_LOAD_PROBLEM_API_SCOPE:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"
 
 # Variables that hold the container's own plumbing, never a GitLab token the agent should be judged on.
 # Also skipped: settings that hold the NAME of a token (*_TOKEN_ENV, *_TOKEN_NAME), not a token.

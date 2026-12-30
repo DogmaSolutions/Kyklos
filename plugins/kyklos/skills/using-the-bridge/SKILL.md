@@ -42,7 +42,7 @@ skill says only which tool to reach for:
 | the `story_*`, `proof_*`, `advreview_*`, `coordination_*`, `epic_*` verbs | Called for you by the `story`, `advreview` and `agent-msg` tools; see their skills. |
 
 **From the shell: the `bridge` command.** The read-only verbs (status, logs, failures, jobs, diagnostics, coverage
-scoring, and, when the bridge has them, the story and CI reads) are also reachable from a shell or a script, with no
+scoring, and, when the bridge has them, the story and CI reads and the story tool's page read `story_read`) are also reachable from a shell or a script, with no
 GitLab token (a script or hook outside the agent's shell finds `bridge` in a container built from the launcher's
 image; elsewhere it calls the plugin's `bin/bridge` by full path, see the plugin README "Commands on PATH"): `bridge` lists the ones this bridge offers, `bridge <verb> '<json-arguments>'` calls one and prints its
 answer (`bridge --json ...` prints the whole result instead; exit 0; 1 = refused or the verb reported an error;
@@ -102,15 +102,24 @@ the host up to the bridge's run slots; runs of one checkout, and runs of one sto
 any session that forks:
 
 - **Build and test a fork's own worktree through the bridge, naming it with `tree`.** Without `tree` the bridge
-  builds and tests its own solution root. A worktree of the repository the bridge serves, made with `git worktree
-  add` where the host can reach it (under the solution root, or under an operator tree root), is named with
+  builds and tests its own solution root. A worktree of the repository the bridge serves, made with `worktree add`
+  where the host can reach it (under the solution root, or under an operator tree root), is named with
   `tree=<its host path>` (or its path relative to the solution root); the bridge then runs there, beside the runs of
   other checkouts. A worktree the host cannot reach (such as a container scratchpad) is refused, never silently
   replaced by the shared code: verify that change through CI on its own branch. `run_plan` says before a long run
   whether it would start now or wait, and for whom.
+- **Make the worktree with `worktree add`, not a bare `git worktree add`.** git writes the worktree's records (its
+  `.git` file and the back-link in `.git/worktrees/<name>/gitdir`) as absolute paths, so a worktree made in the
+  container names container paths the host cannot open, and the bridge refuses it. `worktree add <git worktree add
+  arguments>`, run from the repository, writes both records relative and locks the worktree (an older git would
+  otherwise prune it); `worktree fix <path>` repairs a worktree made with plain git, and `worktree remove [--force]
+  <path>` removes one. A worktree on another filesystem than the main checkout (outside a host mount whose checkout
+  keeps `core.symlinks=false`) also gets real links for the repository's tracked links, through its own config, the
+  way a clone has them; this needs `extensions.worktreeConfig`, and without it the command says so and leaves them
+  as plain files.
 - **The parent owns bridge-wide operations.** `cleanup`, `kill_process`, `restart` and `stop` act on every
   session sharing the bridge and can wreck a run another session has in progress. A fork never calls them.
-- **One worktree per fork; never switch a shared checkout.** A fork creates its own `git worktree` and removes it
+- **One worktree per fork; never switch a shared checkout.** A fork creates its own worktree and removes it
   when done. It never changes the branch of a shared checkout, and never leaves uncommitted edits in one: other
   sessions read that tree, and the story close gates grade its diff.
 - **Pass standing directives into every fork prompt.** A fork does not see the parent's conversation, so repeat
@@ -127,8 +136,9 @@ Paste this into the prompt of any fork or subagent that will build, test, or clo
 
 ```
 Shared-state rules for this fork:
-- Work in your OWN git worktree (git worktree add ...); never switch a shared checkout's branch and never
-  leave uncommitted edits in a shared checkout. Remove your worktree when done.
+- Work in your OWN git worktree (worktree add <path> -b <branch>, never a bare git worktree add); never switch
+  a shared checkout's branch and never leave uncommitted edits in a shared checkout. Remove your worktree when
+  done (worktree remove <path>).
 - Build and test your change through the bridge with tree=<your worktree's host path>; a worktree the host
   cannot reach is refused, so verify that one through CI on your own branch instead.
 - NEVER call the bridge's cleanup, kill_process, restart or stop: they affect every session. Leave them to
@@ -144,7 +154,9 @@ When a project's launcher serves secrets through the bridge, the values are not 
 `KYKLOS_BRIDGE_SECRETS` lists the names the bridge serves. Read a value inside the ONE command that uses it, and
 hand a header to curl on its stdin so it never appears in the process list:
 `printf 'header = "PRIVATE-TOKEN: %s"\n' "$(bridge-secret NAME)" | curl -K - ...`. `bridge-secret` asks the bridge
-first and falls back to an environment variable of the same name, so the same command works in every project. Never
+first and falls back to an environment variable of the same name, so the same command works in every project; in a
+bridge session the launcher named, that fallback holds only in the secrets modes `env` (the default, also when the
+mode is not set) and `both`, and in mode `bridge` the bridge is the only source (a value forwarded at launch may be stale). Never
 echo a value, store it in a file or variable that outlives the command, put it in a message, or run a command that
 handles one with shell tracing (`bash -x`, `set -x`): a trace prints every expanded value. In hooks and skills, call
 GitLab through `gitlab_curl NAME <curl args>` (`hooks/lib/gitlab-curl.sh`), which takes the setting's NAME, switches

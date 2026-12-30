@@ -48,12 +48,16 @@
 
 _AF_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_ASK_FIRST=""
+declare -F require_lib_into >/dev/null || . "$_AF_LIB_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/control-inventory.sh
-. "$_AF_LIB_DIR/control-inventory.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/control-inventory.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_ASK_FIRST "$_AF_LIB_DIR/control-inventory.sh" control_inventory_loosens control_inventory_names_regex 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-cannot load $_AF_LIB_DIR/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=lib/cmd-strip.sh
-. "$_AF_LIB_DIR/cmd-strip.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/cmd-strip.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_ASK_FIRST "$_AF_LIB_DIR/cmd-strip.sh" _cmd_strip_heredocs cmd_strip 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-cannot load $_AF_LIB_DIR/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=lib/standards-env.sh
-. "$_AF_LIB_DIR/standards-env.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-${REQUIRE_LIB_PROBLEM:-cannot load $_AF_LIB_DIR/standards-env.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_ASK_FIRST "$_AF_LIB_DIR/standards-env.sh" standards_env_value 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_ASK_FIRST="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST:-cannot load $_AF_LIB_DIR/require-lib.sh: the file is missing or failed to load}"
 
 # The settings files a write to which is read for control assignments (ERE, matched in the command text).
 ASK_FIRST_TARGET_RE='(standards\.env([^.A-Za-z0-9_]|$)|\.claude/settings[A-Za-z0-9_.-]*\.json|\.bashrc|\.bash_profile|(^|[^A-Za-z0-9_])\.profile|\.zshrc|\.zshenv|\.envrc|/etc/environment)'

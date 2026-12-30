@@ -39,8 +39,10 @@
 
 _AFS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT=""
+declare -F require_lib_into >/dev/null || . "$_AFS_LIB_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/standards-env.sh
-. "$_AFS_LIB_DIR/standards-env.sh" || _KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT:-${REQUIRE_LIB_PROBLEM:-cannot load $_AFS_LIB_DIR/standards-env.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT "$_AFS_LIB_DIR/standards-env.sh" standards_env_value 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT="${_KYKLOS_LOAD_PROBLEM_ASK_FIRST_SNAPSHOT:-cannot load $_AFS_LIB_DIR/require-lib.sh: the file is missing or failed to load}"
 
 _afs_root() { printf '%s/ask-first/baseline' "${KYKLOS_STATE_DIR:-/tmp/kyklos-state}"; }
 

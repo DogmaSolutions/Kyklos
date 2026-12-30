@@ -2,10 +2,13 @@
 _KYKLOS_LOAD_PROBLEM_MERGED_RESULT=""
 # merged-result.sh - the one rule for "may a branch behind its target arm auto-merge or be merged through the API".
 # Source it; it defines functions only.
+declare -F require_lib_into >/dev/null || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/branch-trunk.sh" || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/branch-trunk.sh: the file is missing or failed to load}}"  # branch_trunk_kind / branch_trunk_integration
+require_lib_into _KYKLOS_LOAD_PROBLEM_MERGED_RESULT "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/branch-trunk.sh" branch_trunk_integration branch_trunk_kind 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # branch_trunk_kind / branch_trunk_integration
 # shellcheck source=/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/control-switch.sh: the file is missing or failed to load}}"  # kyklos_control_off: the one switch reader
+require_lib_into _KYKLOS_LOAD_PROBLEM_MERGED_RESULT "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" kyklos_control_off 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_MERGED_RESULT="${_KYKLOS_LOAD_PROBLEM_MERGED_RESULT:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # kyklos_control_off: the one switch reader
 #
 # GitLab CE has no merged-results pipelines: a merge request pipeline tests the branch head, not the merge into the
 # current target. A branch that contains the target's current head lands exactly what its pipeline tested. A branch
@@ -41,8 +44,8 @@ _KYKLOS_LOAD_PROBLEM_MERGED_RESULT=""
 #            *.gitlab-ci.yml, a root ci/ folder, any .gitlab/ folder), the MSBuild and NuGet configuration, project
 #            and solution files, the SDK and tool pins (global.json, dotnet-tools.json, any .config/ folder), analyzer
 #            and test-run settings, .editorconfig and .gitattributes; the root ci/ folder's balance-only data (the
-#            Windows, shell and launcher test shard weights, ci/windows-test-weights.tsv, ci/sh-test-weights.tsv and
-#            ci/launcher-test-weights.tsv, each with its own readers rd, rds and rdl) is not: a stale weight only makes a shard slower,
+#            Windows and launcher test shard weights, ci/windows-test-weights.tsv and ci/launcher-test-weights.tsv, each
+#            with its own readers rd and rdl; the shell tests keep no shared table, each suite carries its weight) is not: a stale weight only makes a shard slower,
 #            unless the branch changed a file that reads the weights (rd below; the planner, its suites, the run
 #            settings, the CI file with its shard settings, every reader ci/data-file-checks.tsv lists for them): that
 #            branch was tested against the old weights, so for it they are build-wide again (note reads the branch).
@@ -62,10 +65,7 @@ _KYKLOS_LOAD_PROBLEM_MERGED_RESULT=""
 _MERGED_RESULT_AWK_LIB='
 function key(s) { s = tolower(s); gsub(/[\200-\377]/, "", s); return s }
 function rd(p) {
-    return key(p) ~ /^(\.gitlab-ci\.yml|kyklos\.runsettings|ci\/windows-test-shards\.py|ci\/linux-test-shard\.sh|ci\/refresh-windows-test-weights\.sh|ci\/windows-test-oversize\.tsv|ci\/tests\/test-windows-shard-plan\.sh|ci\/tests\/test-windows-test-shards\.sh|ci\/tests\/test-linux-test-shard\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|bridge\/tests\/kyklosbridge\.tests\/repositorytestshardstests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
-}
-function rds(p) {
-    return key(p) ~ /^(\.gitlab-ci\.yml|ci\/sh-test-shards\.sh|ci\/tests\/test-sh-test-shards\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
+    return key(p) ~ /^(\.gitlab-ci\.yml|kyklos\.runsettings|ci\/windows-test-shards\.py|ci\/linux-test-shard\.sh|ci\/refresh-windows-test-weights\.sh|ci\/windows-test-oversize\.tsv|ci\/tests\/test-windows-shard-plan\.sh|ci\/tests\/test-windows-test-shards\.sh|ci\/tests\/test-linux-test-shard\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|bridge\/tests\/kyklosbridge\.tests\/repositorytestshardstests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh|ci\/refresh-test-weights-mr\.sh|ci\/weights-tables-frozen\.sh|ci\/tests\/test-refresh-test-weights-mr\.sh|ci\/tests\/test-weights-tables-frozen\.sh)$/
 }
 function rdl(p) {
     return key(p) ~ /^(\.gitlab-ci\.yml|ci\/windows-test-shards\.py|ci\/tests\/test-launcher-test-shards\.sh|ci\/tests\/test-windows-shard-plan\.sh|bridge\/src\/dogmasolutions\.continuousintegration\/mergedresult\.cs|bridge\/tests\/dogmasolutions\.continuousintegration\.tests\/mergedresulttests\.cs|plugins\/kyklos\/hooks\/lib\/merged-result\.sh|plugins\/kyklos\/hooks\/tests\/test-merged-result\.sh)$/
@@ -81,7 +81,6 @@ function rci(p,   k) { k = key(p); return k ~ /^(\.gitlab-ci\.yml$|\.gitlab\/|ci
 function note(p) {
     if (p == "") return
     if (rd(p)) reads = 1
-    if (rds(p)) readss = 1
     if (rdl(p)) readsl = 1
     if (ro(p)) readso = 1
     if (rci(p)) readsci = 1
@@ -92,7 +91,7 @@ function bw(p,   l, b) {
     # suites judge (readsci). Like the data files, it is exempt from the root ci/ rule alone: a name, extension or folder
     # rule below still makes it build-wide (MergedResult.IsBuildWide in the bridge decides the same).
     if (l ~ /^ci\// && (l !~ /^ci\/tests\// || readsci) \
-        && (l != "ci/windows-test-weights.tsv" || reads) && (l != "ci/sh-test-weights.tsv" || readss) \
+        && (l != "ci/windows-test-weights.tsv" || reads) \
         && (l != "ci/launcher-test-weights.tsv" || readsl) && (l != "ci/public-face-owners.txt" || readso)) return 1
     if (l ~ /(^|\/)\.gitlab\// || l ~ /(^|\/)\.config\//) return 1
     if (b ~ /^(global\.json|dotnet-tools\.json|nuget\.config|packages\.lock\.json|directory\.build\.rsp|\.editorconfig|\.gitattributes)$/) return 1
@@ -197,7 +196,6 @@ merged_result_decide() {
 # change different rows of one table do not change each other's tested behaviour. MergedResult.WeightTables in the
 # bridge is the same list.
 MERGED_RESULT_WEIGHT_TABLES='ci/windows-test-weights.tsv
-ci/sh-test-weights.tsv
 ci/launcher-test-weights.tsv'
 
 # merged_result_row_keys -> reads a unified diff of one weights table on stdin and prints the rows it changes, one key

@@ -211,6 +211,11 @@ _rmc_git_config_commands() {
 # their arguments is not the rm command.
 readonly RMC_NOT_A_RUNNER=' echo printf cat grep egrep fgrep rg ag sed awk gawk less more head tail wc sort uniq tr cut man info which type whatis apropos help jq yq test [ [[ true false : git docker podman nerdctl buildah kubectl helm npm yarn pnpm svn hg gh glab cargo conda pip pip3 brew dvc dotnet aws gcloud az gsutil rclone mc s3cmd story agent-msg docker-compose podman-compose terraform tofu pm2 lxc incus ctr crictl nvm rustup bundle composer poetry kustomize sops '
 
+# Options known to take a pattern or name as their value, where that value may be the word rm (tar --exclude rm,
+# pytest -k rm): an rm word right after one of them is the option's value, not a command. After any other option an rm
+# word is judged as the command a wrapper runs (ltrace -f rm, valgrind -q rm, tini -s rm), as before.
+readonly RMC_VALUE_OPTION_RE='^(--exclude|--exclude-dir|-k)$'
+
 # _rmc_embedded_rm <depth> <command> <arg>... - the class fix for wrappers the guard does not name (taskset, chrt,
 # unshare, runuser, nsenter, chroot, ...): an unknown command that runs its arguments as a command is judged from its
 # rm or rmdir word on, as it would run it. The command is read as such a wrapper only when every word before the rm
@@ -228,8 +233,18 @@ _rmc_embedded_rm() {
         w="${rest[r]}"
         if [[ "$w" =~ ^((/usr)?/bin/)?(rm|rmdir)$ ]]; then
             (( r == 0 )) && return 0   # rm as the first argument: the command's own subcommand
+            # Right after an option known to take a value (RMC_VALUE_OPTION_RE), rm is that value, not a command.
+            # [RiskMitigation RA-01] Only the options named there relax so; after any other option the rm is judged,
+            # and the suite holds a refused case for each wrapper (ltrace -f, valgrind -q, gdb -q --args, tini -s).
+            [[ "$prev" =~ $RMC_VALUE_OPTION_RE ]] && return 0
             _rmc_simple "$depth" "${rest[@]:r}"
             [ -n "$RMC_REASON" ] && RMC_REASON+=" (the word '$w' after '$cmd' was read as the command $cmd runs; if it is a subcommand of $cmd, guard the variable all the same)"
+            return 0
+        fi
+        # A shell after the wrapper's options runs its -c script (unshare -m bash -c '...', nsenter -t 1 sh -c '...').
+        if [[ "$w" =~ ^((/usr)?/bin/)?(bash|sh|zsh|dash|ksh)$ ]]; then
+            _rmc_simple "$depth" "${rest[@]:r}"
+            [ -n "$RMC_REASON" ] && RMC_REASON+=" (the shell '$w' after '$cmd' was read as the command $cmd runs)"
             return 0
         fi
         if [[ "$w" == -* ]] || [[ "$w" =~ ^[0-9][0-9.,:]*$|^0[xX][0-9a-fA-F]+$ ]] || [[ "$w" == */* ]] || [[ "$w" == [.~]* ]] \
@@ -427,12 +442,13 @@ _rmc_unguarded_variable() {
 }
 
 # rm_critical_mentions_rm <text> -> rc 0 when the text may hold an rm or rmdir word (the cheap pre-filter of the full
-# scan). Quotes and backslashes are dropped first and no word boundary is required before the name, so a name split by
-# quotes (r''m), glued to an option (env -Srm) or to a variable (rm${IFS}x) is still judged by the full scan; the filter
-# only ever lets more text through, never less.
+# scan). Quotes and backslashes are dropped first, so a name split by quotes (r''m) is whole again. The name must end a
+# shell word, and start one: at the text's start, after a separator, a path slash, an assignment's = or a brace, or
+# glued after an option's letters (env -Srm, rm${IFS}x). Text where rm only ends another word (perform, confirm) never
+# reaches the full scan, so a long ordinary command costs one regex.
 rm_critical_mentions_rm() {
     local LC_ALL=C bare="${1//[\'\"\\]/}"
-    [[ "$bare" =~ (rm|rmdir)([^A-Za-z0-9_.-]|$) ]]
+    [[ "$bare" =~ (^|[^A-Za-z0-9_.-]|-[A-Za-z]+)(rm|rmdir)([^A-Za-z0-9_.-]|$) ]]
 }
 
 # [CySec] Refuses deletion of critical filesystem paths named by agent-supplied command text (CWE-73, external control

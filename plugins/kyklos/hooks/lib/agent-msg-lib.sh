@@ -20,14 +20,18 @@ set -uo pipefail
 
 AM_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB=""
+declare -F require_lib_into >/dev/null || . "$AM_HERE/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=/dev/null
-. "$AM_HERE/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/bridge-mcp.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB "$AM_HERE/bridge-mcp.sh" bridge_mcp_call bridge_mcp_is_error bridge_mcp_text 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-cannot load $AM_HERE/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=/dev/null
-. "$AM_HERE/inbound-issues-fetch.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/inbound-issues-fetch.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB "$AM_HERE/inbound-issues-fetch.sh" inbound_issues_collect 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-cannot load $AM_HERE/require-lib.sh: the file is missing or failed to load}"
 # the shared kyklos-version resolver: every coordination issue we create or change is stamped with the acting
 # `kyklos:version::<v>` label (the bridge applies it). Safe to double-source (guarded internally).
 # shellcheck source=/dev/null
-. "$AM_HERE/kyklos-version.sh" || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-${REQUIRE_LIB_PROBLEM:-cannot load $AM_HERE/kyklos-version.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB "$AM_HERE/kyklos-version.sh" kyklos_version_label 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB="${_KYKLOS_LOAD_PROBLEM_AGENT_MSG_LIB:-cannot load $AM_HERE/require-lib.sh: the file is missing or failed to load}"
 
 AM_MARKER="agent-comms"                                   # the positive coordination-issue marker label
 _AM_PID="${KYKLOS_ISSUES_PROJECT:-}"

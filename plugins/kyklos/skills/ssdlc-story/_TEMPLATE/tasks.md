@@ -3,6 +3,7 @@
 > Living checklist — keep in sync with the story `Status`. Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked (say why).
 
 ## Work
+> Batch the slice: inner loop per requirement, outer loop once per slice.
 - [ ] **T1** — <task> _(→ R1 / AC1)_
 - [ ] **T2** — <task> _(→ R2 / AC2)_
 

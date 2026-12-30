@@ -36,10 +36,15 @@
 
 _SMT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET=""
+declare -F require_lib_into >/dev/null || . "$_SMT_DIR/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=/dev/null
-. "$_SMT_DIR/branch-trunk.sh" || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-${REQUIRE_LIB_PROBLEM:-cannot load $_SMT_DIR/branch-trunk.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET "$_SMT_DIR/branch-trunk.sh" branch_trunk_integration branch_trunk_kind 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-cannot load $_SMT_DIR/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=/dev/null
-command -v repo_workflow >/dev/null 2>&1 || . "$_SMT_DIR/repo-role.sh" || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-${REQUIRE_LIB_PROBLEM:-cannot load $_SMT_DIR/repo-role.sh: the file is missing or failed to load}}"
+if ! command -v repo_workflow >/dev/null 2>&1; then
+    require_lib_into _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET "$_SMT_DIR/repo-role.sh" repo_workflow 2>/dev/null \
+        || _KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET="${_KYKLOS_LOAD_PROBLEM_STORY_MR_TARGET:-cannot load $_SMT_DIR/require-lib.sh: the file is missing or failed to load}"
+fi
 
 STORY_MR_TARGET_OK_NAME=story-mr-target-ok
 # The bound of the one remote question (seconds).

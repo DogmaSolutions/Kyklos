@@ -30,10 +30,13 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-switch.sh" 2>/dev/null || true   # sibling-load-ok: without kyklos_control_off (the one control-switch reader) the switch reads as on, the default
 _fyi_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _KYKLOS_LOAD_PROBLEM_FYI=""
+declare -F require_lib_into >/dev/null || . "$_fyi_here/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=bridge-mcp.sh
-. "$_fyi_here/bridge-mcp.sh" || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-${REQUIRE_LIB_PROBLEM:-cannot load $_fyi_here/bridge-mcp.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_FYI "$_fyi_here/bridge-mcp.sh" bridge_mcp_auth bridge_mcp_check_identity bridge_mcp_endpoint 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-cannot load $_fyi_here/require-lib.sh: the file is missing or failed to load}"
 # shellcheck source=same-repository.sh
-. "$_fyi_here/same-repository.sh" || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-${REQUIRE_LIB_PROBLEM:-cannot load $_fyi_here/same-repository.sh: the file is missing or failed to load}}"
+require_lib_into _KYKLOS_LOAD_PROBLEM_FYI "$_fyi_here/same-repository.sh" same_repository_remote_path 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_FYI="${_KYKLOS_LOAD_PROBLEM_FYI:-cannot load $_fyi_here/require-lib.sh: the file is missing or failed to load}"
 
 # The ONE fail-open warning: any reason the display post did not land prints this and the caller continues. One place,
 # so the message can never drift between the failure paths.

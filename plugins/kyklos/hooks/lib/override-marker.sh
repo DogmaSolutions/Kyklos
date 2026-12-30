@@ -35,8 +35,10 @@
 
 _KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER=""
 # The command a guard's message shows for setting an override (an absolute path, so it can be pasted as-is).
+declare -F require_lib_into >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/require-lib.sh" 2>/dev/null   # sibling-load-ok: without it the next load fails and names require-lib.sh
 # shellcheck source=lib/json-answer.sh
-. "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" || _KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER="${_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER:-${REQUIRE_LIB_PROBLEM:-cannot load ${BASH_SOURCE[0]%/*}/json-answer.sh: the file is missing or failed to load}}"  # json_test / json_read: an empty or cut answer is never valid
+require_lib_into _KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER "$(dirname "${BASH_SOURCE[0]}")/json-answer.sh" json_read json_test 2>/dev/null \
+    || _KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER="${_KYKLOS_LOAD_PROBLEM_OVERRIDE_MARKER:-cannot load ${BASH_SOURCE[0]%/*}/require-lib.sh: the file is missing or failed to load}"  # json_test / json_read: an empty or cut answer is never valid
 OVERRIDE_MARKER_CLI="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/override-marker.sh"
 
 # The agent identity of the session's own (main) agent: its hook input carries no agent_id.
