@@ -90,8 +90,14 @@ real_links() {
   [ "$(git -C "$wt" config --bool --get core.symlinks 2>/dev/null || echo true)" = false ] || return 0
   [ -n "$(links "$wt")" ] || return 0
   main="$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")"
-  [ "$(stat -c %d "$wt")" != "$(stat -c %d "$main")" ] || return 0
-  holds_links "$wt" || return 0
+  if [ "$(stat -c %d "$wt")" = "$(stat -c %d "$main")" ]; then
+    printf 'worktree: %s is on the main checkout'"'"'s filesystem, so it keeps the main checkout'"'"'s link setting (its tracked links stay as git checked them out)\n' "$wt" >&2
+    return 0
+  fi
+  if ! holds_links "$wt"; then
+    printf 'worktree: %s is on a filesystem that cannot hold links, so its tracked links stay plain files and no link setting was written\n' "$wt" >&2
+    return 0
+  fi
   # [RiskMitigation RA-03] Without per-worktree config, git config --worktree writes the SHARED config, which the
   # host's checkout reads; a true there makes the host check links out it cannot make. Nothing is written then.
   if [ "$(git -C "$wt" config --bool --get extensions.worktreeConfig 2>/dev/null || true)" != true ]; then
@@ -152,11 +158,12 @@ case "$cmd" in
     absolute "$wt" "$admin"
     rm -f "$admin/locked"
     # git judges the worktree from its main checkout; on a refusal (changes without --force) the worktree goes back to
-    # the state it had: relative records and the lock.
-    if ! git -C "$wt" worktree remove "${force[@]}" "$wt"; then
+    # the state it had: relative records and the lock, and the command ends with git's own status.
+    rc=0; git -C "$wt" worktree remove "${force[@]}" "$wt" || rc=$?
+    if [ "$rc" -ne 0 ]; then
       relative "$wt" "$admin"
       [ -z "$lock" ] || printf '%s\n' "$lock" > "$admin/locked"
-      exit 1
+      exit "$rc"
     fi
     ;;
   *) usage ;;

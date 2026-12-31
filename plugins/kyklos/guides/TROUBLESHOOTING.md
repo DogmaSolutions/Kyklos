@@ -11,7 +11,7 @@ Two rules apply everywhere:
 
 **First step for any problem: run the doctor.** The doctor checks the configuration actively (it reaches the addresses, tries the tokens, resolves the project numbers) and says what will and will not work. The agent runs it with the `health` skill (`/kyklos:health`), a person with the **Check** button of the Launcher or the **Health** tab of the Bridge. Many of the symptoms below are listed in its report with the same fix. Every finding that needs you says, in plain words, what is wrong and why it matters, then lists numbered steps to fix it, each one action that names where to do it (the configuration, the tab, the field and the button of the Launcher), ending with pressing **Check** again.
 
-Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Story close blocked: a companion that declares no topology](#story-close-blocked-a-companion-that-declares-no-topology) · [Story close blocked: signed spec items no longer declared](#story-close-blocked-signed-spec-items-no-longer-declared) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Stop blocked: a wait ended without notifying you](#stop-blocked-a-wait-ended-without-notifying-you) · [Stop blocked: re-verify your waits](#stop-blocked-re-verify-your-waits) · [Stop blocked: your 'Blocked on you:' stop was not accepted](#stop-blocked-your-blocked-on-you-stop-was-not-accepted) · [Stop blocked: your closing message leaves open work to the owner's go](#stop-blocked-your-closing-message-leaves-open-work-to-the-owners-go) · [Stop blocked: your closing message says something waits on the owner](#stop-blocked-your-closing-message-says-something-waits-on-the-owner) · [story ask failed: the story could not be blocked on the ask](#story-ask-failed-the-story-could-not-be-blocked-on-the-ask) · [Doctor: stories.ask-drift](#doctor-storiesask-drift) · [Commit blocked](#commit-blocked) · [Commit blocked: triage buffer](#commit-blocked-triage-buffer) · [Blocked: the rules have not been re-read](#blocked-the-rules-have-not-been-re-read) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [A stop let through: the refusal count could not be recorded](#a-stop-let-through-the-refusal-count-could-not-be-recorded) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
+Contents: [Push refused](#push-refused) · [Push blocked: no recorded green full-solution build](#push-blocked-no-recorded-green-full-solution-build) · [Merge or arming blocked: branch behind its target](#merge-or-arming-blocked-branch-behind-its-target) · [Auto-merge arming blocked: coverage](#auto-merge-arming-blocked-coverage) · [Merge request create refused: unarmed](#merge-request-create-refused-unarmed) · [Merge request refused: wrong target trunk](#merge-request-refused-wrong-target-trunk) · [Local merge blocked: pipeline not green](#local-merge-blocked-pipeline-not-green) · [Story close blocked](#story-close-blocked) · [Story close blocked: a companion that declares no topology](#story-close-blocked-a-companion-that-declares-no-topology) · [Story close blocked: signed spec items no longer declared](#story-close-blocked-signed-spec-items-no-longer-declared) · [Proof draft refused](#proof-draft-refused) · [Review token refused](#review-token-refused) · [Reading a Bridge refusal](#reading-a-bridge-refusal) · [Stop blocked: a wait ended without notifying you](#stop-blocked-a-wait-ended-without-notifying-you) · [Stop blocked: re-verify your waits](#stop-blocked-re-verify-your-waits) · [Stop blocked: your 'Blocked on you:' stop was not accepted](#stop-blocked-your-blocked-on-you-stop-was-not-accepted) · [Stop blocked: your closing message leaves open work to the owner's go](#stop-blocked-your-closing-message-leaves-open-work-to-the-owners-go) · [Stop blocked: your closing message says something waits on the owner](#stop-blocked-your-closing-message-says-something-waits-on-the-owner) · [story ask failed: the story could not be blocked on the ask](#story-ask-failed-the-story-could-not-be-blocked-on-the-ask) · [Doctor findings](#doctor-findings) (one section per check family, from [Doctor: bridge.version-match](#doctor-bridgeversion-match) on) · [Doctor: stories.ask-drift](#doctor-storiesask-drift) · [Commit blocked](#commit-blocked) · [Commit blocked: triage buffer](#commit-blocked-triage-buffer) · [Blocked: the rules have not been re-read](#blocked-the-rules-have-not-been-re-read) · [Bridge unreachable](#bridge-unreachable) · [Broken install](#broken-install) · [A stop let through: the refusal count could not be recorded](#a-stop-let-through-the-refusal-count-could-not-be-recorded) · [The agent changed course and said nothing](#the-agent-changed-course-and-said-nothing) · [Still stuck: report it](#still-stuck-report-it)
 
 ## Push refused
 
@@ -266,6 +266,456 @@ When the tracker answers no note id, the note is found by its text; when the blo
 
 **What to do:** read the story again (the other change is in it, and so is anything the command saved before it stopped) and run the command again. If a write stays refused for the lock, find the call still writing that story (a long `story close`, for example) and let it end.
 
+## Doctor findings
+
+Every doctor finding that is not a pass (a "no", a "cannot tell" or a warning) ends with one line,
+`Help: <this guide>#doctor-<family>`, in the text report, in the Launcher's Check window and in the bridge's doctor
+answer. The family is the first two parts of the check's name: `tokens.scopes.push` and `tokens.scopes.story` both lead
+to "Doctor: tokens.scopes". Each section below says what the check looks at, why it matters and what to do. The finding
+itself always carries its own numbered steps; do them first. A "cannot tell" that names another check (`it rests on
+...`, `waits on ...`) is cleared by fixing that check first.
+
+## Doctor: bridge.version-match
+
+**Message:** `bridge.version-match: ...`, in the Launcher's Check.
+
+**Why:** the bridge that runs for the project should be the same version as the Kyklos plugin the session installs. A
+warning says that the plugin's version has no published bridge (the newest bridge runs instead), or that a bridge of
+another version is running (the launch replaces it).
+
+**What to do:** for a warning, nothing is required: the launch acts on it. To clear the warning now, restart the
+project's bridge or relaunch, as the finding's steps say. A "cannot tell" means the plugin's version could not be read:
+check that this computer reaches the plugin marketplace (its address, and for a private one its token on the
+configuration page), then check again.
+
+## Doctor: capability.bridge-tests
+
+**Message:** `capability.bridge-tests: ...`, a warning naming `BUILD_EXECUTION`.
+
+**Why:** the agent builds and tests through the bridge only when `BUILD_EXECUTION=bridge`. In the container, or left to
+the repository's own file, the agent's runs do not prove the change on the host.
+
+**What to do:** set `BUILD_EXECUTION=bridge` in the configuration, or keep the warning if container runs are intended.
+
+## Doctor: capability.merge-requests
+
+**Message:** `capability.merge-requests: ...`; `cannot tell: it rests on <check>` when a check it rests on did not say
+yes.
+
+**Why:** the agent opens, arms and merges merge requests only when its branches close through a merge request
+(`FEATURE_BRANCH_CLOSE_MODE` `mr` or `mr-automerge`) and it may push. Its "yes" rests on the push dry run of the
+address its merge requests use (`push.dry-run`) and on a token that may open them (`tokens.scopes`): it says "yes" only
+when those said "yes". The push token's warning that it may not read its own description counts, because the push dry
+run proves what that token can do. A merge-request close mode without pushing is a "no".
+
+**What to do:** fix the check the finding names first (see its section), then run the Check again. For a "no", turn
+pushing on (`KYKLOS_ALLOW_PUSH` or `KYKLOS_CI_MONITOR`) or choose another close mode.
+
+## Doctor: capability.push-branches
+
+**Message:** `capability.push-branches: ...`.
+
+**Why:** the agent pushes its story branches only when pushing is on (`KYKLOS_ALLOW_PUSH` or `KYKLOS_CI_MONITOR`), the
+push repository is set and its dry run passed. Pushing off is a warning: a person pushes the agent's branches.
+
+**What to do:** keep the warning if a person pushes; otherwise turn pushing on, set the push repository and fix
+`push.dry-run` if it did not pass.
+
+## Doctor: capability.push-companion-trunk
+
+**Message:** `capability.push-companion-trunk: ...`, for a companion project only.
+
+**Why:** the agent pushes its companion repository's trunk with the same switches as the story branches
+(`KYKLOS_ALLOW_PUSH=1` or `KYKLOS_CI_MONITOR=1`). Neither on is a warning: a person pushes the companion. Pushing on
+without a companion push repository is a "no", and the companion's dry run must pass.
+
+**What to do:** set the companion push repository the finding names, and fix its `push.dry-run` finding if it did not
+pass.
+
+## Doctor: capability.read-ci
+
+**Message:** `capability.read-ci: ...`; `cannot tell: it rests on <check>` when a check it rests on did not say yes.
+
+**Why:** the agent reads CI when the closed loop is on (`KYKLOS_CI_MONITOR=1`), a CI project is named
+(`KYKLOS_CI_PROJECT_ID`, or the story project) and the CI token's scopes allow the read. Its "yes" rests on the CI
+token's scopes (`tokens.scopes`) and on the followed project resolving (`projects.resolves`, or the story store check
+when no CI project is named). The story store stands in only when it is GitLab: with stories kept as files and no CI
+project named it cannot tell, since that store never asks GitLab whether the project exists. A warning of the CI
+token's scopes does not count.
+
+**What to do:** fix the check the finding names first (see its section). With stories kept as files, name the CI
+project in `KYKLOS_CI_PROJECT_ID`.
+
+## Doctor: capability.stories
+
+**Message:** `capability.stories: ...`.
+
+**Why:** the agent creates and moves stories only when a story store is configured and answers a read. It waits on
+`stories.store-reachable`.
+
+**What to do:** fix `stories.store-reachable` (see its section), then run the Check again.
+
+## Doctor: ci.access
+
+**Message:** `ci.access.<project>: ...`, or `ci.access: ...` on a bridge with no CI scope.
+
+**Why:** the bridge reads the newest pipeline of each project of its CI scope with its own CI client and token. A
+refused token or a project the token cannot see is a "no"; the CI system not answering is "cannot tell". On a bridge
+with no CI scope the check says that CI access is not configured: the bridge then offers none of the CI verbs.
+
+**What to do:** give the bridge's CI token read access to the project the finding names (or name the right project),
+or configure the CI scope if the agent should read CI. For "cannot tell", check that the CI server answers and run the
+Check again.
+
+## Doctor: configuration.agent-arguments
+
+**Message:** `configuration.agent-arguments: ...`.
+
+**Why:** the check reports the arguments the session starts the agent with (`KYKLOS_AGENT_ARGUMENTS`, else the
+Launcher's default). Arguments that switch the permission checks off are a warning: they are the person's choice. A
+value the launch refuses (a character outside its allow-list) is a "no", because that launch stops.
+
+**What to do:** for a "no", remove the refused characters from `KYKLOS_AGENT_ARGUMENTS`. For a warning, keep it if
+intended.
+
+## Doctor: configuration.bridge-environment
+
+**Message:** `configuration.bridge-environment: ...`, a warning.
+
+**Why:** the project's bridge settings file still holds plain values (`BridgeProcess:Environment`) or secret names
+(`BridgeProcess:EnvironmentSecrets`) the configuration lacks. The warning names exactly the entries the import button
+would copy.
+
+**What to do:** use the import on the configuration page; the warning clears once the configuration holds them.
+
+## Doctor: configuration.bridge-role
+
+**Message:** `configuration.bridge-role: ...`, a warning.
+
+**Why:** the bridge's role decides what it may do. The finding names the effective role and where it comes from (the
+configuration, the settings file, or the default), and warns while the role comes only from the file or the file sets
+another one.
+
+**What to do:** set the role on the configuration page; only a person changes it.
+
+## Doctor: configuration.bridge-settings
+
+**Message:** `configuration.bridge-settings: ...`.
+
+**Why:** the check asks the launch's own decision about the project's bridge settings. The built-in default is a
+warning; a settings file the agent's container could write, a malformed file, or a default whose folder an agent could
+reach is a "no", because the launch refuses it.
+
+**What to do:** follow the finding's steps: add a settings file in a folder the agent's container cannot write, or repair the file
+it names.
+
+## Doctor: configuration.bridge-settings-file
+
+**Message:** `configuration.bridge-settings-file: ...`, a warning.
+
+**Why:** the project's bridge settings file is being retired. The finding lists every entry the file still holds that
+the configuration lacks, and from which version the file is no longer read. From that version on, the launch stops
+until the entries are imported or the file is deleted.
+
+**What to do:** import the named entries on the configuration page, then delete the file when the finding says it is
+safe.
+
+## Doctor: configuration.commit-author
+
+**Message:** `configuration.commit-author: ...`, a warning.
+
+**Why:** the agent's commits carry the author named by `KYKLOS_GIT_AUTHOR_NAME` and `KYKLOS_GIT_AUTHOR_EMAIL`, which the
+session start writes into the container's git settings. Without an author git refuses to commit (a workspace whose own
+repository settings name one still works).
+
+**What to do:** fill in both settings with the project's agreed identity; never a made-up one.
+
+## Doctor: configuration.continue-guard-scope
+
+**Message:** `configuration.continue-guard-scope: ...`.
+
+**Why:** the continue guard keeps an agent working while its open work remains, and needs a set of issues to read. The
+check reads the same settings in the same order as the guard: an explicit scope, else the story project, else the
+scope derived at run time.
+
+**What to do:** set the scope the finding names, or keep the default it reports.
+
+## Doctor: configuration.contract-graph-file
+
+**Message:** `configuration.contract-graph-file: ...`.
+
+**Why:** the project declares a contract graph file (`KYKLOS_CONTRACT_GRAPH_FILE`) for the contract verbs. A missing,
+unreadable or malformed file is a failure naming the path and every problem with its line and column; a graph with
+warnings is a warning. Not declared, the check does not apply. It never blocks a launch: the verbs refuse on their own.
+
+**What to do:** fix each problem at the line and column the finding names, or correct the path in the setting.
+
+## Doctor: configuration.owner-accounts
+
+**Message:** `configuration.owner-accounts: ...`, a warning.
+
+**Why:** the bridge accepts an owner's word (a tick, an acceptance) only from the accounts in `KYKLOS_OWNER_ACCOUNTS`. A
+project with stories that names none is warned before the first acceptance the bridge must refuse; a value only the
+deprecated settings file holds is warned too.
+
+**What to do:** set `KYKLOS_OWNER_ACCOUNTS` in the configuration to the owners' GitLab accounts.
+
+## Doctor: configuration.session-posture
+
+**Message:** `configuration.session-posture: ...`.
+
+**Why:** the session's push and close settings must agree. A hard contradiction is a "no": the launch is refused with
+the same text. A suspicion derived from a default is a warning.
+
+**What to do:** change one of the settings the finding names so they agree.
+
+## Doctor: configuration.session-settings
+
+**Message:** `configuration.session-settings: ...`.
+
+**Why:** every Kyklos setting the configuration sets must reach the session, and every extra name listed in
+`KYKLOS_ENV` must have a value to carry. A setting that is set but never arrives leaves the session without its story
+store, topology or push settings. A name in `KYKLOS_ENV` that travels by itself anyway is a warning (unnecessary).
+
+**What to do:** give the named entries a value, or remove them from `KYKLOS_ENV`.
+
+## Doctor: configuration.source-folder
+
+**Message:** `configuration.source-folder: ...`.
+
+**Why:** a companion project keeps its source in a nested folder of the workspace (`KYKLOS_SOURCE_DIR`, by default
+`Repo`). Without that folder the guards judge the companion as if it were the source.
+
+**What to do:** clone the source into the folder the finding names, or correct `KYKLOS_SOURCE_DIR`. When the Check
+window offers the one-click fix for a folder it found, use it.
+
+## Doctor: configuration.source-ignore
+
+**Message:** `configuration.source-ignore: ...`.
+
+**Why:** a companion workspace's `.gitignore` must hold the line of the nested source folder, or the companion may
+record the source. With a public source this is a "no"; with a private source a warning.
+
+**What to do:** add the line the finding names to the companion's `.gitignore` and commit it.
+
+## Doctor: configuration.standards-drift
+
+**Message:** `configuration.standards-drift: ...`, a warning.
+
+**Why:** a session setting the Launcher passes wins over the repository's own standards file; a different value there
+is shown so a stale Launcher value is never silent. A standards file that declares no topology is a warning too: a story
+close reads the model from that file on the default branch.
+
+**What to do:** make the two values agree (in the configuration or in the repository's standards file), and declare the
+topology in the repository if the finding asks for it.
+
+## Doctor: configuration.tree-bindings
+
+**Message:** `configuration.tree-bindings: ...`, a warning.
+
+**Why:** the bridge binds each served project to a folder for its coverage reads. A served project bound to no folder,
+or a binding that could not be derived, makes those reads fail later.
+
+**What to do:** set the binding the finding names.
+
+## Doctor: doctor.switched-off
+
+**Message:** `doctor.switched-off: ...`, a warning, and the only finding of the run.
+
+**Why:** the doctor is on by default; its one opt-out is `KYKLOS_DOCTOR=off` (the Launcher) or `KYKLOS_BRIDGE_DOCTOR=off`
+(the bridge). Switched off, nothing else was checked.
+
+**What to do:** remove the opt-out to have the checks run again.
+
+## Doctor: host.devcontainer-cli
+
+**Message:** `host.devcontainer-cli: ...`, in the Launcher's Check.
+
+**Why:** the launch starts the agent's container with the Dev Containers CLI; the check looks for it on the PATH the
+Launcher runs programs with, by the launch's own lookup.
+
+**What to do:** install the Dev Containers CLI (the launch installs it where that is safe), or put it on the PATH, then
+check again.
+
+## Doctor: host.disk-space
+
+**Message:** `host.disk-space: ...`, on the bridge.
+
+**Why:** a drive the bridge builds on is under the low-disk threshold (a warning: nothing is blocked), or its free space
+could not be read recently ("cannot tell").
+
+**What to do:** free space on the named drive (old worktrees and build output are the usual cause), then check again.
+
+## Doctor: host.disk-unlocked
+
+**Message:** `host.disk-unlocked: ...`, in the Launcher's Check.
+
+**Why:** the workspace's drive must be unlocked (BitLocker) before anything else can read it; the folder checks wait on
+this one and answer "cannot tell" while it is locked.
+
+**What to do:** unlock the drive when the Launcher asks, then check again.
+
+## Doctor: host.docker-up
+
+**Message:** `host.docker-up: ...`, in the Launcher's Check.
+
+**Why:** the Docker engine must answer `docker info`, or no container can start. No other check waits on this one,
+and the check never starts Docker itself.
+
+**What to do:** start Docker Desktop (or the engine) and check again.
+
+## Doctor: host.git
+
+**Message:** `host.git: ...`, in the Launcher's Check.
+
+**Why:** the Launcher needs Git on the PATH it runs programs with, found by the launch's own lookup.
+
+**What to do:** install Git, or put it on the PATH, then check again.
+
+## Doctor: host.wsl
+
+**Message:** `host.wsl: ...`, in the Launcher's Check on Windows.
+
+**Why:** Docker on Windows needs the Windows Subsystem for Linux.
+
+**What to do:** install or enable WSL as the finding's steps say, then check again.
+
+## Doctor: identity.agent-user
+
+**Message:** `identity.agent-user: ...`.
+
+**Why:** the agent acts as the user that owns its token. A user still named as GitLab generated it for a bot, or tokens
+that act as different users, is a "no": the store would assign to one identity and search by another. A user other than
+the configured agent name is a warning.
+
+**What to do:** give the tokens one user with a proper name, or correct the configured agent name.
+
+## Doctor: keys.proof-signing-key
+
+**Message:** `keys.proof-signing-key: ...`.
+
+**Why:** the bridge signs proof records with a key held on the workstation (the host credential store or the secrets
+manager, by `KYKLOS_PROOF_KEY_SOURCE`). No key yet is a warning where the launch creates one, and a "no" where the launch
+would fail without one.
+
+**What to do:** use the panel action the finding names (create or import the key, or align the shared copy).
+
+## Doctor: launcher.audit-log
+
+**Message:** `launcher.audit-log: ...`, a warning.
+
+**Why:** the last configuration change could not be recorded in the change history. Saves still work.
+
+**What to do:** fix the cause the finding names (usually the folder's rights or free space); the warning clears when an
+entry is written again.
+
+## Doctor: ledger.readable
+
+**Message:** `ledger.readable: ...`, on the bridge.
+
+**Why:** the bridge's content ledger (the record of what passing test runs proved) must open, parse and carry a valid
+signature under the bridge's proof key. A file that cannot be opened or read is "cannot tell"; a missing file is a
+ledger with no fact yet.
+
+**What to do:** check the bridge's state folder and the proof key (`keys.proof-signing-key`); a ledger signed under
+another key needs that key back.
+
+## Doctor: policy.corporate-template
+
+**Message:** `policy.corporate-template: ...`, in the Launcher's Check. It cannot be forced.
+
+**Why:** the composed Corporate policy still holds a placeholder of the shipped sample, which would reach the agent as
+the organisation's rules.
+
+**What to do:** for a "no", edit the Corporate policy and replace every placeholder the finding names. A "cannot
+tell" means a policy could not be read: when the finding names the Corporate policy, fix the error it quotes in that
+file; when it names the Kyklos policy shipped with the Launcher, the installation is damaged: reinstall the Launcher.
+Then check again.
+
+## Doctor: projects.readable
+
+**Message:** `projects.readable.<role>.<project>: ...`, on the bridge.
+
+**Why:** each project the bridge serves must answer a fresh read with the bridge's own GitLab client and token. A
+project the token cannot see, or a refused token, is a "no"; GitLab not answering is "cannot tell".
+
+**What to do:** give the token access to the named project, or correct the project id in the configuration.
+
+## Doctor: projects.resolves
+
+**Message:** `projects.resolves.<setting>: ...`.
+
+**Why:** a configured project id, path or repository address must name a project GitLab shows to the token of its role.
+A project GitLab does not show is a "no"; so is an id that names another project than the configured repository
+address, since the agent would read one project and push another.
+
+**What to do:** correct the setting the finding names, or give the token access to that project.
+
+## Doctor: proof.documentation-kinds
+
+**Message:** `proof.documentation-kinds: ...`, on the bridge.
+
+**Why:** the project's documentation kinds decide which changes prove the Documentation row of a proof. A kind with no
+path asks nothing, a pattern matching the whole repository proves the kind with any change, and an unreadable item is
+ignored.
+
+**What to do:** fix the setting the finding names for each kind it lists.
+
+## Doctor: push.dry-run
+
+**Message:** `push.dry-run.<setting>: ...`.
+
+**Why:** the push token must be able to push to the push repository. The check tries a dry run that changes nothing
+(the deletion of a branch that does not exist); GitLab grants the push service only to a credential with the right to
+push. The capabilities that push rest on it.
+
+**What to do:** give the push token write access to the repository the finding names (`write_repository`), or correct
+the address, then check again.
+
+## Doctor: repositories.corporate-policy
+
+**Message:** `repositories.corporate-policy: ...`, in the Launcher's Check.
+
+**Why:** the Corporate policy repository must answer a read (`git ls-remote`) with its token, and its branch must be
+there when one is configured.
+
+**What to do:** correct the address, token or branch the finding names.
+
+## Doctor: repositories.marketplace
+
+**Message:** `repositories.marketplace: ...`, in the Launcher's Check.
+
+**Why:** the marketplace the Kyklos plugin is installed from must answer a read (`git ls-remote`) with its token.
+
+**What to do:** correct the marketplace address or token the finding names.
+
+## Doctor: runner.dotnet-available
+
+**Message:** `runner.dotnet-available: ...`, on the bridge.
+
+**Why:** the bridge builds and tests with `dotnet`; it must answer `dotnet --version` on the host. A runner that cannot
+start is a "no"; any other failure to read is "cannot tell".
+
+**What to do:** install the .NET SDK on the host, or put it on the bridge's PATH, then restart the bridge.
+
+## Doctor: runner.suite-fits-limit
+
+**Message:** `runner.suite-fits-limit: ...`, a warning, on the bridge.
+
+**Why:** the served tree's whole test suite is estimated above the bridge's default time limit and its run settings
+declare no test shards, so a whole-suite run would be refused or cut off.
+
+**What to do:** declare test shards in the committed run settings, as the finding's steps say.
+
+## Doctor: stories.adoption
+
+**Message:** `stories.adoption: ...`, a warning.
+
+**Why:** a story created by hand in GitLab stays to be adopted until its adoption is complete (its words quoted, the
+story template, its labels, its epic). The finding lists each story with what it lacks.
+
+**What to do:** run the adoption command the finding names for each story.
+
 ## Doctor: stories.ask-drift
 
 **Message:** `stories.ask-drift: <n> items disagree between what waits on the owner and the asks to the owner: ...`, in the full doctor report and in the report at session start.
@@ -273,6 +723,90 @@ When the tracker answers no note id, the note is found by its text; when the blo
 **Why:** either an item labelled `status::blocked-on-user` records an asking note that is not an ask still waiting (missing, not read as an ask to the owner at all, ticked, retired, or answered by the owner in a named note; the finding says which), or an open ask to the owner stands on an item that is not blocked on the owner. Each finding names the item, the note's link and the command that fixes it. For an ask on an item blocked on something else, the fix is to retire the ask, or to lift the other block first and then block on the ask (a story records one blocker at a time).
 
 **What to do:** run the command each finding names. For an answered or ticked ask, act on the answer and set the item back in progress (`story set <n> status=In-progress`). For a note that is missing or "not read as an ask to the owner", the owner never saw a question: ask again with `story ask <n> ...` (an ask mentions an owner account and holds a task-list box) and never set the item back in progress on that note. For a retired ask, ask again, or set the item back in progress if nothing waits on the owner. Otherwise block the item on its open ask (`story block <n> --kind user --on <link> --reason ...` with a `searched:` line), or retire an ask that no longer stands (`story_ask_retire`).
+
+## Doctor: stories.asks
+
+**Message:** `stories.asks: ...`, a warning.
+
+**Why:** every open ask to the owner on the story project is listed, so none waits unseen; a stale one is marked "stale:
+rewrite or retire". Without an owner account configured, the check says so.
+
+**What to do:** owners answer the asks; rewrite or retire the stale ones; set `KYKLOS_OWNER_ACCOUNTS` if the finding
+names it.
+
+## Doctor: stories.severity
+
+**Message:** `stories.severity: ...`, a warning.
+
+**Why:** an open issue without a severity label is not ranked as next work when not started.
+
+**What to do:** give each named issue a severity label.
+
+## Doctor: stories.store-reachable
+
+**Message:** `stories.store-reachable: ...`.
+
+**Why:** the configured story store must answer a read: for GitLab stories, the story project read with the story token;
+for stories kept as files, the workspace that holds them. The capability checks that need stories wait on it.
+
+**What to do:** correct the story backend, project or token the finding names (see also `token.story-valid`).
+
+## Doctor: token.story-valid
+
+**Message:** `token.story-valid: ...`.
+
+**Why:** the story token (named by `STORY_GITLAB_TOKEN_ENV`) must be stored and accepted by GitLab; the checks that use
+it wait on this one.
+
+**What to do:** store the token under the name the finding gives, or replace an expired or revoked token.
+
+## Doctor: tokens.api-in-container
+
+**Message:** `tokens.api-in-container: ...`, in the Launcher's Check. It cannot be forced.
+
+**Why:** by default every API-capable token stays on the host and the agent reaches GitLab through the bridge. The one
+way past is the project's own opt-out line: a valid one is a warning naming its reason, a malformed one a "no". The
+finding also says when the line is no longer needed.
+
+**What to do:** follow the finding's steps. A malformed opt-out line is corrected or removed. A "no" while the
+opt-out line is empty means the next launch would keep the API-capable tokens on the host but cannot (the finding
+says why): keep the opt-out line until what the finding names is fixed, then check again. A "cannot tell" means
+GitLab has not answered yet: check that this computer reaches GitLab, then check again.
+
+## Doctor: tokens.scopes
+
+**Message:** `tokens.scopes.<role>: ...`.
+
+**Why:** each configured GitLab token's scopes are read from GitLab and compared with what its role needs. A token that
+cannot describe itself (a push token with repository scopes only, as the install guide asks) is a warning.
+
+**What to do:** create the token with the scopes the finding lists, store it under the same name and check again.
+
+## Doctor: tokens.served-scopes
+
+**Message:** `tokens.served-scopes: ...`, on the bridge.
+
+**Why:** the scopes of every GitLab token the bridge serves to the session are read on the host and shown in the session
+start. An API-capable token the agent may still read is a warning.
+
+**What to do:** keep API-capable tokens on the host (remove them from what the agent can read), as the finding says.
+
+## Doctor: tools.family
+
+**Message:** `tools.family.<family>: ...`, a warning, on the bridge.
+
+**Why:** a family of the bridge's tools is not offered by this configuration.
+
+**What to do:** set the settings the finding names if the agent needs that family; otherwise keep the warning.
+
+## Doctor: workspace.leftover-branch
+
+**Message:** `workspace.leftover-branch: ...`, a warning.
+
+**Why:** the workspace sits on a branch with no commits of its own compared with the remote's default branch.
+
+**What to do:** with no change in the working tree, use the one-click switch to the default branch; otherwise commit or
+put the changes aside first, as the finding's steps say.
 
 ## Commit blocked
 
