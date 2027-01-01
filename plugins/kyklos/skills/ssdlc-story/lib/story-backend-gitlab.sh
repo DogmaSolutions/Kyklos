@@ -149,7 +149,7 @@ _gl_bridge_get() {
         printf '{}'; return 1
     fi
     case "$path" in *\?*) query="${path#*\?}" ;; esac
-    args="$(jq -cn --arg p "$_GL_PID" --arg r "${res%%	*}" --arg rest "${res#*	}" --arg q "$query" \
+    args="$(story_jq -cn --arg p "$_GL_PID" --arg r "${res%%	*}" --arg rest "${res#*	}" --arg q "$query" \
         '{project:$p, resource:$r} + (($rest | split("\t")) as $x | {iid:$x[0], sha:$x[1]} | with_entries(select(.value != "")))
          + (if $q == "" then {} else {query:$q} end)')"
     text="$(coordination_read story_read "$args")"; rc=$?
@@ -181,7 +181,7 @@ backend_attach() {
     story_tmp_register "$b64"
     # The content reaches jq from a file, never as a command-line argument (one argument is capped at 128 KiB).
     base64 -w0 < "$file" > "$b64" || { rm -f "$b64"; return 1; }
-    args="$(jq -cn --arg p "$_GL_PID" --arg n "$name" --rawfile c "$b64" '{project:$p, filename:$n, content:$c}')"; rm -f "$b64"
+    args="$(story_jq -cn --arg p "$_GL_PID" --arg n "$name" --rawfile c "$b64" '{project:$p, filename:$n, content:$c}')"; rm -f "$b64"
     text="$(coordination_read story_upload "$args")"; rc=$?
     case "$rc" in
         0) printf '%s' "$text" | json_read '.markdown' || { echo "[story] attach: the bridge answered no link: ${text:0:200}" >&2; return 1; }
@@ -251,7 +251,24 @@ gl_api() {
     [ -n "$_GL_PID" ] || { echo "[story] gl_api: STORY_GITLAB_PROJECT unset — no target project for $method $path" >&2; printf '{}'; return 1; }
     _gl_note_direct_use
     { [ -n "$_GL_TOKNAME" ] || [ "$method" = GET ]; } || { echo "[story] gl_api: no API token (STORY_GITLAB_TOKEN_ENV='${STORY_GITLAB_TOKEN_ENV:-}'/GITLAB_TOKEN unset) for $method $path — the write cannot authenticate" >&2; printf '{}'; return 1; }
-    local args=(); local kv; for kv in "$@"; do args+=(--data-urlencode "$kv"); done
+    # Each request field reaches curl from a file (--data-urlencode name@file), never as a command-line argument: a
+    # description or a note can pass the 128 KiB one argument may hold, and curl would then never start.
+    local args=() kv _name _fields="" _n=0
+    if [ "$#" -gt 0 ]; then
+        # Under this process's cache folder, which its exit trap removes, a signal included.
+        _fields="$(mktemp -d "$_GL_CACHE/fields.XXXXXX" 2>/dev/null)" || { echo "[story] gl_api: $method $path — no temporary folder for the request's fields; nothing was sent" >&2; printf '{}'; return 1; }
+        for kv in "$@"; do
+            _n=$((_n + 1))
+            # An empty value is sent inline as "name=": curl sends nothing at all for name@ an empty file, so the field
+            # would vanish and a value meant to be cleared (an epic's goal or start date) would stay.
+            case "$kv" in
+                # bounded: a field name with an empty value
+                *=) args+=(--data-urlencode "$kv") ;;
+                *=*) _name="${kv%%=*}"; printf '%s' "${kv#*=}" > "$_fields/$_n" && args+=(--data-urlencode "$_name@$_fields/$_n") ;;
+                *)   printf '%s' "$kv" > "$_fields/$_n" && args+=(--data-urlencode "@$_fields/$_n") ;;
+            esac || { rm -rf -- "${_fields:?}"; echo "[story] gl_api: $method $path — a request field could not be written; nothing was sent" >&2; printf '{}'; return 1; }
+        done
+    fi
     local _resp _code _rc _try=1 _max
     _max="$(_gl_retry_attempts)"
     while :; do
@@ -261,6 +278,7 @@ gl_api() {
         echo "[story] gl_api: $method $path — network error (curl exit $_rc), retrying ($_try/$_max)" >&2
         sleep "$_try"; _try=$((_try + 1))
     done
+    [ -z "$_fields" ] || rm -rf -- "${_fields:?}"
     _code="${_resp##*$'\n'}"; _resp="${_resp%$'\n'*}"
     if [ "$_rc" -ne 0 ]; then
         echo "[story] gl_api: $method $path — request FAILED (curl exit $_rc: network/timeout/DNS) after $_try attempt(s)" >&2
@@ -398,9 +416,10 @@ _gl_claim_held() {
     [[ "$settle" =~ ^[0-9]+(\.[0-9]+)?$ ]] || settle=2
     [[ "$settle" =~ ^0+(\.0+)?$ ]] || sleep "$settle"
     body="$(gl_api GET "issues/$iid" 2>/dev/null)" || return 0
-    owners="$(printf '%s' "$body" | jq -r --argjson me "$uid" \
+    owners="$(printf '%s' "$body" | story_jq -r --json me "$uid" \
         '[(.assignees // [])[] | select(.id != $me) | (.username // (.id|tostring))] | join(", ")' 2>/dev/null)" || return 0
-    printf '%s' "$body" | json_test '[(.assignees // [])[] | .id] | index($me)' --argjson me "$uid" && return 0
+    # bounded: a user id; never free text of unbounded size
+    printf '%s' "$body" | json_test '[(.assignees // [])[] | .id] | index($me | tonumber)' --arg me "$uid" && return 0
     [ -n "$owners" ] || return 0
     printf '%s' "$owners"
     return 1
@@ -741,6 +760,7 @@ backend_find_by_title() {
     out="$(_gl_paged "issues?scope=all&labels=$_GL_STORY_LABEL")"
     printf '%s' "$out" | json_test 'type=="array"' \
       || { printf 'story: GitLab API error listing issues — cannot verify the finding is not already tracked\n' >&2; return 2; }
+    # bounded: a title given on the story command line; never free text of unbounded size
     printf '%s' "$out" | json_test 'any(.[]; (.title // "") == $t)' --arg t "$want" && return 0
     return 1
 }
@@ -813,7 +833,7 @@ _gl_epic_records() {
 # file is missing (checked first); a read that does not answer is an empty answer.
 _gl_epic_search() {
     _gl_epic_rule_ready || return
-    local q; q="$(jq -rn --arg s "$1" '$s|@uri' 2>/dev/null || printf '%s' "$1")"
+    local q; q="$(story_jq -rn --arg s "$1" '$s|@uri' 2>/dev/null || printf '%s' "$1")"
     _gl_paged "milestones?search=$q" | _gl_epic_records || true
 }
 
@@ -831,7 +851,7 @@ _gl_milestone_id() {
     # -> the story is then refused ("epic has no milestone") or silently created milestone-less. _gl_paged walks all.
     # Only an OPEN milestone counts (a missing state reads as open): a closed epic takes no new story.
     local records; records="$(_gl_epic_search "$1")" || return
-    printf '%s' "$records" | jq -r --arg e "$1" '[.[]? | select(.epic == $e and .active)][0].id // empty' 2>/dev/null || true
+    printf '%s' "$records" | story_jq -r --arg e "$1" '[.[]? | select(.epic == $e and .active)][0].id // empty' 2>/dev/null || true
 }
 
 # _gl_milestone_closed <epic> -> rc 0 when the epic has milestones and every one of them is closed, 1 when not, 5 when
@@ -840,6 +860,7 @@ _gl_milestone_closed() {
     [ -n "$1" ] && [ "$1" != "-" ] || return 1
     local records; records="$(_gl_epic_search "$1")" || return
     # json_test answers true or false here; any other exit of jq is "not closed", never the install exit.
+    # bounded: an epic id; never free text of unbounded size
     printf '%s' "$records" | json_test '[.[]? | select(.epic == $e)] | length > 0 and all(.active | not)' --arg e "$1" || return 1
 }
 
@@ -1270,7 +1291,7 @@ backend_adopt() {
     local _adopt_ph _ph_rem
     _adopt_ph="$(printf '%s' "$body" | jq -r '([.labels[]? | select(startswith("ssdlc:phase:"))][0] // "") | sub("^ssdlc:phase::?"; "")' 2>/dev/null)"
     local _had_ph=1; [ -n "$_adopt_ph" ] || { _adopt_ph="Requirements"; _had_ph=0; }
-    _ph_rem="$(printf '%s' "$body" | jq -r --arg keep "ssdlc:phase::$_adopt_ph" '[.labels[]? | select(startswith("ssdlc:phase:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
+    _ph_rem="$(printf '%s' "$body" | story_jq -r --arg keep "ssdlc:phase::$_adopt_ph" '[.labels[]? | select(startswith("ssdlc:phase:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
     # Resolve the story KIND for this adoption: PRESERVE an existing kind:: label (dual-scheme read);
     # a fresh adopt defaults to development (the STRICTEST set — an omission can never lighten the gate). An
     # explicit requested kind that CONFLICTS with a different existing label is refused loudly (no silent re-kind).
@@ -1304,7 +1325,7 @@ backend_adopt() {
         development|analysis|documentation|ops) : ;;
         *) printf 'story: gitlab backend_adopt: issue #%s carries a NON-CANONICAL kind label value "%s" — refusing to adopt until it is repaired (use one of kind::development|kind::analysis|kind::documentation|kind::ops).\n' "$iid" "$_adopt_kind" >&2; return 1 ;;
     esac
-    _k_rem="$(printf '%s' "$body" | jq -r --arg keep "kind::$_adopt_kind" '[.labels[]? | select(startswith("kind:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
+    _k_rem="$(printf '%s' "$body" | story_jq -r --arg keep "kind::$_adopt_kind" '[.labels[]? | select(startswith("kind:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
     # Resolve the SEVERITY the same way: keep the issue's one canonical severity; a requested one that differs is
     # refused (a severity changes through an auditable label event, not a silent re-adopt); with none on the issue and
     # none requested the adoption is refused, so no story enters the lifecycle unranked. A non-canonical or ambiguous
@@ -1327,7 +1348,7 @@ backend_adopt() {
             "$iid" "$( [ -z "$_sev_vals" ] && printf 'no severity' || printf 'no single canonical severity (%s)' "$_sev_vals")" >&2
         return 1
     fi
-    _s_rem="$(printf '%s' "$body" | jq -r --arg keep "severity::$_adopt_sev" '[.labels[]? | select(startswith("severity:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
+    _s_rem="$(printf '%s' "$body" | story_jq -r --arg keep "severity::$_adopt_sev" '[.labels[]? | select(startswith("severity:")) | select(. != $keep)] | join(",")' 2>/dev/null)"
     # SELF-ASSIGN: a story kept in progress must show WHO is working it. When it is in progress and the issue has NO
     # assignee, claim it for the token's own user, stamped ATOMICALLY in this SAME PUT (no unassigned-while-doing window).
     # NEVER overwrite an EXISTING assignee — a human or another agent may have claimed it, and stealing that is worse than
@@ -1372,6 +1393,7 @@ backend_adopt() {
 # _gl_set_header_bullet <body> <field> <value> -> the body with its first `- **Field:**` line set to <value>, every other
 # line kept verbatim (gl-set-field-bullet.awk).
 _gl_set_header_bullet() {
+    # bounded: a field name and a header field value; never free text of unbounded size
     printf '%s\n' "$1" | AWKARG_f="$2" AWKARG_v="$3" awk -f "$BACKEND_GL_HERE/gl-set-field-bullet.awk"
 }
 
@@ -1391,6 +1413,7 @@ _gl_put_header_bullet() {
     if printf '%s\n' "$1" | grep -ciE "^[[:space:]]*[-*][[:space:]]+\*\*$2:\*\*" >/dev/null; then
         _gl_set_header_bullet "$1" "$2" "$3"
     else
+        # bounded: a field name and a header field value; never free text of unbounded size
         printf '%s\n' "$1" | AWKARG_line="- **$2:** $3" _story_marker_awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk"
     fi
 }
@@ -1409,6 +1432,7 @@ _gl_set_desc_bullet() {
     if grep -qiE "^[[:space:]]*[-*][[:space:]]+\*\*${field}:\*\*" "$d"; then
         t="$(mktemp)"
         story_tmp_register "$t"
+        # bounded: a field name and a header field value; never free text of unbounded size
         AWKARG_f="$field" AWKARG_v="$val" awk -f "$BACKEND_GL_HERE/gl-set-field-bullet.awk" "$d" > "$t" || _gl_header_unread "set $field" "$iid" || return
         mv -f "$t" "$d"
     else
@@ -1418,6 +1442,7 @@ _gl_set_desc_bullet() {
         # other metadata AND makes it survive a spec rewrite. Falls back to EOF only if there is no section/marker.
         t="$(mktemp)"
         story_tmp_register "$t"
+        # bounded: a field name and a header field value; never free text of unbounded size
         AWKARG_line="- **$field:** $val" _story_marker_awk -f "$BACKEND_GL_HERE/gl-insert-metadata-bullet.awk" "$d" > "$t" || _gl_header_unread "set $field" "$iid" || return
         mv -f "$t" "$d"
     fi
@@ -1444,9 +1469,12 @@ backend_commit_on_trunk() {
     # The branches whose history contains this commit.
     # Every page: an old commit is contained in every branch made after it, so a project with many branches lists the
     # trunk after the first 100 (names sort 'feature/...' before 'main'). [RiskMitigation RA-01]
+    # bounded: a project id; never free text of unbounded size
     out="$(_GL_PID="$pid" _gl_paged "repository/commits/$sha/refs?type=branch" 2>/dev/null)" || return 1
     # The project's own default branch (best-effort) plus the conventional GitFlow integration trunks.
+    # bounded: a project id; never free text of unbounded size
     def="$(_GL_PID="$pid" gl_api GET "" 2>/dev/null | jq -r '.default_branch // empty' 2>/dev/null || true)"
+    # bounded: a branch name; never free text of unbounded size
     printf '%s' "$out" | json_test 'if type=="array" then any(.[]?; .name as $n | $n=="main" or $n=="master" or $n=="develop" or ($dflt!="" and $n==$dflt)) else false end' --arg dflt "$def"
 }
 # backend_project_location -> the story's own project as GitLab names it: its web_url without the scheme, lower case
@@ -1463,6 +1491,7 @@ backend_project_location() {
 backend_mr_merged() {
     local n="$1" pid out
     pid="$(_gl_rt_pid "${2:-}")"; [ -n "$pid" ] || return 1
+    # bounded: a project id; never free text of unbounded size
     out="$(_GL_PID="$pid" gl_api GET "merge_requests/$n" 2>/dev/null)" || return 1
     [ "$(printf '%s' "$out" | jq -r '.state // empty' 2>/dev/null)" = "merged" ]
 }
@@ -1474,6 +1503,7 @@ backend_mr_stall_reason() {
     local n="$1" pid out err st mu
     pid="$(_gl_rt_pid "${2:-}")"; [ -n "$pid" ] || return 0
     # Advice only, never a gate: one attempt, no retries, so an unreachable GitLab adds one short wait to a refusal.
+    # bounded: a project id and a number; never free text of unbounded size
     out="$(STORY_GITLAB_RETRIES=1 _GL_PID="$pid" gl_api GET "merge_requests/$n" 2>/dev/null)" || return 0
     [ "$(printf '%s' "$out" | jq -r '.state // empty' 2>/dev/null)" = opened ] || return 0
     # [CySec] merge_error can carry a server hook's output: terminal escape sequences and other control characters are
@@ -1499,6 +1529,7 @@ backend_branch_merged_on_remote() {
     local br="$1" pid out enc
     pid="$(_gl_rt_pid "${2:-}")"; [ -n "$pid" ] || return 1
     enc="$(printf '%s' "$br" | jq -sRr @uri)"
+    # bounded: a project id; never free text of unbounded size
     out="$(_GL_PID="$pid" gl_api GET "merge_requests?state=merged&source_branch=$enc&per_page=1" 2>/dev/null)" || return 1
     [ "$(printf '%s' "$out" | jq -r 'if type=="array" then length else 0 end' 2>/dev/null)" -gt 0 ] 2>/dev/null
 }
@@ -1517,7 +1548,7 @@ backend_reopen_rootcause_problem() {
     reopened_at="$(backend_last_reopen_at "$1" "$iid")" || return 0    # unreadable events -> cannot judge
     [ -n "$reopened_at" ] || return 0                                   # never reopened -> no gate
     notes="$(_gl_paged "issues/$iid/notes" 2>/dev/null)" || notes="[]"
-    have="$(printf '%s' "$notes" | jq -r --arg t "$reopened_at" --arg m "$STORY_REOPEN_ROOT_CAUSE_MARKER" \
+    have="$(printf '%s' "$notes" | story_jq -r --arg t "$reopened_at" --arg m "$STORY_REOPEN_ROOT_CAUSE_MARKER" \
         '[.[]? | select((.system|not) and (.created_at > $t) and (.body | ascii_downcase | contains($m | ascii_downcase)))] | length' 2>/dev/null)"
     [ "${have:-0}" -gt 0 ] && return 0
     printf 'issue #%s was REOPENED (last %s) and no root-cause has been recorded since — before re-closing, record WHY the previous proof passed while the work was wrong: story reopen-root-cause %s --reason "<why>" (or --file <f>), which posts the "%s" note; an unexplained reopen must never silently re-close' "$iid" "$reopened_at" "$iid" "$STORY_REOPEN_ROOT_CAUSE_MARKER"
@@ -1649,7 +1680,7 @@ _GL_PROOF_MARKER_FORMER='<!-- dogma:story-proof -->'
 backend_proof_write() {   # <dir> <iid> <table> — replace our own prior proof note (never stack), then post the new one.
     local iid="$2" nid resp
     # Paginate: an issue with >100 notes would hide our prior proof note on page 2 → duplicates stack on write.
-    for nid in $(_gl_paged "issues/$iid/notes" | jq -r --arg m "$_GL_PROOF_MARKER" --arg f "$_GL_PROOF_MARKER_FORMER" '.[]? | select((.body//"")|startswith($m) or startswith($f)) | .id' 2>/dev/null); do
+    for nid in $(_gl_paged "issues/$iid/notes" | story_jq -r --arg m "$_GL_PROOF_MARKER" --arg f "$_GL_PROOF_MARKER_FORMER" '.[]? | select((.body//"")|startswith($m) or startswith($f)) | .id' 2>/dev/null); do
         gl_api DELETE "issues/$iid/notes/$nid" >/dev/null
     done
     # [no-fail-open] gl_api masks HTTP/token errors (a 401 curls fine and returns an error body),
@@ -1677,8 +1708,9 @@ backend_proof_read() {    # <dir> <iid> — the proof table text (marker strippe
     # Read the NEWEST marked note: sort_by(.created_at) then take the last, so a later proof UPDATE always wins
     # regardless of the notes-fetch order. (A bare `last` read whichever the API happened to return last — newest-first
     # fetches then returned the OLDEST proof, so an updated proof silently did not take effect.)
+    # bounded: the proof markers, constants; never free text of unbounded size
     _gl_paged "issues/$2/notes" \
-      | jq -r --arg m "$_GL_PROOF_MARKER" --arg f "$_GL_PROOF_MARKER_FORMER" '[.[]? | select((.body//"")|startswith($m) or startswith($f))] | sort_by(.created_at) | (last // {}) | .body // ""' 2>/dev/null \
+      | story_jq -r --arg m "$_GL_PROOF_MARKER" --arg f "$_GL_PROOF_MARKER_FORMER" '[.[]? | select((.body//"")|startswith($m) or startswith($f))] | sort_by(.created_at) | (last // {}) | .body // ""' 2>/dev/null \
       | awk -v m="$_GL_PROOF_MARKER" -v f="$_GL_PROOF_MARKER_FORMER" 'NR==1 && ($0==m || $0==f) {next} {print}'
 }
 backend_done_handles() {  # <dir> — the iids of the DONE (closed + completed) stories, ascending. Used by the proof gate.
@@ -1713,7 +1745,7 @@ _GL_RA_MARKER='<!-- kyklos:risk-assessment -->'
 _GL_RA_MARKER_FORMER='<!-- dogma:risk-assessment -->'
 backend_ra_write() {   # <dir> <iid> <text> — replace our own prior RA note (never stack), then post the new one.
     local iid="$2" nid resp
-    for nid in $(_gl_paged "issues/$iid/notes" | jq -r --arg m "$_GL_RA_MARKER" --arg f "$_GL_RA_MARKER_FORMER" '.[]? | select((.body//"")|startswith($m) or startswith($f)) | .id' 2>/dev/null); do
+    for nid in $(_gl_paged "issues/$iid/notes" | story_jq -r --arg m "$_GL_RA_MARKER" --arg f "$_GL_RA_MARKER_FORMER" '.[]? | select((.body//"")|startswith($m) or startswith($f)) | .id' 2>/dev/null); do
         gl_api DELETE "issues/$iid/notes/$nid" >/dev/null
     done
     # VERIFY the write carried a numeric note id (gl_api masks HTTP/token errors) — never believe an unsaved register.
@@ -1726,8 +1758,9 @@ backend_ra_write() {   # <dir> <iid> <text> — replace our own prior RA note (n
 backend_ra_read() {    # <dir> <iid> — the RA register text (marker stripped); empty if the issue has no RA note.
     # sort_by(.created_at) before last, exactly like backend_proof_read: a later RA UPDATE must win. The
     # notes API does not guarantee creation order, so without the sort a STALE earlier register could be read.
+    # bounded: the risk-assessment markers, constants; never free text of unbounded size
     _gl_paged "issues/$2/notes" \
-      | jq -r --arg m "$_GL_RA_MARKER" --arg f "$_GL_RA_MARKER_FORMER" '[.[]? | select((.body//"")|startswith($m) or startswith($f))] | sort_by(.created_at) | (last // {}) | .body // ""' 2>/dev/null \
+      | story_jq -r --arg m "$_GL_RA_MARKER" --arg f "$_GL_RA_MARKER_FORMER" '[.[]? | select((.body//"")|startswith($m) or startswith($f))] | sort_by(.created_at) | (last // {}) | .body // ""' 2>/dev/null \
       | awk -v m="$_GL_RA_MARKER" -v f="$_GL_RA_MARKER_FORMER" 'NR==1 && ($0==m || $0==f) {next} {print}'
 }
 
@@ -1748,7 +1781,7 @@ backend_epic_records() {
 backend_epic_issues() {
     local body
     body="$(_gl_paged "milestones/$3/issues")" || { printf 'story: could not read the issues of epic %s (see the error above); nothing was changed.\n' "$2" >&2; return 1; }
-    printf '%s' "$body" | jq -c --arg l "$_GL_STORY_LABEL" \
+    printf '%s' "$body" | story_jq -c --arg l "$_GL_STORY_LABEL" \
       '[.[]? | select(.iid != null) | {iid:(.iid|tostring), title:(.title // ""), open:(.state == "opened"), story:(((.labels // []) | map(if type == "object" then .name else . end) | index($l)) != null)}] | sort_by(.iid|tonumber)'
 }
 
@@ -1793,58 +1826,13 @@ backend_add_labels() { [ -n "$3" ] && _gl_write PUT "issues/$2" "add_labels=$3";
 
 # The canonical labels the story lifecycle uses. Ensured to EXIST at project level (backend_ensure_labels) so a user
 # creating a story by hand in the GitLab GUI can SEE + pick them — the tool knew them, the GUI didn't. Each row
-# is name|color|description.
-_GL_KNOWN_LABELS="story|#6699cc|SSDLC story (managed by the story tool)
-status::todo|#cccccc|Story status: not started
-status::doing|#f0ad4e|Story status: in progress
-status::blocked|#d9534f|Story status: blocked, reason not recorded (legacy; block it again with its kind)
-status::blocked-on-issue|#d9534f|Story status: blocked, waiting on another issue, story or merge request
-status::blocked-on-user|#d9534f|Story status: blocked, waiting on the user's answer to a recorded question
-status::blocked-on-external|#d9534f|Story status: blocked, waiting on something outside the tracker
-${STORY_TYPE_LABEL_ROWS}
-kind::development|#3d5afe|Story kind: development (full SSDLC rigor; the default — all proof dimensions)
-kind::analysis|#ff6f00|Story kind: analysis (research; proof = Completeness + Adversarial Review; soft no-code nudge)
-kind::documentation|#00796b|Story kind: documentation (docs; proof = Completeness + Documentation + Adversarial Review; soft no-code nudge)
-proof-override|#8e44ad|User-applied: waive the story proof gate (authenticated override)
-completeness-proof-override|#8e44ad|User-applied: waive the Completeness dimension of the story proof (authenticated override)
-feature-availability-proof-override|#8e44ad|User-applied: waive the Feature Availability dimension of the story proof (authenticated override)
-input-validation-proof-override|#8e44ad|User-applied: waive the Input Validation dimension of the story proof (authenticated override)
-robustness-proof-override|#8e44ad|User-applied: waive the Robustness dimension of the story proof (authenticated override)
-resilience-proof-override|#8e44ad|User-applied: waive the Resilience dimension of the story proof (authenticated override)
-security-posture-proof-override|#8e44ad|User-applied: waive the Security Posture dimension of the story proof (authenticated override)
-defense-in-depth-proof-override|#8e44ad|User-applied: waive the Defense in Depth dimension of the story proof (authenticated override)
-observability-proof-override|#8e44ad|User-applied: waive the Observability dimension of the story proof (authenticated override)
-thread-safety-proof-override|#8e44ad|User-applied: waive the Thread Safety dimension of the story proof (authenticated override)
-configurability-proof-override|#8e44ad|User-applied: waive the Configurability dimension of the story proof (authenticated override)
-test-discipline-proof-override|#8e44ad|User-applied: waive the Test Discipline dimension of the story proof (authenticated override)
-non-duplication-proof-override|#8e44ad|User-applied: waive the Non-Duplication dimension of the story proof (authenticated override)
-documentation-proof-override|#8e44ad|User-applied: waive the Documentation dimension of the story proof (authenticated override)
-poka-yoke-proof-override|#8e44ad|User-applied: waive the Poka-Yoke dimension of the story proof (authenticated override)
-performance-proof-override|#8e44ad|User-applied: waive the Performance dimension of the story proof (authenticated override)
-risk-assessment-proof-override|#8e44ad|User-applied: waive the Risk Assessment dimension of the story proof (authenticated override)
-i18n-proof-override|#8e44ad|User-applied: waive the i18n dimension of the story proof (authenticated override)
-adversarial-review-proof-override|#8e44ad|User-applied: waive the Adversarial Review dimension of the story proof (authenticated override)
-crap-score-proof-override|#8e44ad|User-applied: waive the Max CRAP Score metric of the story proof (authenticated override)
-changed-line-coverage-proof-override|#8e44ad|User-applied: waive the Min Changed-Line Coverage metric of the story proof (authenticated override)
-mutation-level-proof-override|#8e44ad|User-applied: waive the Mutation Level metric of the story proof (authenticated override)
-push-override|#8e44ad|User-applied: authorize a push exception on this story (un-self-grantable)
-merge-override|#8e44ad|User-applied: authorize a merge-without-green exception on this story (un-self-grantable)
-status::parked|#7f8c8d|Story status: parked (user-deferred; not forced by the continue-guard)
-status::wontfix|#616161|Story status: closed as won't-fix
-status::duplicate|#9e9e9e|Story status: closed as duplicate
-status::invalid|#757575|Story status: closed as invalid
-status::archived|#95a5a6|Story status: archived (closed-story history retained on the issue)
-ai-review|#5bc0de|Finding raised by the AI reviewer
-severity::critical|#d9534f|Finding severity: critical
-severity::high|#e67e22|Finding severity: high
-severity::medium|#f0ad4e|Finding severity: medium
-severity::low|#cccccc|Finding severity: low
-ssdlc:phase::Requirements|#1f75cb|SSDLC phase: Requirements (pre-Design structuring/authoring)
-ssdlc:phase::Design|#6699cc|SSDLC phase: Design
-ssdlc:phase::Implementation|#f0ad4e|SSDLC phase: Implementation
-ssdlc:phase::Testing|#8e44ad|SSDLC phase: Testing
-ssdlc:phase::Deployment|#2fb380|SSDLC phase: Deployment
-ssdlc:phase::Review|#e67e22|SSDLC phase: Review"
+# is name|color|description, read from the tracker label catalog file (story_label_catalog_rows in story-lib.sh).
+# When story-lib.sh did not load, its reader is absent: the load failure above is the one message, and the tool
+# refuses on it, so no second error hides it.
+_GL_KNOWN_LABELS=""
+if command -v story_label_catalog_rows >/dev/null 2>&1; then
+  _GL_KNOWN_LABELS="$(story_label_catalog_rows)"
+fi
 
 # DEPRECATED-NAME label aliases — a legacy label whose NAME differs from its canonical scoped
 # twin (unlike backend_prune_legacy_labels, which handles only the `<ns>::<val>`<->`<ns>:<val>` single-colon
@@ -1883,6 +1871,7 @@ backend_ensure_labels() {
     local existing; existing="$(_gl_paged "labels" | jq -r '.[]? | "\(.name)\t\(.color)\t\(.id)"' 2>/dev/null)" || existing=""
     printf '%s\n' "$_GL_KNOWN_LABELS" | while IFS='|' read -r _ln _lc _ld; do
         [ -n "$_ln" ] || continue
+        # bounded: a label name from the tool's fixed label list (GitLab caps a label at 255 characters)
         local _row; _row="$(printf '%s\n' "$existing" | awk -F'\t' -v n="$_ln" '$1==n{print; exit}')"
         if [ -z "$_row" ]; then
             gl_api POST "labels" "name=$_ln" "color=$_lc" "description=$_ld" >/dev/null 2>&1 || true   # missing -> create
@@ -1914,6 +1903,7 @@ backend_prune_aliases() {
     local existing; existing="$(_gl_paged "labels" | jq -r '.[]? | "\(.name)\t\(.id)"' 2>/dev/null)" || return 0
     printf '%s\n' "$_GL_LABEL_ALIASES" | while IFS='|' read -r _an _ac; do
         [ -n "$_an" ] && [ -n "$_ac" ] || continue
+        # bounded: a label name from the tool's fixed label list (GitLab caps a label at 255 characters)
         local _row; _row="$(printf '%s\n' "$existing" | awk -F'\t' -v n="$_an" '$1==n{print; exit}')"
         [ -n "$_row" ] || continue                                         # alias def not present -> nothing to prune
         local _lid _ns _val; _lid="$(printf '%s' "$_row" | cut -f2)"
@@ -1945,6 +1935,7 @@ backend_prune_legacy_labels() {
         case "$_kn" in *::*) ;; *) continue ;; esac                       # only scoped known labels have a legacy twin
         local _legacy; _legacy="$(printf '%s' "$_kn" | sed 's/::\([^:]*\)$/:\1/')"    # collapse the LAST :: -> :
         [ "$_legacy" = "$_kn" ] && continue
+        # bounded: a label name from the tool's fixed label list (GitLab caps a label at 255 characters)
         local _row; _row="$(printf '%s\n' "$existing" | awk -F'\t' -v n="$_legacy" '$1==n{print; exit}')"
         [ -n "$_row" ] || continue                                        # legacy def not present -> nothing to prune
         local _lid _ns _val; _lid="$(printf '%s' "$_row" | cut -f2)"
@@ -1999,7 +1990,7 @@ _ensure_kyklos_version_label() {
 
 _gl_set_scoped() {   # <iid> <namespace> <value>  — mutex-set the canonical <namespace>::<value>
     local iid="$1" ns="$2" val="$3" rem alias_names _vl
-    rem="$(_gl_issue "$iid" | jq -r --arg ns "$ns" --arg keep "$ns::$val" \
+    rem="$(_gl_issue "$iid" | story_jq -r --arg ns "$ns" --arg keep "$ns::$val" \
         '[ .labels[]? | select(test("^" + $ns + ":")) | select(. != $keep) ] | join(",")' 2>/dev/null)"
     # ALSO strip any deprecated-name alias of the canonical being set (e.g. setting type::fix
     # removes the built-in `bug`), so the alias converges to the canonical — the same mutex guarantee, across names.
@@ -2013,7 +2004,7 @@ _gl_set_scoped() {   # <iid> <namespace> <value>  — mutex-set the canonical <n
 }
 _gl_get_scoped() {   # <iid> <namespace> -> current value (suffix), preferring the scoped canonical, or empty
     local iid="$1" ns="$2" v
-    v="$(_gl_issue "$iid" | jq -r --arg ns "$ns" \
+    v="$(_gl_issue "$iid" | story_jq -r --arg ns "$ns" \
         '[ .labels[]? | select(test("^" + $ns + ":")) ] as $m
          | ( ($m | map(select(startswith($ns + "::"))) | .[0]) // ($m | .[0]) // "" )
          | sub("^" + $ns + "::?"; "")' 2>/dev/null | head -1)"
@@ -2077,6 +2068,7 @@ backend_owner_override() {
     self="$(_gl_self_user_id 2>/dev/null || true)"
     [ -n "$self" ] || return 1
     ev="$(_gl_paged "issues/$iid/resource_label_events")" || return 1
+    # bounded: a label name and a user id; never free text of unbounded size
     printf '%s' "$ev" | json_test '
         type == "array"
         and (([ .[] | select(((.label.name // "") | ascii_downcase) == $lbl) ] | sort_by(.id) | last) as $e
@@ -2114,16 +2106,20 @@ backend_archive_row()   { story_emit_row "$(_gl_materialize "$2")"; }           
 # gl-story-audit.jq for the rules), plus `merged-open`: a story whose own branch (feature|hotfix/story-<iid>-*, or feature|hotfix/story-<iid> with no
 # slug) has a
 # MERGED merge request in the last 60 days while the story is still open and marked todo (or has no status). Prints `iid<TAB>rule<TAB>detail` lines;
-# rc 0 always (a report, not a gate). Stub-aware via _gl_paged.
+# rc 0 when both lists were read and judged (a report, not a gate), 3 when a list could not be read or judged: a
+# failed read is never reported as "every open story is consistent". Stub-aware via _gl_paged.
 backend_story_audit() {
-    local open since merged
-    open="$(_gl_paged "issues?state=opened&labels=story" 2>/dev/null)" || open='[]'
-    [ -n "$open" ] || open='[]'
-    printf '%s' "$open" | jq -rf "$BACKEND_GL_HERE/gl-story-audit.jq" 2>/dev/null || true
+    local open since merged findings
+    open="$(_gl_paged "issues?state=opened&labels=story")" && printf '%s' "$open" | json_test 'type == "array"' \
+      || { echo "[story] audit: the open stories could not be read from GitLab; nothing was judged." >&2; return 3; }
+    printf '%s' "$open" | story_jq -rf "$BACKEND_GL_HERE/gl-story-audit.jq" \
+      || { echo "[story] audit: the open stories could not be judged; nothing was reported." >&2; return 3; }
     since="${STORY_AUDIT_SINCE:-$(date -u -d '60 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)}"
-    merged="$(_gl_paged "merge_requests?state=merged&updated_after=$since" 2>/dev/null)" || merged='[]'
-    [ -n "$merged" ] || merged='[]'
-    jq -rn --argjson open "$open" --argjson merged "$merged" '
+    merged="$(_gl_paged "merge_requests?state=merged&updated_after=$since")" && printf '%s' "$merged" | json_test 'type == "array"' \
+      || { echo "[story] audit: the merged merge requests could not be read from GitLab; the merged-open rule was not judged." >&2; return 3; }
+    # Both lists reach jq through story_jq (from files): on a large project the open stories alone pass the 128 KiB a
+    # command-line argument may hold.
+    findings="$(story_jq -rn --json open "$open" --json merged "$merged" '
         # only stories nobody has marked as worked (todo or no status): a doing/blocked/parked story legitimately
         # ships in several merge requests before it closes.
         ($open | map(select((.labels // []) as $l
@@ -2133,5 +2129,7 @@ backend_story_audit() {
         | .source_branch as $b
         | ($b | capture("^(feature|hotfix)/story-(?<n>[0-9]+)(-|$)") | .n | tonumber) as $n
         | select($ids | index($n) != null)
-        | "\($n)\tmerged-open\tbranch \($b) merged (!\(.iid)) but the story is still open"' 2>/dev/null | sort -u || true
+        | "\($n)\tmerged-open\tbranch \($b) merged (!\(.iid)) but the story is still open"')" \
+      || { echo "[story] audit: the merged merge requests could not be judged against the open stories." >&2; return 3; }
+    [ -z "$findings" ] || printf '%s\n' "$findings" | sort -u
 }

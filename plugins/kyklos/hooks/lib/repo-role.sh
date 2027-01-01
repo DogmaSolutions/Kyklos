@@ -29,6 +29,7 @@ _rr_getkey() {
     local f="$1" k="$2" v
     [ -f "$f" ] || return 1
     # A NUL in the file must not hide the key (CWE-158): it is dropped before the line is read.
+    # bounded: a setting name, a constant in the calling code
     v="$(LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C awk -v k="$k" '
         { line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
           if (line == "" || substr(line, 1, 1) == "#") next

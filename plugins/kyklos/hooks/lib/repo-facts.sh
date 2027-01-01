@@ -69,6 +69,7 @@ _rf_one() {
         top="$(cd "$top" 2>/dev/null && pwd -P)" || top=""
     fi
     if [ -z "$top" ]; then
+        # bounded: a folder path (PATH_MAX, 4096 bytes)
         jq -cn --arg p "$path" '{path:$p, top:"", origin:"", branch:"", head:"", ahead:null, behind:null, declared:"", worktree:false}'
         return 0
     fi
@@ -78,6 +79,7 @@ _rf_one() {
     if [ -n "$head" ] && [ -f "$cache" ]; then
         now="$(date +%s)"; mtime="$(stat -c %Y "$cache" 2>/dev/null || echo 0)"
         # A cache file that is not one JSON object (cut short, emptied) is not reused: jq fails on it or prints nothing.
+        # bounded: a folder path (PATH_MAX, 4096 bytes)
         if [ $((now - mtime)) -lt "$REPO_FACTS_TTL_SECONDS" ] \
             && cached="$(jq -c --arg p "$path" 'objects | .path = $p' "$cache" 2>/dev/null)" && [ -n "$cached" ]; then
             printf '%s\n' "$cached"
@@ -96,12 +98,14 @@ _rf_one() {
     [ -n "$gitdir" ] && [ -n "$common" ] && [ "$(cd "$gitdir" && pwd -P)" != "$common" ] && worktree=true
 
     local json
+    # bounded: paths (PATH_MAX, 4096 bytes), branch names (255 bytes per part) and commit ids of one checkout
     json="$(jq -cn --arg p "$path" --arg top "$top" --arg origin "$origin" --arg branch "$branch" --arg head "$head" \
         --argjson ahead "$ahead" --argjson behind "$behind" --arg declared "$declared" --argjson worktree "$worktree" \
         '{path:$p, top:$top, origin:$origin, branch:$branch, head:$head, ahead:$ahead, behind:$behind, declared:$declared, worktree:$worktree}')"
     if [ -n "$trunk" ]; then
         trunk_commit="$(git -C "$top" rev-parse --verify -q "refs/remotes/origin/$trunk^{commit}" 2>/dev/null \
             || git -C "$top" rev-parse --verify -q "refs/heads/$trunk^{commit}" 2>/dev/null || true)"
+        # bounded: a branch name (255 bytes per part) and a commit id
         json="$(printf '%s' "$json" | jq -c --arg b "$trunk" --arg c "$trunk_commit" '.trunk = {branch:$b, commit:$c}')"
     fi
 

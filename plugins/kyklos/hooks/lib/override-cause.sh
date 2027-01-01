@@ -30,8 +30,10 @@ override_cause_named() {
     command -v bridge_mcp_call >/dev/null 2>&1 || { OVERRIDE_CAUSE_WHY="the bridge client (hooks/lib/bridge-mcp.sh) is missing"; return 1; }
     [ -n "$iid" ] || { OVERRIDE_CAUSE_WHY="the story number is unknown"; return 1; }
     if [ -n "$which" ]; then
+        # bounded: an issue number, a project id or path and an override label name (GitLab caps a label at 255 characters)
         args="$(jq -cn --arg id "$iid" --arg p "$project" --arg o "$which" '{id:$id, override:$o} + (if $p == "" then {} else {project:$p} end)')"
     else
+        # bounded: an issue number and a project id or path (GitLab caps a project path at 255 characters per part)
         args="$(jq -cn --arg id "$iid" --arg p "$project" '{id:$id} + (if $p == "" then {} else {project:$p} end)')"
     fi
     reply="$(bridge_mcp_call proof_validate "$args" 120)" || { OVERRIDE_CAUSE_WHY="the bridge did not answer proof_validate, so the override's cause cannot be checked"; return 1; }

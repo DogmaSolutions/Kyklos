@@ -67,7 +67,12 @@ listed here.
   `(real environment: <where>)`, and for an item proven in another project's pipeline
   `(real environment: consumer <group/project> job <job name>)`; an item set aside with `**Moved to …**`,
   `moved to #<n>`, `moved to story <n>`, `<id>: dropped` or `<id> was dropped`; and a waived risk register with the line
-  `Risk-Assessment-Waived:`.
+  `Risk-Assessment-Waived:`. An item proven by a check suite run in a development container carries
+  `(real environment: a fresh development container)` (or `a new development container`, `development container` or `container`).
+- **Container check lines**, the lines a check suite prints when `story container-run` records its run: a line that
+  starts with `PASS` or with the word ok is a passed check and one that starts with `not ok`, `FAIL` or `BAD` a failed one, each
+  followed by its label; a line marked `# SKIP` or `# TODO`, or saying `skip`, `skipped` or `skipping`, counts as
+  neither.
 - **Contract section**, for a story that starts with the Contract line: the section `## Contract`; on each item line,
   one class after the requirement (IS, `PART`, `TOUCH` or `NONE`) and the cited nodes, separated by a comma or `and`,
   then parts separated by a bar: `standing:`, `residual:` (an issue, or `none` with the reason), `searches:`,

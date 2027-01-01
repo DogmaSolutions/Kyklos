@@ -122,6 +122,7 @@ story file get <id> <file> [--note <n>] [--out <path>] [--force]  # download one
 story file attach <id> <path> [--note <n> | --new-note [--text <t>]]  # upload a workspace file; the bridge writes GitLab's link (description by default)
 story file replace <id> <file> <path> / story file delete <id> <file>  # the stored copy goes too unless another place links it
 story attach-coverage <id> <bashcov report or folder> [--tree <host tree>]  # SHELL coverage into the content ledger (see below)
+story container-run <id> <suite>     # inside a development container: run a check suite and record the run (real environment: container)
 story set <id> status=Todo --reopen --reason "<why>"             # reopen a CLOSED story: explicit + explained
 story reopen-root-cause <id> --reason "<why>" | --file <f>        # record why an ALREADY reopened story was reopened
 story proof <id> --draft --branch <deliverable>                  # bridge mode on: assemble the proof from the evidence the bridge holds
@@ -220,12 +221,13 @@ has no epic state or dates, so `close`, `reopen` and dates are refused there.
   `Stories/_archive/superseded/`.
 - **Every argument before the first write (always on).** `story new` and `story adopt` check every argument before
   they write anything (a label, the folder, the issue). On a tracker, a `--dir` that names no existing folder is
-  refused. `--type` is one plain word of a-z, 0-9 and dashes; the known types (`STORY_KNOWN_TYPES` in
-  `lib/story-lib.sh`, the type labels the tool creates) are listed by `story help`; a project's own word is kept as
+  refused. `--type` is one plain word of a-z, 0-9 and dashes; the known types (the `type::` rows of
+  `lib/tracker-label-catalog.txt`, the type labels the tool creates) are listed by `story help`; a project's own word is kept as
   given.
   `story new ... --dry-run` runs every check, prints what it would create and writes nothing.
 - **Project labels.** On gitlab, `story new` and `story close` create any missing lifecycle label at project level
-  (`_GL_KNOWN_LABELS` in `lib/story-backend-gitlab.sh`); fail-open.
+  (every row of `lib/tracker-label-catalog.txt`, one `name|colour|description` per line); fail-open. A missing
+  or empty catalog file is named on stderr, never read as no labels.
 
 ### Spec, phase and status
 
@@ -254,7 +256,9 @@ Starting or adopting a story on its own `feature|hotfix/story-<id>-*` branch rec
 arming a later slice's branch moves the field to it (a field that cites merge requests, commits or a trunk stays); the
 story gets one note. Status and
 phase labels are written only by the story tool: a raw label edit is blocked. `story audit` lists every open story
-that contradicts itself (one `#<id> <rule> <detail>` line each, exit 1); repair each with the story tool.
+that contradicts itself (one `#<id> <rule> <detail>` line each, exit 1); repair each with the story tool. When GitLab
+cannot be read, or answers something that is not a list, it exits 3 and judges nothing: it never says every story is
+consistent on a read that failed.
 
 **A closed story is never reopened by accident.** `story set` refuses an open status on a closed story. To really
 reopen: `story set <id> status=<status> --reopen --reason "<why>"`, which posts a `Reopen-Root-Cause:` note the

@@ -26,6 +26,8 @@
 # shellcheck source=../../../hooks/lib/bridge-mcp.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/lib/bridge-mcp.sh" || return 1
 require_lib "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/lib/json-answer.sh" json_test json_read || return 1
+# shellcheck source=story-jq.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/story-jq.sh" story_jq || return 1
 
 _SSDLC_MODE=""
 
@@ -57,7 +59,7 @@ ssdlc_engine_mode() {
     # exercises, and the live bridge would write the real tracker. Neither the live session's last-known mode is read
     # nor a mode recorded for it.
     if bridge_mcp_sealed && ! bridge_mcp_endpoint >/dev/null 2>&1; then _SSDLC_MODE="off"; printf 'off'; return 0; fi
-    resp="$(bridge_mcp_call ssdlc_mode "$(jq -cn --arg p "$project" '{project:$p}')" 30)"; rc=$?
+    resp="$(bridge_mcp_call ssdlc_mode "$(story_jq -cn --arg p "$project" '{project:$p}')" 30)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         if [ -f "$(ssdlc_last_mode_file)" ] && [ "$(cat "$(ssdlc_last_mode_file)" 2>/dev/null)" = "on" ]; then
             printf 'unreachable'
@@ -140,7 +142,7 @@ ssdlc_proof_digest() {
 ssdlc_report_append() {
     local f; f="$(ssdlc_report_file)"
     mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
-    jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg op "$1" --arg id "$2" --argjson agree "$3" \
+    story_jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg op "$1" --arg id "$2" --json agree "$3" \
         --arg bash "$4" --arg cs "$5" --arg note "${6:-}" \
         '{ts:$ts,op:$op,id:$id,agree:$agree,bash:$bash,csharp:$cs,note:$note}' >> "$f" 2>/dev/null || true
 }
@@ -175,7 +177,7 @@ ssdlc_verb_for() {
                 esac
             done
             [ -n "$type" ] && [ -n "$epic" ] || return 0
-            printf 'story_new\t%s' "$(jq -cn --arg s "$slug" --arg t "$type" --arg e "$epic" --arg ti "${title:-$slug}" --arg k "$kind" --arg p "$parent" --arg w "$work" --arg v "$(ssdlc_version)" --arg sv "$severity" \
+            printf 'story_new\t%s' "$(story_jq -cn --arg s "$slug" --arg t "$type" --arg e "$epic" --arg ti "${title:-$slug}" --arg k "$kind" --arg p "$parent" --arg w "$work" --arg v "$(ssdlc_version)" --arg sv "$severity" \
                 '{slug:$s,type:$t,epic:$e,title:$ti} + (if $k == "" then {} else {kind:$k} end) + (if $sv == "" then {} else {severity:$sv} end) + (if $p == "" then {} else {parent:$p} end) + (if $w == "" then {} else {work:$w} end) + (if $v == "" then {} else {version:$v} end)')"
             return 0 ;;
         track_finding)
@@ -189,7 +191,7 @@ ssdlc_verb_for() {
                 esac
             done
             [ -n "${_SSDLC_INPUT:-}" ] && json_test 'type == "object" and ((.title // "") != "")' < "$_SSDLC_INPUT" || return 0
-            printf 'track_finding\t%s' "$(jq -c --arg t "$type" --arg v "$(ssdlc_version)" \
+            printf 'track_finding\t%s' "$(story_jq -c --arg t "$type" --arg v "$(ssdlc_version)" \
                 '{title:(.title|tostring), file:((.file // "")|tostring), line:((.line // "")|tostring), detail:((.detail // "")|tostring), severity:((.severity // "")|tostring), type:$t} + (if $v == "" then {} else {version:$v} end)' "$_SSDLC_INPUT")"
             return 0 ;;
         requirements)
@@ -204,7 +206,7 @@ ssdlc_verb_for() {
                 esac
             done
             [ -n "$ref" ] && [ -n "$file" ] && [ -f "$file" ] || return 0
-            printf 'story_spec_set\t%s' "$(jq -cn --arg id "$(ssdlc_story_key "$ref")" --rawfile t "$file" '{id:$id,text:$t}')"
+            printf 'story_spec_set\t%s' "$(story_jq -cn --arg id "$(ssdlc_story_key "$ref")" --rawfile t "$file" '{id:$id,text:$t}')"
             return 0 ;;
         epic_set|archive)
             # The epic operations name an epic, not a story. Only the options given travel: an update keeps the goal
@@ -213,18 +215,18 @@ ssdlc_verb_for() {
             case "$epic" in E[0-9]*) shift ;; *) return 0 ;; esac
             while [ "$#" -gt 0 ]; do
                 case "$1" in
-                    --title) opts="$(printf '%s' "$opts" | jq -c --arg v "${2:-}" '. + {title:$v}')"; shift 2 || return 0 ;;
-                    --goal) opts="$(printf '%s' "$opts" | jq -c --arg v "${2:-}" '. + {goal:$v}')"; shift 2 || return 0 ;;
-                    --start) opts="$(printf '%s' "$opts" | jq -c --arg v "${2:-}" '. + {start_date:$v}')"; shift 2 || return 0 ;;
-                    --due) opts="$(printf '%s' "$opts" | jq -c --arg v "${2:-}" '. + {due_date:$v}')"; shift 2 || return 0 ;;
+                    --title) opts="$(printf '%s' "$opts" | story_jq -c --arg v "${2:-}" '. + {title:$v}')"; shift 2 || return 0 ;;
+                    --goal) opts="$(printf '%s' "$opts" | story_jq -c --arg v "${2:-}" '. + {goal:$v}')"; shift 2 || return 0 ;;
+                    --start) opts="$(printf '%s' "$opts" | story_jq -c --arg v "${2:-}" '. + {start_date:$v}')"; shift 2 || return 0 ;;
+                    --due) opts="$(printf '%s' "$opts" | story_jq -c --arg v "${2:-}" '. + {due_date:$v}')"; shift 2 || return 0 ;;
                     --dir) shift 2 || return 0 ;;
                     *) return 0 ;;
                 esac
             done
             if [ "$op" = archive ]; then
-                printf 'epic_archive\t%s' "$(jq -cn --arg e "$epic" '{epic:$e}')"
+                printf 'epic_archive\t%s' "$(story_jq -cn --arg e "$epic" '{epic:$e}')"
             elif printf '%s' "$opts" | json_test '(.title // "") != ""'; then
-                printf 'epic_set\t%s' "$(printf '%s' "$opts" | jq -c --arg e "$epic" '{epic:$e} + .')"
+                printf 'epic_set\t%s' "$(printf '%s' "$opts" | story_jq -c --arg e "$epic" '{epic:$e} + .')"
             fi
             return 0 ;;
     esac
@@ -253,20 +255,20 @@ ssdlc_verb_for() {
                                  [ "$nbranch" -eq 0 ] || { printf 'refuse\t%s' "set: branch was given twice; a story records ONE Branch value. Put every deliverable in one value (branch=\"A, B\")."; return 0; }
                                  nbranch=1
                              fi
-                             fields="$(printf '%s' "$fields" | jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k): $v}')"; fi ;;
+                             fields="$(printf '%s' "$fields" | story_jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k): $v}')"; fi ;;
                 esac
                 shift
             done
             # Header fields (anything but the status) are one write through the bridge, all checked before any lands.
             if [ -z "$status" ]; then
                 [ "$fields" != '{}' ] && [ "$flags" -eq 0 ] || return 0
-                printf 'story_field_set\t%s' "$(jq -cn --arg id "$id" --arg f "$fields" '{id:$id,fields:$f}')"
+                printf 'story_field_set\t%s' "$(story_jq -cn --arg id "$id" --arg f "$fields" '{id:$id,fields:$f}')"
                 return 0
             fi
             # A close may carry the deliverable it cites and its summary: the bridge judges and records them with the close.
             if [ "$(story_normalize_status "$status")" = "Done" ] && [ "$flags" -eq 0 ] \
                && printf '%s' "$fields" | json_test '(keys | map(ascii_downcase)) - ["branch","summary"] == []'; then
-                printf 'story_close\t%s' "$(jq -cn --arg id "$id" --argjson f "$fields" '{id:$id} + ($f | with_entries(.key |= ascii_downcase))')"
+                printf 'story_close\t%s' "$(story_jq -cn --arg id "$id" --json f "$fields" '{id:$id} + ($f | with_entries(.key |= ascii_downcase))')"
                 return 0
             fi
             if [ "$fields" != '{}' ]; then
@@ -275,10 +277,10 @@ ssdlc_verb_for() {
             fi
             [ "$flags" -eq 0 ] || return 0
             if [ "$(story_normalize_status "$status")" = "Done" ]; then
-                printf 'story_close\t%s' "$(jq -cn --arg id "$id" '{id:$id}')"
+                printf 'story_close\t%s' "$(story_jq -cn --arg id "$id" '{id:$id}')"
             else
                 local cs; cs="$(ssdlc_cs_status "$status")"; [ -n "$cs" ] || return 0
-                printf 'story_set_status\t%s' "$(jq -cn --arg id "$id" --arg s "$cs" '{id:$id,status:$s}')"
+                printf 'story_set_status\t%s' "$(story_jq -cn --arg id "$id" --arg s "$cs" '{id:$id,status:$s}')"
             fi ;;
         phase)
             local ph="${1:-}" reason="" advance=0 a
@@ -296,13 +298,13 @@ ssdlc_verb_for() {
             # written by story_phase (see ssdlc_phase_advance_on). An advance carries no reason: it never goes back.
             if [ "$advance" -eq 1 ]; then
                 [ -z "$reason" ] || return 0
-                printf 'phase_advance\t%s' "$(jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" '{id:$id,phase:$p}')"
+                printf 'phase_advance\t%s' "$(story_jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" '{id:$id,phase:$p}')"
                 return 0
             fi
-            a="$(jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" --arg r "$reason" '{id:$id,phase:$p} + (if $r == "" then {} else {reason:$r} end)')"
+            a="$(story_jq -cn --arg id "$id" --arg p "$(story_phase_canon "$ph")" --arg r "$reason" '{id:$id,phase:$p} + (if $r == "" then {} else {reason:$r} end)')"
             printf 'story_phase\t%s' "$a" ;;
         resume)
-            printf 'story_resume\t%s' "$(jq -cn --arg id "$id" '{id:$id}')" ;;
+            printf 'story_resume\t%s' "$(story_jq -cn --arg id "$id" '{id:$id}')" ;;
         close)
             # The cited deliverable and the summary travel with the close, so Remote Truth judges what the close cites.
             local branch="" summary="" have_branch=0 have_summary=0
@@ -326,7 +328,7 @@ ssdlc_verb_for() {
                     *) printf 'refuse\t%s' "close: unknown argument '$1' (it takes --branch, --summary and --dir). Nothing was closed."; return 0 ;;
                 esac
             done
-            printf 'story_close\t%s' "$(jq -cn --arg id "$id" --arg b "$branch" --arg s "$summary" --argjson hb "$have_branch" --argjson hs "$have_summary" \
+            printf 'story_close\t%s' "$(story_jq -cn --arg id "$id" --arg b "$branch" --arg s "$summary" --json hb "$have_branch" --json hs "$have_summary" \
                 '{id:$id} + (if $hb == 1 then {branch:$b} else {} end) + (if $hs == 1 then {summary:$s} else {} end)')" ;;
         adopt)
             local type="" epic="" kind="" work="" severity=""
@@ -342,11 +344,11 @@ ssdlc_verb_for() {
                 esac
             done
             [ -n "$type" ] && [ -n "$epic" ] || return 0
-            printf 'story_adopt\t%s' "$(jq -cn --arg id "$id" --arg t "$type" --arg e "$epic" --arg k "$kind" --arg w "$work" --arg v "$(ssdlc_version)" --arg sv "$severity" \
+            printf 'story_adopt\t%s' "$(story_jq -cn --arg id "$id" --arg t "$type" --arg e "$epic" --arg k "$kind" --arg w "$work" --arg v "$(ssdlc_version)" --arg sv "$severity" \
                 '{id:$id,type:$t,epic:$e} + (if $k == "" then {} else {kind:$k} end) + (if $sv == "" then {} else {severity:$sv} end) + (if $w == "" then {} else {work:$w} end) + (if $v == "" then {} else {version:$v} end)')" ;;
         structure|kind)
             [ "$#" -eq 0 ] || { [ "$1" = "--dir" ] && [ "$#" -eq 2 ]; } || return 0
-            printf 'story_%s\t%s' "$op" "$(jq -cn --arg id "$id" '{id:$id}')" ;;
+            printf 'story_%s\t%s' "$op" "$(story_jq -cn --arg id "$id" '{id:$id}')" ;;
         reopen_root_cause)
             # The root-cause note is written by the bridge's coordination desk, which re-checks the same rules.
             local reason="" have=0
@@ -359,7 +361,7 @@ ssdlc_verb_for() {
                 esac
             done
             [ "$have" -eq 1 ] || return 0
-            printf 'story_reopen_root_cause\t%s' "$(jq -cn --arg id "$id" --arg r "$reason" '{iid:$id,reason:$r}')" ;;
+            printf 'story_reopen_root_cause\t%s' "$(story_jq -cn --arg id "$id" --arg r "$reason" '{iid:$id,reason:$r}')" ;;
         parent)
             local parent="${1:-}"
             case "$parent" in ''|--*) return 0 ;; esac
@@ -370,7 +372,7 @@ ssdlc_verb_for() {
                     *) return 0 ;;
                 esac
             done
-            printf 'story_parent\t%s' "$(jq -cn --arg id "$id" --arg p "$parent" '{id:$id,parent:$p}')" ;;
+            printf 'story_parent\t%s' "$(story_jq -cn --arg id "$id" --arg p "$parent" '{id:$id,parent:$p}')" ;;
         proof)
             # The bridge parses, validates and renders every proof write; the tool only forwards the request.
             # Each --metric 'Item|tool|value[|link]' belongs to the --set before it; the bridge renders its formal group.
@@ -386,7 +388,7 @@ ssdlc_verb_for() {
                         [ "${#sets[@]}" -gt 0 ] || { printf 'refuse\t%s' "proof: --metric belongs to the --set before it (the row it cites in); give --set 'Dimension=VERDICT|evidence' first."; return 0; }
                         [ "$#" -ge 2 ] || return 0
                         local last=$(( ${#sets[@]} - 1 ))
-                        set_metrics[last]="$(jq -c --arg m "$2" '. + [$m]' <<<"${set_metrics[last]}")"; any_metric=1; shift 2 || return 0 ;;
+                        set_metrics[last]="$(story_jq -c --arg m "$2" '. + [$m]' <<<"${set_metrics[last]}")"; any_metric=1; shift 2 || return 0 ;;
                     --apply) apply="${2:-}"; shift 2 || return 0 ;;
                     --write) write=1; shift ;;
                     --template) template=1; shift ;;
@@ -400,7 +402,7 @@ ssdlc_verb_for() {
                     printf 'refuse\t%s' "proof: --draft is a write of its own; run 'proof $ref --draft' alone, then fill the rows it leaves open with --set."
                     return 0
                 fi
-                printf 'proof_draft\t%s' "$(jq -cn --arg id "$id" --arg b "$branch" --argjson hb "$have_branch" '{id:$id} + (if $hb == 1 then {branch:$b} else {} end)')"
+                printf 'proof_draft\t%s' "$(story_jq -cn --arg id "$id" --arg b "$branch" --json hb "$have_branch" '{id:$id} + (if $hb == 1 then {branch:$b} else {} end)')"
                 return 0
             fi
             [ "$have_branch" -eq 0 ] || return 0
@@ -409,7 +411,7 @@ ssdlc_verb_for() {
             [ "$format" = markdown ] || { [ -z "$apply" ] && [ "${#sets[@]}" -eq 0 ] && [ "$write" -eq 0 ]; } || return 0
             if [ -n "$apply" ]; then
                 [ -f "$apply" ] || return 0
-                printf 'proof_set\t%s' "$(jq -cn --arg id "$id" --rawfile t "$apply" '{id:$id,table:$t}')"
+                printf 'proof_set\t%s' "$(story_jq -cn --arg id "$id" --rawfile t "$apply" '{id:$id,table:$t}')"
             elif [ "${#sets[@]}" -gt 0 ] || [ "$write" -eq 1 ]; then
                 if [ "$any_metric" -eq 1 ]; then
                     # {set, metrics} entries: the assignment and its structured metrics side by side, never markup. A --set
@@ -418,20 +420,23 @@ ssdlc_verb_for() {
                     local entries="[]" i
                     for i in "${!sets[@]}"; do
                         if [ "${set_metrics[i]}" = "[]" ]; then
-                            entries="$(jq -c --arg s "${sets[i]}" '. + [$s]' <<<"$entries")"
+                            entries="$(story_jq -c --arg s "${sets[i]}" '. + [$s]' <<<"$entries")"
                         else
-                            entries="$(jq -c --arg s "${sets[i]}" --argjson m "${set_metrics[i]}" '. + [{set:$s,metrics:$m}]' <<<"$entries")"
+                            entries="$(story_jq -c --arg s "${sets[i]}" --json m "${set_metrics[i]}" '. + [{set:$s,metrics:$m}]' <<<"$entries")"
                         fi
                     done
-                    printf 'proof_set\t%s' "$(jq -cn --arg id "$id" --argjson e "$entries" '{id:$id,sets:($e|tojson)}')"
+                    printf 'proof_set\t%s' "$(story_jq -cn --arg id "$id" --json e "$entries" '{id:$id,sets:($e|tojson)}')"
                 else
-                    printf 'proof_set\t%s' "$(jq -cn --arg id "$id" '{id:$id,sets:($ARGS.positional|tojson)}' --args "${sets[@]}")"
+                    # Each assignment is bound by name (story_jq), never passed with --args on the command line.
+                    local plain="[]" one
+                    for one in "${sets[@]}"; do plain="$(story_jq -c --arg s "$one" '. + [$s]' <<<"$plain")" || return 1; done
+                    printf 'proof_set\t%s' "$(story_jq -cn --arg id "$id" --json e "$plain" '{id:$id,sets:($e|tojson)}')"
                 fi
             elif [ "$template" -eq 0 ]; then
                 if [ "$format" != markdown ]; then
-                    printf 'proof_get\t%s' "$(jq -cn --arg id "$id" --arg f "$format" '{id:$id,format:$f}')"
+                    printf 'proof_get\t%s' "$(story_jq -cn --arg id "$id" --arg f "$format" '{id:$id,format:$f}')"
                 else
-                    printf 'proof_get\t%s' "$(jq -cn --arg id "$id" '{id:$id}')"
+                    printf 'proof_get\t%s' "$(story_jq -cn --arg id "$id" '{id:$id}')"
                 fi
             fi ;;
         ra)
@@ -444,7 +449,7 @@ ssdlc_verb_for() {
                 esac
             done
             [ -n "$apply" ] && [ -f "$apply" ] || return 0
-            printf 'ra_set\t%s' "$(jq -cn --arg id "$id" --rawfile t "$apply" '{id:$id,text:$t}')" ;;
+            printf 'ra_set\t%s' "$(story_jq -cn --arg id "$id" --rawfile t "$apply" '{id:$id,text:$t}')" ;;
     esac
 }
 
@@ -559,6 +564,7 @@ ssdlc_route() {
     if [ "$op" = track_finding ]; then
         # The finding is read from stdin by both the bridge request and the bash run.
         stdin_copy="$(mktemp)"; cat > "$stdin_copy"
+        # bounded: a temporary file path; never free text of unbounded size
         _SSDLC_INPUT="$stdin_copy" _ssdlc_route_run "$op" "${argv[@]}" < "$stdin_copy"; rc=$?
         rm -f "$stdin_copy"
         return "$rc"
@@ -637,7 +643,7 @@ ssdlc_phase_advance_on() {
     id="$(printf '%s' "$args" | jq -r '.id')"; phase="$(printf '%s' "$args" | jq -r '.phase')"; project="$(printf '%s' "$args" | jq -r '.project')"
     [ -n "$(story_phase_canon "$phase")" ] || die "phase --advance: invalid target phase '$phase' — one of: $STORY_PHASE_ORDER" 2
     started="$(ssdlc_clock)"
-    resp="$(bridge_mcp_call story_get "$(jq -cn --arg id "$id" --arg p "$project" '{id:$id,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
+    resp="$(bridge_mcp_call story_get "$(story_jq -cn --arg id "$id" --arg p "$project" '{id:$id,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_get "$rc" "$id" "$(($(ssdlc_clock) - started))" "$SSDLC_BRIDGE_CALL_SECONDS")" 3
     text="$(bridge_mcp_text "$resp")"
     if bridge_mcp_is_error "$resp"; then
@@ -655,7 +661,7 @@ ssdlc_phase_advance_on() {
         noop*) printf '%s\n' "${dec#noop	}"; return 0 ;;
     esac
     started="$(ssdlc_clock)"
-    resp="$(bridge_mcp_call story_phase "$(jq -cn --arg id "$id" --arg ph "${dec#move	}" --arg p "$project" '{id:$id,phase:$ph,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
+    resp="$(bridge_mcp_call story_phase "$(story_jq -cn --arg id "$id" --arg ph "${dec#move	}" --arg p "$project" '{id:$id,phase:$ph,project:$p}')" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "$(ssdlc_transport_failure story_phase "$rc" "$id" "$(($(ssdlc_clock) - started))" "$SSDLC_BRIDGE_CALL_SECONDS")" 3
     text="$(bridge_mcp_text "$resp")"
     if bridge_mcp_is_error "$resp"; then
@@ -676,7 +682,7 @@ _ssdlc_route_run() {
     # shadow mode would lose the write when this container cannot write itself.
     if [ "$verb" = phase_advance ]; then
         case "$mode" in
-            on) ssdlc_phase_advance_on "$(printf '%s' "$args" | jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"; return $? ;;
+            on) ssdlc_phase_advance_on "$(printf '%s' "$args" | story_jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"; return $? ;;
             shadow) ssdlc_shadow_write_refusal "$op" ;;
         esac
         "cmd_$op" "$@"; return $?
@@ -698,7 +704,7 @@ _ssdlc_route_run() {
         [ "$mode" = on ] && die "$args" 2
         "cmd_$op" "$@"; return $?
     fi
-    [ "$mode" = off ] || args="$(printf '%s' "$args" | jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"
+    [ "$mode" = off ] || args="$(printf '%s' "$args" | story_jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"
     case "$mode" in
         off) ssdlc_spec_notice_off "$verb" "$args"; "cmd_$op" "$@"; return $? ;;
         on)
@@ -770,12 +776,12 @@ ssdlc_epic_verb_for() {
         case "$sub:$1" in
             list:--state|list:--search|show:--state|show:--search)
                 [ "$#" -ge 2 ] || { printf 'usage\tepic %s: missing value after %s' "$sub" "$1"; return 0; }
-                opts="$(printf '%s' "$opts" | jq -c --arg k "${1#--}" --arg v "$2" '. + {($k):$v}')"; shift 2 || return 0 ;;
+                opts="$(printf '%s' "$opts" | story_jq -c --arg k "${1#--}" --arg v "$2" '. + {($k):$v}')"; shift 2 || return 0 ;;
             *:--dir) shift 2 || shift ;;
             *) printf 'usage\tepic %s: unknown argument: %s' "$sub" "$1"; return 0 ;;
         esac
     done
-    [ -z "$epic" ] || opts="$(printf '%s' "$opts" | jq -c --arg e "$epic" '. + {epic:$e}')"
+    [ -z "$epic" ] || opts="$(printf '%s' "$opts" | story_jq -c --arg e "$epic" '. + {epic:$e}')"
     case "$sub" in
         list) printf 'epic_list\t%s\tread' "$opts" ;;
         show) printf 'epic_get\t%s\tread' "$opts" ;;
@@ -793,7 +799,7 @@ ssdlc_epic_desk() {
     verb="${routed%%	*}"; args="${routed#*	}"; args="${args%	*}"
     mode="$(ssdlc_engine_mode)" || die "the bridge was last reported in story-stack mode 'on' and is unreachable now; 'epic $sub' needs it. Start the bridge (relaunch the container) and retry." 3
     if [ "$mode" != on ]; then cmd_epic_desk "$sub" "$args" "$(dir_from_args "${@:2}")"; return $?; fi
-    args="$(printf '%s' "$args" | jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"
+    args="$(printf '%s' "$args" | story_jq -c --arg p "$(ssdlc_project)" '. + {project:$p}')"
     resp="$(bridge_mcp_call "$verb" "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "epic $sub: the bridge call '$verb' failed (transport rc $rc); nothing was changed." 3
     text="$(bridge_mcp_text "$resp")"
@@ -832,7 +838,7 @@ ssdlc_block() {
     fi
     mode="$(ssdlc_engine_mode)" || die "the bridge was last reported in story-stack mode 'on' and is unreachable now; 'block' needs it. Start the bridge (relaunch the container) and retry." 3
     [ "$mode" = on ] || die "block: blocking a story records its blocker through the bridge's story_block verb, and this project's bridge story stack is '$mode'. Nothing was changed." 2
-    args="$(jq -cn --arg id "$(ssdlc_story_key "$ref")" --arg p "$(ssdlc_project)" --arg on "$on" --arg r "$reason" --arg k "$kind" \
+    args="$(story_jq -cn --arg id "$(ssdlc_story_key "$ref")" --arg p "$(ssdlc_project)" --arg on "$on" --arg r "$reason" --arg k "$kind" \
         '{id:$id,project:$p} + (if $on == "" then {} else {kind:$k,on:$on,reason:$r} end)')"
     resp="$(bridge_mcp_call story_block "$args" "$SSDLC_BRIDGE_CALL_SECONDS")"; rc=$?
     [ "$rc" -eq 0 ] || die "block: the bridge call 'story_block' failed (transport rc $rc); nothing was changed." 3

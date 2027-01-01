@@ -57,6 +57,7 @@ own_lane_verdict() {
     [ -n "$a" ] || a='null'
     [ -n "$s" ] || s='null'
     # A malformed input (not JSON) is unknown, never "free".
+    # bounded: an issue's assignees (GitLab allows at most 200, each a few short fields) and the session's own user
     out="$(jq -rn --argjson a "$a" --argjson s "$s" "$_OWN_LANE_JQ" 2>/dev/null)" || out=""
     case "$out" in own|free|unknown|other:*) printf '%s' "$out" ;; *) printf 'unknown' ;; esac
 }

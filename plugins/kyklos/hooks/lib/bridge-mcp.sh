@@ -151,6 +151,7 @@ bridge_mcp_unescape() { local t="${1//\\/\\\\}"; printf '%b' "${t//%/\\x}"; }
 # %XX escapes decoded; empty when absent.
 bridge_mcp_header() {
     local v
+    # bounded: a header name, a constant in the calling code
     v="$(tr -d '\r' < "$1" 2>/dev/null | awk -v want="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'):" \
         'index(tolower($0), want) == 1 { sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t]+$/, ""); v = $0 } END { print v }')"
     bridge_mcp_unescape "$v"
@@ -209,6 +210,7 @@ bridge_mcp_call() {
     # The arguments can be large (a coverage report is hundreds of kilobytes): a single command-line argument is capped
     # (128 KiB on Linux), so the arguments reach jq on stdin and the request reaches curl from a file, never on argv.
     body="$(mktemp "${TMPDIR:-/tmp}/bridge-mcp.XXXXXX")" || return 3
+    # bounded: a bridge verb name, a constant in the calling code; the arguments come on standard input
     if ! printf '%s' "$args" | jq -c --arg name "$tool" '{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:$name,arguments:.}}' > "$body" 2>/dev/null; then
         rm -f "$body"; return 3
     fi
@@ -225,6 +227,7 @@ bridge_mcp_tool_takes() {
     reply="$(_bridge_mcp_tools_list "$max")" || rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
     printf '%s' "$reply" | json_test '.result.tools | type == "array"' || return 3
+    # bounded: a bridge verb name, a constant in the calling code
     printf '%s' "$reply" | json_test 'any(.result.tools[]; .name == $t and ((.inputSchema.properties // {}) | has($p)))' --arg t "$tool" --arg p "$param"
 }
 
@@ -306,6 +309,7 @@ bridge_mcp_collect_pending() {
         if [ "$left" -le 0 ]; then printf '%s' "$resp"; return 4; fi
         job="$(printf '%s' "$resp" | jq -r '.result.jobId')"
         # Each collection's own wait counts against the budget: it never waits past what is left of it.
+        # bounded: a job id the bridge returned, a fixed-length id
         next="$(bridge_mcp_call get_job_result "$(jq -cn --arg j "$job" '{jobId:$j}')" "$((left < call_seconds ? left : call_seconds))")"; rc=$?
         if [ "$rc" -ne 0 ]; then
             printf '%s' "$resp"
@@ -331,6 +335,7 @@ bridge_mcp_still_running() {
     local reply="$1" rc="$2" seconds="$3" job how collect_arguments
     printf '%s' "$reply" | json_test '.result.pending == true and (.result.jobId | type == "string")' || return 1
     job="$(printf '%s' "$reply" | jq -r '.result.jobId')"
+    # bounded: a job id the bridge returned, a fixed-length id
     collect_arguments="$(jq -cn --arg j "$job" '{jobId:$j}')"
     if [ "$rc" -eq 4 ]; then how="was still running on the bridge when the wait of ${seconds}s ended"
     else how="was still running when the connection to the bridge was lost (bridge client rc $rc)"; fi

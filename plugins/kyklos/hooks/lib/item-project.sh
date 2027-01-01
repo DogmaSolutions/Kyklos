@@ -93,6 +93,7 @@ _ip_args() {
     facts="$(repo_facts "$1")" || return 1
     origin="$(printf '%s' "$facts" | jq -r '.[0].origin // ""')"
     declared="$(printf '%s' "$facts" | jq -r '.[0].declared // ""')"
+    # bounded: a remote address and a project path or id (each a path, under PATH_MAX, 4096 bytes)
     jq -cn --arg r "$origin" --arg d "$declared" --arg p "${2:-}" \
         '{purpose:"item"} + (if $r == "" then {} else {repository:$r} end) + (if $d == "" then {} else {declared:$d} end) + (if $p == "" then {} else {project:$p} end)'
 }
@@ -147,6 +148,7 @@ item_session_story_project() {
             && setting="$(standards_env_value "${CLAUDE_PROJECT_DIR:-}/.claude/standards.env" STORY_GITLAB_PROJECT 2>/dev/null)"
     fi
     [ -n "$setting" ] || setting="${STORY_GITLAB_PROJECT:-}"
+    # bounded: a project id or path (GitLab caps a project path at 255 characters per part)
     STORY_GITLAB_PROJECT="$setting" item_bound_story_project
 }
 
@@ -164,6 +166,7 @@ ITEM_STORY_LABEL="${STORY_GITLAB_LABEL:-story}"
 _ip_story_status() {
     local limit; limit="$(_ip_limit)"
     [ "$limit" -gt 0 ] || return 0
+    # bounded: a project id or path and an issue number (GitLab caps a project path at 255 characters per part)
     coordination_read story_read "$(jq -cn --arg p "$1" --arg i "$2" '{project:$p, resource:"issue", iid:$i}')" "$limit" 2>/dev/null \
         | jq -r --arg l "$ITEM_STORY_LABEL" 'objects | (.status | tostring) as $s
             | if ($s | test("^[0-9]{3}$") | not) then empty

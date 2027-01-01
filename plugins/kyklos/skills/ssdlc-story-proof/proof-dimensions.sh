@@ -275,6 +275,7 @@ proof_add_missing_rows() {
   last_row="$(printf '%s\n' "$index" | tail -1 | cut -f1)"
   while IFS= read -r line; do
     n=$((n + 1))
+    # bounded: a row number
     d="$(printf '%s\n' "$index" | awk -F'\t' -v n="$n" '$1 == n { print $2; exit }')"
     if [ -n "$d" ]; then
       idx="$(printf '%s\n' "$canon" | grep -nxF "$d" | head -1 | cut -d: -f1)"
@@ -310,11 +311,20 @@ proof_apply_verdict() {
   # stays clean and the tally is correct. (A markdown '\|' would render but still break the awk split.)
   evidence="${evidence//|/"&#124;"}"   # quote the replacement: bash 5.x treats a bare & as the matched text
   metrics="${metrics//|/"&#124;"}"
-  printf '%s' "$table" | AWKARG_ev="$evidence" AWKARG_mx="$metrics" awk -v dim="$dim" -v verdict="$verdict" -v haveev="${4+1}" \
-                             -v havemx="${5+1}" \
-                             -f "$_PROOF_DIM_DIR/proof-apply-verdict.awk" 2>/dev/null
-  local rc=$?
-  [ "$rc" -eq 3 ] && return 1 || return 0
+  # The two cells reach awk in files: a cell may pass the 128 KiB one environment string may hold, the more so once
+  # each '|' became six characters. A cell that cannot be written or read fails the call; no table is printed.
+  local cells rc=0
+  cells="$(mktemp -d "${TMPDIR:-/tmp}/proof-cells.XXXXXX")" || return 1
+  if printf '%s' "$evidence" > "$cells/ev" && printf '%s' "$metrics" > "$cells/mx"; then
+    # bounded: a dimension name (one of the fixed dimension names), a verdict word and two 0/1 flags
+    printf '%s' "$table" | AWKARG_ev_file="$cells/ev" AWKARG_mx_file="$cells/mx" awk -v dim="$dim" -v verdict="$verdict" \
+                               -v haveev="${4+1}" -v havemx="${5+1}" \
+                               -f "$_PROOF_DIM_DIR/proof-apply-verdict.awk" 2>/dev/null || rc=$?
+  else
+    rc=2
+  fi
+  rm -rf "${cells:?}"
+  [ "$rc" -eq 0 ]
 }
 
 # The tool-gated dimensions whose PROVEN verdict MUST cite a Metrics group when the metrics gate is armed.
@@ -627,6 +637,7 @@ proof_td_crap_problem() {
     if proof_td_crap_applicable "$src_root"; then
       printf 'Test Discipline PROVEN requires a CRAP score in the Metrics cell (e.g. "<kbd>Max CRAP (crap-gate):</kbd>27"), but none was found — CRAP is APPLICABLE here (explicit PROOF_TD_CRAP_APPLICABLE, or a .NET stack auto-detected in the source root; a stack that truly cannot compute CRAP opts out with PROOF_TD_CRAP_APPLICABLE=off)'
     fi
+  # bounded: two numbers
   elif awk -v c="$crap" -v m="$max_crap" 'BEGIN{exit !((c+0) > (m+0))}'; then
     printf 'Test Discipline CRAP %s EXCEEDS the configured maximum %s (%s)' "$crap" "$max_crap" "$max_src"
   fi
@@ -652,6 +663,7 @@ proof_correlation_map() {
 # "## Use cases" matches "## Use cases to test — and how (2a)"; only "## Contract" must be the whole heading, because a
 # story about contracts may have a section "## Contracts we depend on".
 proof_section_text() {
+  # bounded: a section prefix, a constant in the calling code
   printf '%s\n' "$1" | awk -v pre="$2" -f "$_PROOF_DIM_DIR/proof-section-text.awk"
 }
 
@@ -714,6 +726,7 @@ proof_section_ids() {
 # proof_dimension_metrics_cell <proof-text> <dimension> -> the Metrics cell (4th content cell / awk $5 on a 4-column
 # row) of that dimension's row; empty if absent or the table is 3-column.
 proof_dimension_metrics_cell() {
+  # bounded: a dimension name, one of the fixed dimension names
   printf '%s' "$1" | awk -F'|' -v d="$2" -f "$_PROOF_DIM_DIR/proof-metrics-cell.awk"
 }
 
@@ -725,6 +738,7 @@ proof_correlation_problems() {
   kyklos_control_off "${PROOF_METRICS_CORRELATION:-}" && return 0   # shared deterministic parser
   local body="$1" proof="$2"
   proof_correlation_map | while IFS='|' read -r dim prefix pat1 pat2; do
+    # bounded: a dimension name, one of the fixed dimension names
     local verdict; verdict="$(printf '%s' "$proof" | awk -F'|' -v d="$dim" 'NF>=3 {x=$2; gsub(/[`*_]/,"",x); gsub(/^[ \t]+|[ \t]+$/,"",x); if(x==d){print $3; exit}}')"
     proof_verdict_is_proven "$verdict" || continue   # only a PROVEN row is correlated
     local ids cell id kbdlabels
@@ -827,6 +841,7 @@ proof_advreview_row_problem() {
     *) printf 'Adversarial Review Token CANNOT be verified for story %s - the KyklosBridge did not list its tools (rc %s; endpoint file %s). Only the bridge can check a review token; refusing (fail-closed): re-close when the bridge answers.\n' "$story" "$trc" "$(bridge_mcp_json_path)"
        return 0 ;;
   esac
+  # bounded: a project id or path, a story key and a review token (a fixed-format signed token)
   reply="$(bridge_mcp_call advreview_check "$(jq -cn --arg p "$project" --arg s "$story" --arg t "$tok" '{story:$s, token:$t} + (if $p == "" then {} else {project:$p} end)' 2>/dev/null)" 60)"; rc=$?
   if [ "$rc" -ne 0 ] || bridge_mcp_is_error "$reply"; then
     printf 'Adversarial Review Token CANNOT be verified for story %s - the KyklosBridge did not answer (rc %s; endpoint file %s, override with KYKLOS_BRIDGE_MCP_JSON). Only the bridge can check a review token; refusing (fail-closed): re-close when the bridge is reachable.\n' "$story" "$rc" "$(bridge_mcp_json_path)"
@@ -845,6 +860,7 @@ proof_advreview_row_problem() {
   # FAIL-CLOSED: an answer that names no newest token refuses.
   # [CySec] Prevents CWE-636 "Not Failing Securely": an earlier round kept verifiable never stands in for a newer one.
   local newest
+  # bounded: a project id or path (255 characters per part) and a story key
   reply="$(bridge_mcp_call advreview_check "$(jq -cn --arg p "$project" --arg s "$story" '{story:$s} + (if $p == "" then {} else {project:$p} end)' 2>/dev/null)" 60)"; rc=$?
   newest=""
   if [ "$rc" -eq 0 ] && ! bridge_mcp_is_error "$reply"; then
@@ -939,6 +955,7 @@ proof_recompute_tally() {
   else
     pr=""; np=""; un=""
   fi
+  # bounded: three counts
   printf '%s' "$table" | awk -v pr="$pr" -v np="$np" -v un="$un" -f "$_PROOF_DIM_DIR/proof-tally-update.awk"
 }
 

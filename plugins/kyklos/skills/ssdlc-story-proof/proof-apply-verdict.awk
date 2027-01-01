@@ -1,7 +1,17 @@
 # proof-apply-verdict.awk — apply a Verdict/Evidence/Metrics to a named dimension row (exit 3 => dimension not found). Externalized from proof-dimensions.sh: an inline multi-line awk is mis-counted
-# by kcov as 0-hit bash phantom lines. The evidence and metrics cells are free text: they arrive through ENVIRON
-# (AWKARG_ev, AWKARG_mx), never awk -v, which rewrites backslash escapes (a Windows path in the evidence would break the row).
-    BEGIN{ ev = ENVIRON["AWKARG_ev"]; mx = ENVIRON["AWKARG_mx"]; found=0; gsub(/^[ \t]+|[ \t]+$/,"",dim); ldim=tolower(dim) }
+# by kcov as 0-hit bash phantom lines. The evidence and metrics cells are free text: they arrive in the files
+# AWKARG_ev_file and AWKARG_mx_file name, never awk -v, which rewrites backslash escapes (a Windows path in the evidence
+# would break the row), nor the environment, where one string holds at most 128 KiB. An unreadable file stops the
+# program with exit 2 before anything is printed.
+function read_cell(file,    line, text, lines, status) {
+  text = ""; lines = 0
+  if (file == "") exit 2
+  while ((status = (getline line < file)) > 0) text = text (lines++ ? "\n" : "") line
+  if (status < 0) exit 2
+  close(file)
+  return text
+}
+    BEGIN{ ev = read_cell(ENVIRON["AWKARG_ev_file"]); mx = read_cell(ENVIRON["AWKARG_mx_file"]); found=0; gsub(/^[ \t]+|[ \t]+$/,"",dim); ldim=tolower(dim) }
     {
       line=$0
       if (line ~ /^\|/) {

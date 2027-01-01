@@ -49,6 +49,7 @@ cmd_drop_comments() {
 # cmd-strip-quotes.awk (see its header); flat regexes would pair the wrong quote characters and leave fake
 # command words behind. Optional $1 = the awk mode (strip | payloads | both).
 _cmd_strip_quotes() {
+    # bounded: a mode word, one of three constants
     awk -v mode="${1:-strip}" -f "$_CMD_STRIP_DIR/cmd-strip-quotes.awk"
 }
 
@@ -90,7 +91,9 @@ cmd_strip() {
     local _all _rest _mark
     _mark="$(printf '\001')"
     _all="$(printf '%s' "$1" | _cmd_strip_heredocs | _cmd_strip_quotes both)"
+    # bounded: a marker line made here, a fixed short string
     printf '%s\n' "$_all" | awk -v Q="$_mark" '$0 == Q { exit } { print }' | _cmd_strip_env_prefix
+    # bounded: a marker line made here, a fixed short string
     _rest="$(printf '%s\n' "$_all" | awk -v Q="$_mark" 'f || $0 == Q { f = 1; print }')"
     [ -n "$_rest" ] || return 0
     printf '%s\n' "$_rest" | awk -v reset=1 -f "$_CMD_STRIP_DIR/cmd-strip-heredocs.awk" \

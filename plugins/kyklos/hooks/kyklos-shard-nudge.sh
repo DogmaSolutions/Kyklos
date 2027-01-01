@@ -21,11 +21,18 @@
 #
 # Default on, with no setting: one informative line, like the bridge's own launch reminder. Wired: PreToolUse, matchers
 # Bash and Edit|Write|MultiEdit.
-command -v jq >/dev/null 2>&1 || exit 0
 set +e -uo pipefail
 
-_SN_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$_SN_HERE/lib/dotnet-cmd-detect.sh" 2>/dev/null || exit 0
+_SN_HERE="${BASH_SOURCE[0]%/*}"; [ "$_SN_HERE" = "${BASH_SOURCE[0]}" ] && _SN_HERE=.   # no dirname: it works on a PATH without coreutils
+# A broken install never turns this advice into a refusal: the prologue is armed in nudge mode, so a library that does
+# not load lets the command through and says the check did not run (lib/guard-prologue.sh). The inline trap covers the
+# prologue itself being missing or ending the shell.
+_SN_BROKEN='[kyklos] broken kyklos install: the shard check cannot load lib/guard-prologue.sh, so it did not run its check. This command was let through UNCHECKED, because this check only advises; tell the owner. Repair: relaunch the container so the kyklos plugin is installed again.'
+trap 'printf "{\"systemMessage\":\"%s\",\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"%s\"}}" "$_SN_BROKEN" "$_SN_BROKEN"; exit 0' EXIT
+. "$_SN_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_done guard_refuse >/dev/null \
+  && guard_arm "the shard check" PreToolUse "" nudge || exit 0
+command -v jq >/dev/null 2>&1 || guard_done
+guard_load "$_SN_HERE/lib/dotnet-cmd-detect.sh" dotnet_cmd_strip dotnet_cmd_invokes || guard_refuse
 
 # The one rule, verbatim from the bridge (RunTimeLimit.StoryRunFitRule). Kept on one line inside a quoted heredoc so
 # its apostrophe and backticks stay literal and the bridge's drift test finds it word for word.
@@ -40,13 +47,13 @@ SCOPED_ROUTE='The scoped route is the default: `test_facts` names the test proje
 CI_RUN_PATTERN='(^|[^[:alnum:]_./-])dotnet[[:space:]]+(test|vstest)([[:space:]"'"'"';&|]|$)'
 
 INPUT="$(cat 2>/dev/null || true)"
-[ -n "$INPUT" ] || exit 0
-TOOL="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" || exit 0
+[ -n "$INPUT" ] || guard_done
+TOOL="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" || guard_done
 
 # answer <text>: the one informative line, as PreToolUse additional context; no decision is ever given.
 answer() {
     jq -cn --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
-    exit 0
+    guard_done
 }
 
 # scope_of <stripped command>: the widest test run of the command, in words. Ranked whole suite > filter > projects,
@@ -86,15 +93,15 @@ is_ci_definition() {
 case "$TOOL" in
     Bash)
         CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"
-        [ -n "$CMD" ] || exit 0
-        dotnet_cmd_invokes "$CMD" "test|vstest" || exit 0
+        [ -n "$CMD" ] || guard_done
+        dotnet_cmd_invokes "$CMD" "test|vstest" || guard_done
         SCOPE="$(scope_of "$(dotnet_cmd_strip "$CMD")")"
-        [ -n "$SCOPE" ] || exit 0
+        [ -n "$SCOPE" ] || guard_done
         answer "[kyklos] shard check: this \`dotnet test\` runs $SCOPE. Its cost is not known from the shell: the bridge's \`run_tests\` and \`get_coverage\` state the recorded estimate against the run limit. $SCOPED_ROUTE The rule: $SHARD_RULE. This line only informs; the command runs."
         ;;
     Edit|Write|MultiEdit)
         FILE="$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null)"
-        [ -n "$FILE" ] && is_ci_definition "$FILE" || exit 0
+        [ -n "$FILE" ] && is_ci_definition "$FILE" || guard_done
         case "$TOOL" in
             Edit)
                 OLD="$(printf '%s' "$INPUT" | jq -r '.tool_input.old_string // empty' 2>/dev/null)"
@@ -106,8 +113,8 @@ case "$TOOL" in
                 OLD="$(cat -- "$FILE" 2>/dev/null || true)"
                 NEW="$(printf '%s' "$INPUT" | jq -r '.tool_input.content // empty' 2>/dev/null)" ;;
         esac
-        [ "$(ci_runs "$NEW")" -gt "$(ci_runs "$OLD")" ] || exit 0
+        [ "$(ci_runs "$NEW")" -gt "$(ci_runs "$OLD")" ] || guard_done
         answer "[kyklos] shard check: this edit adds a \`dotnet test\` to the CI definition $(basename "$FILE"). A CI test job is a run like any other: split a long suite into short jobs, one job per shard, and never raise the job's time limit to fit it. $SCOPED_ROUTE The rule: $SHARD_RULE. This line only informs; the edit goes ahead."
         ;;
 esac
-exit 0
+guard_done

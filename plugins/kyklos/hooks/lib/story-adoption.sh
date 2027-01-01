@@ -22,6 +22,7 @@ require_lib_into _KYKLOS_LOAD_PROBLEM_STORY_ADOPTION "$(dirname "${BASH_SOURCE[0
 story_issue_adoption_missing() {
     local json="$1" label="${2:-story}"
     # the story label is matched as the bridge's label codec matches it: trimmed, any letter case
+    # bounded: a label name (GitLab caps a label at 255 characters)
     printf '%s' "$json" | json_test 'any((.labels // [])[]; type == "string" and (gsub("^\\s+|\\s+$"; "") | ascii_downcase) == ($L | ascii_downcase))' --arg L "$label" || return 1
     # [no-fail-open] An answer the rule cannot read is never taken for an adopted story: it lacks what cannot be read.
     printf '%s' "$json" | jq -r -L "$(dirname "${BASH_SOURCE[0]}")" -f "$(dirname "${BASH_SOURCE[0]}")/story-adoption-missing.jq" 2>/dev/null \

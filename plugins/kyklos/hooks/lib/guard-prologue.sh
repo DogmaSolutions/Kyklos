@@ -11,10 +11,14 @@
 # PostToolUseFailure, PermissionRequest) refuses. A guard on any other event (Stop, SubagentStop, UserPromptSubmit,
 # SessionStart, ...) lets the turn or the prompt through and shows the same broken-install text, so a broken install never
 # traps the session: the agent can still end its turn and tell the owner, and the owner can still reach the agent.
+# A guard that only advises arms in nudge mode (guard_arm's MODE): on a tool call too it lets the command through and
+# says its check did not run, to the owner (systemMessage) and to the agent (additionalContext), so an advice never turns
+# into a refusal of every command. The mode is declared once, at guard_arm; an unknown mode is read as refuse.
 #
 # Use, before any other library is loaded (the inline trap covers this file itself being missing or ending the shell):
 #   trap '...inline block...; exit 0' EXIT
 #   . "$HERE/lib/guard-prologue.sh" 2>/dev/null && guard_arm "the epic gate" PreToolUse || exit 0
+#   (a guard that only advises: guard_arm "the shard check" PreToolUse "" nudge, and an inline trap that lets through)
 #   (a guard registered on several events reads the event of each call: guard_event_from_input "$PAYLOAD")
 #   guard_load "$HERE/lib/issue-api-detect.sh" var:IAD_CLIENT_RE iad_normalize_cmd ... || exit 0   # refused by the trap
 #   ...
@@ -36,14 +40,17 @@ _guard_json_text() {
 _GUARD_PROLOGUE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 # shellcheck disable=SC2120  # WHAT is optional: a re-arm after a load keeps the name given first
-# guard_arm WHAT [EVENT [STILL_WORKS]] -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"),
+# guard_arm WHAT [EVENT [STILL_WORKS [MODE]]] -> arm (or re-arm) the EXIT trap for the guard named WHAT ("the epic gate"),
 # registered on the hook event EVENT (see guard_event_is_tool; empty keeps the one given before); clear a RETURN trap.
 # STILL_WORKS is the sentence the tool-call refusal says about what still works while this guard refuses; empty keeps
 # the one given before, and with none given the refusal says that Edit and Write still work (a guard on Bash only).
+# MODE is refuse (the default) or nudge (a guard that only advises: a broken install lets the command through with the
+# text); empty keeps the one given before. Any other word is read as refuse, and the refusal names it.
 guard_arm() {
   _KYKLOS_GUARD_WHAT="${1:-${_KYKLOS_GUARD_WHAT:-a kyklos guard}}"
   _KYKLOS_GUARD_EVENT="${2:-${_KYKLOS_GUARD_EVENT:-}}"
   _KYKLOS_GUARD_STILL_WORKS="${3:-${_KYKLOS_GUARD_STILL_WORKS:-}}"
+  _KYKLOS_GUARD_MODE="${4:-${_KYKLOS_GUARD_MODE:-refuse}}"
   _KYKLOS_GUARD_DECIDED="${_KYKLOS_GUARD_DECIDED:-0}"
   # The guard's own shell is the one that armed first. A load inside a subshell of it (a function run in $(...)) must
   # not arm the trap there: that subshell's end is not the guard's end, and the trap would print a false refusal into
@@ -95,8 +102,23 @@ guard_event_from_input() {
 # on a tool call the block decision; on any other event a systemMessage that lets the turn through, so a broken install
 # never traps the session. The text names what failed and the repair the owner does. The caller exits 0.
 guard_broken_install() {
-  local why="${1:-it ended before it decided}" who="${_KYKLOS_GUARD_WHAT:-a kyklos guard}" r
-  if guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+  # [RiskMitigation RA-11] A refusing guard that cannot load a library refuses, naming the file, instead of exiting 1
+  # and failing open. [RiskMitigation RA-12] A guard armed in nudge mode lets the command through with the text, so an
+  # advice never turns into a refusal of every command; test-broken-install.sh BI-MODE checks each guard's mode.
+  # [RiskMitigation RA-13] This is the one writer of the broken-install text, and the text names only the guard, the
+  # reason and the library path, never a setting's value or a secret.
+  local why="${1:-it ended before it decided}" who="${_KYKLOS_GUARD_WHAT:-a kyklos guard}" r j
+  if [ "${_KYKLOS_GUARD_MODE:-refuse}" = nudge ] && guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+    r="[kyklos] broken kyklos install: the Kyklos install is broken, so $who did not run its check: $why. This command was let through UNCHECKED, because this check only advises and never refuses; tell the owner. Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin)."
+    printf '%s\n' "$r" >&2
+    j="$(_guard_json_text "$r")"
+    printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}' \
+      "$j" "$(_guard_json_text "${_KYKLOS_GUARD_EVENT:-PreToolUse}")" "$j"
+  elif guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+    case "${_KYKLOS_GUARD_MODE:-refuse}" in
+      refuse|nudge) ;;
+      *) why="$why (it was armed in the unknown mode '${_KYKLOS_GUARD_MODE}', read as refuse)" ;;
+    esac
     r="BLOCKED (broken kyklos install): the Kyklos install is broken, so $who cannot run its check: $why. Until it can, it refuses every command it checks, because it cannot tell a safe one from one it must stop. ${_KYKLOS_GUARD_STILL_WORKS:-Edit and Write still work, so a library can be repaired in place.} Repair: relaunch the container so the kyklos plugin is installed again (or reinstall the plugin), and report a library that keeps breaking to the kyklos owner."
     printf '[kyklos] %s\n' "$r" >&2
     printf '{"decision":"block","reason":"%s"}' "$(_guard_json_text "$r")"
@@ -114,7 +136,7 @@ _guard_on_exit() {
   [ "${_KYKLOS_GUARD_DECIDED:-0}" = 1 ] && return 0
   local why="${REQUIRE_LIB_PROBLEM:-}" r
   if [ "${_KYKLOS_GUARD_STOPPED:-0}" = 1 ]; then
-    if ! guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}"; then
+    if ! guard_event_is_tool "${_KYKLOS_GUARD_EVENT:-}" || [ "${_KYKLOS_GUARD_MODE:-refuse}" = nudge ]; then
       guard_broken_install "it was stopped before it decided (it ran past the hook's time limit)"
       exit 0
     fi

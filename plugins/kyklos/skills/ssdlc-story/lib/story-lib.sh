@@ -19,29 +19,35 @@
 _SL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=../../../hooks/lib/control-switch.sh
 . "$_SL_DIR/../../../hooks/lib/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
+# shellcheck source=story-jq.sh
+. "$_SL_DIR/story-jq.sh"   # story_jq: the one way a value of variable size reaches jq
 
 STORY_FIELDS=(Status Story-Type Epic "Target repo" Branch Summary)
 
-# The story types the tool knows: one row per type label (name|color|description), the GitLab backend's label catalog
-# (_GL_KNOWN_LABELS) takes them from here, and STORY_KNOWN_TYPES (their names) is what `story new` and `story adopt`
-# name and the help lists. A type stays free-form: a project may use its own plain word (the bridge's label codec keeps
-# an unknown type verbatim), so a word outside this list is allowed and only said to be unknown.
-STORY_TYPE_LABEL_ROWS="type::feat|#5843ad|Story type: feature (conventional-commit)
-type::fix|#5843ad|Story type: fix (conventional-commit)
-type::docs|#5843ad|Story type: documentation
-type::style|#5843ad|Story type: style (conventional-commit)
-type::refactor|#5843ad|Story type: refactor (conventional-commit)
-type::perf|#5843ad|Story type: perf (conventional-commit)
-type::test|#5843ad|Story type: test
-type::build|#5843ad|Story type: build (conventional-commit)
-type::ci|#5843ad|Story type: CI/CD
-type::chore|#5843ad|Story type: chore (conventional-commit)
-type::revert|#5843ad|Story type: revert (conventional-commit)
-type::library|#5843ad|Story type: library
-type::service|#5843ad|Story type: service
-type::infra|#5843ad|Story type: infrastructure
-type::plugin|#5843ad|Story type: plugin
-type::analysis|#5843ad|Story type: analysis (an investigation or decision; the deliverable is an answer, not a change)"
+# The tracker label catalog (tracker-label-catalog.txt beside this library): every label the tool creates, one
+# name|colour|description row per line. The GitLab backend's label catalog (_GL_KNOWN_LABELS) is all of its rows; its
+# type:: rows are the story types the tool knows, and STORY_KNOWN_TYPES (their names) is what `story new` and
+# `story adopt` name and the help lists. A type stays free-form: a project may use its own plain word (the bridge's label
+# codec keeps an unknown type verbatim), so a word outside this list is allowed and only said to be unknown.
+STORY_LABEL_CATALOG_FILE="$_SL_DIR/tracker-label-catalog.txt"
+
+# story_label_catalog_rows -> the catalog's rows, comment and blank lines left out (a carriage return is dropped). rc 2,
+# naming the file on stderr, when it is missing or holds no row: a broken install is said, never read as no labels.
+story_label_catalog_rows() {
+  local rows
+  if [ ! -r "$STORY_LABEL_CATALOG_FILE" ]; then
+    printf 'story: the tracker label catalog %s is missing; reinstall the plugin.\n' "$STORY_LABEL_CATALOG_FILE" >&2
+    return 2
+  fi
+  rows="$(tr -d '\r' < "$STORY_LABEL_CATALOG_FILE" | awk '!/^#/ && NF')"
+  if [ -z "$rows" ]; then
+    printf 'story: the tracker label catalog %s holds no row; reinstall the plugin.\n' "$STORY_LABEL_CATALOG_FILE" >&2
+    return 2
+  fi
+  printf '%s\n' "$rows"
+}
+
+STORY_TYPE_LABEL_ROWS="$(story_label_catalog_rows | awk '/^type::/')"
 STORY_KNOWN_TYPES=""
 while IFS='|' read -r _sl_type_label _; do
   STORY_KNOWN_TYPES="${STORY_KNOWN_TYPES:+$STORY_KNOWN_TYPES }${_sl_type_label#type::}"
@@ -294,6 +300,7 @@ story_min_structure_problem() {
   # 7-item check above already printed is dropped (never a section it accepted under its looser heading match); a
   # legacy body without any spec header is grandfathered, exactly as at close.
   unfilled="$(story_spec_unfilled "$text")" || { printf '%s\n' "$STORY_RULES_UNREAD"; return 2; }
+  # bounded: the names of the missing spec items; never free text of unbounded size
   printf '%s\n' "$unfilled" \
     | sed -n -e 's/^MISSING dimension: //p' -e 's/^EMPTY dimension: \([^(]*[^ (]\) (.*/\1 (section has no content)/p' \
     | awk -v printed="$items" 'BEGIN{n=split(printed,k,"\n"); for(i=1;i<=n;i++) seen[k[i]]=1} !seen[$0]++'
@@ -750,6 +757,7 @@ story_generate_backlog() {
   while IFS=$'\t' read -r epicnum epic || [ -n "$epicnum" ]; do
     [ -n "$epic" ] || continue
     # All rows for this epic.
+    # bounded: an epic id; never free text of unbounded size
     local rows; rows="$(printf '%s' "$index" | awk -F'\t' -v e="$epic" '$2==e')"
     [ -n "$rows" ] || continue
 
@@ -954,6 +962,7 @@ _story_development_headings() {
 # 2 when the reader could not run (its file missing), so a broken install is never read as either answer.
 _story_carries_marker() {
   local rc=0
+  # bounded: a marker, a constant; never free text of unbounded size
   _story_marker_awk -v marker="$2" -f "$_SL_DIR/sl-marker-line.awk" <<<"$1" || rc=$?
   case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
 }
@@ -975,6 +984,7 @@ story_body_is_analysis() {
   _story_development_headings || return 2
   # The reader answers 0 (a development heading is there: not analysis), 1 (none is: analysis) or 2 (it could not run,
   # its file missing), and each answer is kept apart, so a reader that did not run never reads as either shape.
+  # bounded: the heading list, a constant; never free text of unbounded size
   LC_ALL=C awk -v keys="$_STORY_DEVELOPMENT_HEADINGS" -f "$_SL_DIR/sl-has-heading.awk" <<<"$visible" || rc=$?
   case "$rc" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
 }
@@ -1001,12 +1011,14 @@ STORY_REQUEST_BOUNDARY="$_SL_DIR/../data/request-path-boundary.txt"
 # LC_ALL=C so characters are UTF-8 byte strings. Every word, space and trim decision of these readers uses the boundary
 # file's white-space set, the bridge's own set; a missing boundary file fails the reader (rc 2), never a silent guess.
 _story_text_awk() {
+  # bounded: a file path; never free text of unbounded size
   LC_ALL=C awk -v boundary="$STORY_REQUEST_BOUNDARY" -f "$_SL_DIR/sl-chars.awk" -f "$_SL_DIR/sl-fence.awk" "$@"
 }
 
 # _story_marker_awk [awk options] -> _story_text_awk with the marker rule loaded (sl-marker.awk) and the two skeleton
 # markers handed to it, for every reader that asks whether a line is a marker of its own.
 _story_marker_awk() {
+  # bounded: the spec markers, constants; never free text of unbounded size
   _story_text_awk -v spec_marker="$STORY_SPEC_MARKER" -v analysis_marker="$STORY_ANALYSIS_MARKER" -f "$_SL_DIR/sl-marker.awk" "$@"
 }
 
@@ -1034,10 +1046,19 @@ story_request_scope_problems() {
   if ! req="$(_story_extract_original_request "$body")"; then :
   elif [ -z "$(printf '%s' "$req" | tr -d '[:space:]')" ]; then return 0
   elif ! stripped="$(_story_strip_original_request "$body")"; then :
+  # bounded: the section names, a constant; never free text of unbounded size
   elif ! kept="$(printf '%s\n' "$stripped" | _story_text_awk -v keys="$keys" -f "$_SL_DIR/sl-rendered.awk" -f "$_SL_DIR/sl-section-text.awk")"; then :
-  elif out="$(STORY_REQUEST_KEPT="$kept" _story_request_paths -v check=1 <<<"$req")"; then
-    [ -z "$out" ] || printf '%s\n' "$out"
-    return 0
+  else
+    # The spec's text reaches awk from a file, never the environment: a spec may pass the 128 KiB one string may hold.
+    local keptfile rc=0
+    # bounded: a temporary file path; never free text of unbounded size
+    keptfile="$(mktemp 2>/dev/null)" && printf '%s' "$kept" > "$keptfile" \
+      && out="$(STORY_REQUEST_KEPT_FILE="$keptfile" _story_request_paths -v check=1 <<<"$req")" || rc=1
+    [ -z "$keptfile" ] || rm -f -- "$keptfile"
+    if [ "$rc" -eq 0 ]; then
+      [ -z "$out" ] || printf '%s\n' "$out"
+      return 0
+    fi
   fi
   if [ -r "$STORY_REQUEST_BOUNDARY" ]; then printf 'request check: %s\n' "$STORY_RULES_UNREAD"
   else printf 'request check: the boundary file could not be read: %s\n' "$STORY_REQUEST_BOUNDARY"; fi
@@ -1058,6 +1079,7 @@ story_spec_dims() {
 # _story_dim_has_content <body> <dim> -> 0 iff the '## <dim>…' section has a non-blank, non-heading line before the
 # next '## ' (the dimension isn't header-only); 1 when it has none; 2 when the reader could not run.
 _story_dim_has_content() {
+  # bounded: a section heading; never free text of unbounded size
   printf '%s\n' "$1" | LC_ALL=C awk -v h="## $2" -f "$_SL_DIR/sl-section-has-content.awk"
 }
 

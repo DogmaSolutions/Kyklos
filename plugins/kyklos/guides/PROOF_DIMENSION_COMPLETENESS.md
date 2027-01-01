@@ -131,6 +131,26 @@ flowchart TD
    time. A run of another job or project, a failed run, a run that started before the change was delivered, or pipelines that
    cannot be read cover nothing, and the row says which of these it found and the run to make. No test and no review can
    take the place of this run.
+
+   **An item checked in a development container.** Some checks can only run in a development container, such as "a plain
+   restore passes in a fresh container from the launcher's image", or a check against the real GitLab through the Bridge
+   the container uses. The specification marks such an item with a mark that starts with the word `container` standing
+   alone (not `container-build`) or with a development container, for example `(real environment: a fresh development container from the launcher's image)`. The story's own
+   change then holds a small check suite (a shell script named `test-*.sh` or placed under a `tests` folder, or a Pester
+   `*.Tests.ps1` file) whose check labels name the item, for example `ok "AC1 a plain restore passes"`. Inside the
+   container, at a clean checkout that holds the delivered change, the agent runs `story container-run <story> <suite>`: it
+   runs the suite there and has the Bridge record the run. The item is covered only when the newest recorded run of that
+   suite, at the delivered content, exited 0 and printed a passing check line naming the item, and its commit holds the
+   delivered change as the draft reads it (after a squash merge, the squash commit). A line that starts with `ok` or `PASS`
+   reports a pass, one that starts with `not ok`, `FAIL` or `BAD` a failure, and a line that says it was skipped (`# SKIP`,
+   `# TODO`, or the word skipped) neither. Anything else (a failed or skipped check, other content, a modified checkout, a commit without the delivered
+   change) leaves the item open, and the row names the command to run again. The container reports the exit status itself,
+   and whether the container was fresh is the story's own claim: the row shows the container's start time and age.
+
+   **A mark the proof does not read.** Any other mark is read as part of a CI job's name. When no test of the story names
+   the item, or only a shell or Pester suite does (they write no test report a job could carry), the row says so and lists
+   the marks the proof reads: `host`, `person`, `container ...`, `consumer <group/project> job <name>`, or part of a CI job's
+   name.
 4. **The signed draft record.** Next to the proof, the Bridge stores a record of the rows it proved and of the items no evidence
    covers. It signs that record with the proof signing key: HMAC-SHA256 over `proof-draft:` + story + project + a generation
    number + the record. Each new draft gets the next generation, and only the signed record with the highest generation counts,

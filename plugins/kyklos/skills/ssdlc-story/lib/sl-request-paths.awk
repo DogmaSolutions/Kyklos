@@ -3,7 +3,9 @@
 # `## Original request (verbatim)` section. Output: one line per path, in order, once per compared form:
 # <path> TAB <1 when a mention follows a limiting word on its line, else 0>.
 # With -v check=1 it prints instead the problem line of each path the spec drops: the spec's text that may keep a path
-# comes in the environment variable STORY_REQUEST_KEPT (never -v, which would read its backslashes as escapes).
+# comes in the file named by the environment variable STORY_REQUEST_KEPT_FILE (a spec may pass the 128 KiB one
+# environment string may hold), else in the environment variable STORY_REQUEST_KEPT; never -v, which would read its
+# backslashes as escapes.
 # A path is a code span with no space that holds a slash or ends in a known file extension (the list in BEGIN, the same
 # as the bridge's StoryRequestScope.FileExtensions, so Story.Id or v1.2 is not a path), or a bare word that holds a slash
 # and starts with ./ ../ / ~/, ends with a slash, or ends in a file extension; a web address (://) is never a path. Lines
@@ -179,10 +181,21 @@ function emit(line,    i, j, t, key, lim) {
     }
     emit(line)
 }
+# kept_text() -> the spec's text: the whole file STORY_REQUEST_KEPT_FILE names (an unreadable file fails the check,
+# exit 2), else the environment variable STORY_REQUEST_KEPT.
+function kept_text(    file, line, text, lines, status) {
+    file = ENVIRON["STORY_REQUEST_KEPT_FILE"]
+    if (file == "") return ENVIRON["STORY_REQUEST_KEPT"]
+    while ((status = (getline line < file)) > 0) text = text (lines++ ? "\n" : "") line
+    if (status < 0) { kept_failed = 1; return "" }
+    close(file)
+    return text
+}
 END {
     if (boundary_failed || chars_failed) exit 2
     if (check != 1) { for (i = 1; i <= n_out; i++) printf "%s\t%d\n", out[i], outlim[i]; exit }
-    kept = compared(ENVIRON["STORY_REQUEST_KEPT"])
+    kept = compared(kept_text())
+    if (kept_failed) exit 2
     for (i = 1; i <= n_out; i++) {
         if (kept_whole(kept, out[i])) continue
         printf "the original request names a %s the spec drops: %s\n", (outlim[i] ? "scope limit" : "source"), out[i]

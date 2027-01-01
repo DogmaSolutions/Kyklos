@@ -152,8 +152,10 @@ with it. Nothing is refused because of it.
 **A story too large to read is not reviewed further.** A story that already holds 40 notes, or whose current slice
 (counted as above) already holds 5 recorded review rounds, has grown past what an agent can read in full, so the Bridge
 refuses to post another review round on it. Nothing is posted; the refusal names the counts and the limits, and the way
-out: create a successor story, move the open items to it unchanged (each line kept in the old story and marked "moved
-to" the successor), then review and record the round there. The review brief opens with a `Story size:` line when the
+out: create a successor story titled after the old one with " - Residuals Split", copy the open items into it
+unchanged, run `story_residuals_split` with the old and the new story (it unticks the items in the old story under the
+Bridge's signed record, the only link between the two stories that the close, the proof draft and the Test Discipline
+answer accept), then review and record the round there. The review brief opens with a `Story size:` line when the
 next post would be refused, so no review is spent that cannot be recorded. The limits are the Bridge settings
 `KYKLOS_BRIDGE_STORY_SIZE_MAX_NOTES` and `KYKLOS_BRIDGE_STORY_SIZE_MAX_ROUNDS`, set per project in the Launcher;
 `KYKLOS_BRIDGE_STORY_SIZE_LIMIT=off` turns the limit off.

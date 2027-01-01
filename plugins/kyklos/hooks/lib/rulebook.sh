@@ -239,6 +239,7 @@ _kyklos_phrase_engine_pick() {
     local loc upper lower
     upper="$(printf '\303\210')"; lower="$(printf '\303\250')"
     for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        # bounded: a locale name, one of four constants
         if printf '%s\n' "$upper" | LC_ALL="$loc" grep -iq -- "$lower" 2>/dev/null; then
             _KYKLOS_PHRASE_ENGINE=grep; _KYKLOS_PHRASE_LOCALE="$loc"; return 0
         fi

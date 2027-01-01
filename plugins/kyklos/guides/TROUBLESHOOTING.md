@@ -406,8 +406,11 @@ another one.
 warning; a settings file the agent's container could write, a malformed file, or a default whose folder an agent could
 reach is a "no", because the launch refuses it.
 
-**What to do:** follow the finding's steps: add a settings file in a folder the agent's container cannot write, or repair the file
-it names.
+**What to do:** follow the finding's steps. For a settings file the agent's container could write, move the file into
+the launcher's settings folder (or the folder `Launcher:Projects:SettingsRoot` names), outside the project's workspace
+and its extra folders; if that settings folder itself lies inside them, choose another one with
+`Launcher:Projects:SettingsRoot`. For a default whose folder an agent could reach, set `Launcher:Projects:SettingsRoot`
+to a folder outside them. For a malformed file, repair the file it names. Then check the configuration again.
 
 ## Doctor: configuration.bridge-settings-file
 

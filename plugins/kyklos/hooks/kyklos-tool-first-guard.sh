@@ -19,7 +19,7 @@
 #   shared IAD_CLIENT_RE), (2) targets the issues API with a WRITE intent, AND (3) carries a STORY-GOVERNANCE token —
 #   a label the `story` tool owns (`story`, `status::todo|doing|blocked|parked`, `ssdlc:phase::*`, `type::<storytype>`,
 #   `proof-override`; the legacy single-colon / `S:` forms are matched too). The label names are owned by
-#   _GL_KNOWN_LABELS in the story backend. A raw call to a NON-story concern (a coordination note `/issues/N/notes`, a runner, a CI variable, or a plain
+#   the story tool's tracker label catalog (lib/tracker-label-catalog.txt). A raw call to a NON-story concern (a coordination note `/issues/N/notes`, a runner, a CI variable, or a plain
 #   issue with no governance label) has no governance token => NOT matched. The `story` tool's own internal curls
 #   run inside the tool's subprocess, never as a top-level Bash call the hook sees => the tool is UNAFFECTED.
 #

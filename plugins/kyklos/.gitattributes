@@ -3,3 +3,5 @@
 *.sh text eol=lf
 *.md text eol=lf
 *.py text eol=lf
+# The story tool's tracker label catalog: a data file the shell library and the bridge tests read, kept LF everywhere.
+skills/ssdlc-story/lib/tracker-label-catalog.txt text eol=lf

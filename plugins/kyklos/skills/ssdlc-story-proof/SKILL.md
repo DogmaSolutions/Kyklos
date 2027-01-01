@@ -48,6 +48,15 @@ the owner rewords the delegation, post the agent check again.
 `(real environment: consumer <group/project> job <job name>)`. It is covered only by a passing run of that job, in that
 project, that started after the deliverable's merged head was committed; the draft reads it and names the run to make.
 
+**A check only a development container can make is a container run.** Mark the item on its own spec list entry with
+`(real environment: container ...)` (or a mark starting with a development container). Add a check suite to the story's
+change (`test-*.sh` or under `tests/`, or a Pester `*.Tests.ps1`) whose check label names the item and that prints `ok
+<label>` or `FAIL <label>`. In the container, at a clean checkout holding the delivered change, run `story container-run
+<id> <suite>`. The newest recorded run of the delivered suite covers the item when it exited 0, printed a passing line
+naming it, and its commit holds the delivered change as the draft reads it; a line marked skipped never counts. A mark
+that is none of `host`, `person`, `container ...` or
+`consumer ...` is read as a CI job name.
+
 **An item the owner set aside needs no evidence.** A spec item (the `FAIL-HARD` and `FAIL-OPEN` lines included) whose box an owner account unticked in the tracker
 (`- [ ] R7 ...`) stays in the spec, but no row cites it and every rendering shows it as `ignored by the owner`.
 `proof_discipline_get` lists `Set aside` items and `Unticked, still required` ones with the reason. Never delete an

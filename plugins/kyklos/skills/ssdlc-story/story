@@ -25,6 +25,7 @@ unset _a _story_args
 # handled as CHARACTERS, not bytes. A C-locale run otherwise mangles them during the sed/awk title extraction
 # (the 3-byte em-dash gets split), garbling the generated header. Guarded on availability so a minimal
 # environment without C.UTF-8 is no worse off than before.
+# bounded: a locale name, the one line locale -a printed for C.UTF-8
 _u="$(locale -a 2>/dev/null | grep -iE '^C\.utf-?8$' | head -1)"; [ -n "${_u:-}" ] && export LC_ALL="$_u" LC_CTYPE="$_u"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"   # BASH_SOURCE: also right when the file is sourced
@@ -55,6 +56,9 @@ require_lib "$HERE/../../hooks/lib/item-project.sh" item_project_of item_story_p
 require_lib "$HERE/lib/story-trunk-reach.sh" story_trunk_reach_problem trunk_reach_trunks \
   || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/lib/story-trunk-reach.sh" >&2; exit 1; }
 # The record of the closes this session makes with `story close`: the only closes the Stop-time proof check judges.
+# shellcheck source=lib/story-jq.sh
+require_lib "$HERE/lib/story-jq.sh" story_jq \
+  || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/lib/story-jq.sh" >&2; exit 1; }
 # shellcheck source=lib/story-file.sh
 require_lib "$HERE/lib/story-file.sh" story_file \
   || { printf 'story: refusing to run: cannot load %s completely (see above)\n' "$HERE/lib/story-file.sh" >&2; exit 1; }
@@ -148,6 +152,7 @@ fi
 if [ "${STORY_CANARY:-}" = 1 ]; then
   _canary_pid="${STORY_CANARY_PROJECT:-}"
   [ -n "$_canary_pid" ] || { echo "story: [CANARY] refused — STORY_CANARY=1 but STORY_CANARY_PROJECT is not set; a canary run must NEVER fall through to the real tracker. Set STORY_CANARY_PROJECT to the id of a throwaway GitLab project." >&2; exit 2; }
+  # bounded: a project id or path (GitLab caps a project path at 255 characters per part)
   export STORY_GITLAB_PROJECT="$_canary_pid"
   echo "story: [CANARY] targeting the canary GitLab project id=$_canary_pid (NOT production) — this run cannot touch the real tracker." >&2
   unset _canary_pid
@@ -422,6 +427,7 @@ cmd_sync_story() {
     story_tmp_register "$tmp"
     # The row is free text (a title may hold a Windows path): it reaches awk through ENVIRON, never -v, which rewrites
     # backslash escapes and would split the row over two lines.
+    # bounded: one backlog row and its label, from the story header; never free text of unbounded size
     AWKARG_label="$label" AWKARG_row="$row" awk '
       BEGIN { label = ENVIRON["AWKARG_label"]; row = ENVIRON["AWKARG_row"] }
       { line[++n] = $0
@@ -713,7 +719,7 @@ cmd_next() {
   local project resp rc text
   project="$(ssdlc_project)"
   [ -n "$project" ] || die "next: STORY_GITLAB_PROJECT is unset - no project to order" 2
-  resp="$(bridge_mcp_call next_work "$(jq -cn --arg p "$project" '{project:$p}')" 300)"; rc=$?
+  resp="$(bridge_mcp_call next_work "$(story_jq -cn --arg p "$project" '{project:$p}')" 300)"; rc=$?
   case "$rc" in
     0) : ;;
     2) die "next: no KyklosBridge is configured for this workspace; the next-work order lives only in the bridge (start the session through its launcher)" 3 ;;
@@ -751,11 +757,11 @@ cmd_discipline() {
   project="$(ssdlc_project)"; key="$(ssdlc_story_key "$id")"
   if [ -n "$subject" ]; then
     verb=proof_discipline_ask
-    args="$(jq -cn --arg p "$project" --arg i "$key" --arg s "$subject" --arg m "$measured" --arg w "$wanted" --arg y "$why" \
+    args="$(story_jq -cn --arg p "$project" --arg i "$key" --arg s "$subject" --arg m "$measured" --arg w "$wanted" --arg y "$why" \
       '{project:$p,id:$i,subject:$s,wanted:$w,why:$y} + (if $m == "" then {} else {measured:$m} end)')"
   else
     verb=proof_discipline_get
-    args="$(jq -cn --arg p "$project" --arg i "$key" '{project:$p,id:$i}')"
+    args="$(story_jq -cn --arg p "$project" --arg i "$key" '{project:$p,id:$i}')"
   fi
   resp="$(bridge_mcp_call "$verb" "$args" 120)"; rc=$?
   case "$rc" in
@@ -795,7 +801,7 @@ cmd_ask() {
   # An ask blocks the story on the owner, and that block says what was searched first (for a pure decision: "nothing to
   # search, a decision only"), so the search is required before anything is posted.
   [ -n "$(printf '%s' "$searched" | tr -d '[:space:]')" ] || die "ask: --searched \"<what you looked at>\" is required: the ask blocks the story on the owner, and the block names what you searched before asking (the project's tests and scripts that sign in, seed data or start the application; for a pure decision: \"nothing to search, a decision only\"). Nothing was posted." 2
-  _story_note_post ask "$id" "$file" "$(jq -cn --arg s "$searched" --arg r "$reason" '{ask:"true",searched:$s} + (if $r != "" then {reason:$r} else {} end)')"
+  _story_note_post ask "$id" "$file" "$(story_jq -cn --arg s "$searched" --arg r "$reason" '{ask:"true",searched:$s} + (if $r != "" then {reason:$r} else {} end)')"
 }
 
 # note <id> --file <file|-> [--dir <StoriesDir>]
@@ -821,7 +827,7 @@ cmd_note() {
 # _story_note_post <verb word> <id> <file|-> <extra arguments json> -> posts the file's text through the bridge's story_note
 # verb with the extra arguments, shows the answer on standard error and prints the note's link on standard output.
 _story_note_post() {
-  local verb="$1" id="$2" file="$3" extra="$4" body project resp rc text link
+  local verb="$1" id="$2" file="$3" extra="$4" body project args resp rc text link
   if [ "$file" = - ]; then
     body="$(cat)"
   else
@@ -830,7 +836,11 @@ _story_note_post() {
   fi
   [ "${STORY_BACKEND:-local}" = gitlab ] || die "$verb: a note is posted on the tracker (STORY_BACKEND=gitlab); the local backlog has no comments" 2
   project="$(ssdlc_project)"
-  resp="$(bridge_mcp_call story_note "$(jq -cn --arg p "$project" --arg i "$(ssdlc_story_key "$id")" --arg b "$body" --argjson x "$extra" '{project:$p,id:$i,body:$b} + $x')" 120)"; rc=$?
+  # The note's text reaches jq through story_jq (from a file, never as one command-line argument, which Linux caps at
+  # 128 KiB); a request that cannot be built stops here instead of reaching the bridge empty.
+  args="$(story_jq -cn --text b "$body" --arg p "$project" --arg i "$(ssdlc_story_key "$id")" --json x "$extra" '{project:$p,id:$i,body:$b} + $x')" \
+    || die "$verb: the note's request could not be built" 1
+  resp="$(bridge_mcp_call story_note "$args" 120)"; rc=$?
   case "$rc" in
     0) : ;;
     2) die "$verb: no KyklosBridge is configured for this workspace; the note is posted only by the bridge's story_note verb (start the session through its launcher)" 3 ;;
@@ -1067,6 +1077,7 @@ Author each dimension in the story body. $(_done_gate_exception)"
     _clb="$(backend_body_read "$dir" "$handle" 2>/dev/null || true)"
     _clp="$(backend_proof_read "$dir" "$handle" 2>/dev/null || true)"
     if command -v proof_metrics_gate_problems >/dev/null 2>&1; then
+      # bounded: a story folder's name, a file name (NAME_MAX, 255 bytes)
       local _clmg; _clmg="$(PROOF_TD_STORY="$(basename "$handle")" proof_metrics_gate_problems "$_clp" "$(proof_source_root "$(dirname "$dir")" 2>/dev/null)" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)" 2>/dev/null | head -1 || true)"
       [ -n "$_clmg" ] && die "close: refusing — Metrics gate: $_clmg"
     fi
@@ -1604,6 +1615,7 @@ cmd_proof() {
       # metric, and a Test Discipline PROVEN whose coverage/CRAP miss the configured thresholds. The SHARED helper is
       # the SAME rule the close guard applies, so the CLI and the gate can never diverge.
       if command -v proof_metrics_set_problem >/dev/null 2>&1; then
+        # bounded: a story folder's name, a file name (NAME_MAX, 255 bytes)
         _mp="$(PROOF_TD_STORY="$(basename "$handle")" proof_metrics_set_problem "$d" "$v" "$m" "$(proof_source_root "$(dirname "$dir")" 2>/dev/null)" "$(backend_get_kind "$dir" "$handle" 2>/dev/null || true)")"
         [ -n "$_mp" ] && die "proof --set: refusing — $_mp"
       fi
@@ -1690,7 +1702,7 @@ epic_records() { backend_epic_records "$1" || die "epic: the epics could not be 
 # open one wins, so a closed duplicate never hides the live epic.
 epic_find() {
   local recs; recs="$(epic_records "$1")" || exit $?
-  printf '%s' "$recs" | jq -c --arg e "$2" '[.[] | select(.epic == $e)] | sort_by(.active | not) | .[0] // empty'
+  printf '%s' "$recs" | story_jq -c --arg e "$2" '[.[] | select(.epic == $e)] | sort_by(.active | not) | .[0] // empty'
 }
 
 # epic_require <command> <dir> <epic> -> the epic's record; dies when the project has none.
@@ -1716,7 +1728,7 @@ cmd_epic_list() {
   state="$(story_trim "${2:-active}" | tr '[:upper:]' '[:lower:]')"; search="$(story_trim "${3:-}")"
   case "$state" in active|closed|all) : ;; *) die "epic list: unknown epic state '$state'. Use active, closed or all." ;; esac
   recs="$(epic_records "$dir")" || exit $?
-  printf '%s' "$recs" | jq -r --arg s "$state" --arg q "$search" "$EPIC_JQ_DEFS"'
+  printf '%s' "$recs" | story_jq -r --arg s "$state" --arg q "$search" "$EPIC_JQ_DEFS"'
     [.[] | select($s == "all" or (.active == ($s == "active")))
          | select($q == "" or ([.epic, .title, .goal] | any(ascii_downcase | contains($q | ascii_downcase))))]
     | if length == 0 then "No \($s) epic" + (if $q == "" then "." else " matches '"'"'\($q)'"'"'." end) else .[] | epic_line end'
@@ -1730,7 +1742,9 @@ cmd_epic_show() {
   case "$state" in open|closed|all) : ;; *) die "epic show: unknown story state '$state'. Use open, closed or all." ;; esac
   rec="$(epic_require "epic show" "$dir" "$epic")" || exit $?
   issues="$(epic_issues "$dir" "$rec")" || exit $?
-  jq -rn --argjson r "$rec" --argjson m "$issues" --arg s "$state" --arg q "$search" "$EPIC_JQ_DEFS"'
+  # The epic's issue list reaches jq through story_jq: with thousands of issues it is larger than one command-line
+  # argument may be (128 KiB on Linux).
+  story_jq -rn --json r "$rec" --json m "$issues" --arg s "$state" --arg q "$search" "$EPIC_JQ_DEFS"'
     ($m | map(select(.story))) as $st | ($st | map(select(.open | not)) | length) as $done
     | ($r | epic_line),
       "Goal: \(if $r.goal == "" then "-" else $r.goal end)",
@@ -1772,8 +1786,8 @@ cmd_epic_set() {
     id="$(backend_epic_create "$dir" "$epic" "$title" "$goal" "$start" "$due")" || exit 1
   else
     id="$(jq -r .id <<<"$rec")"
-    changes="$(jq -cn --arg t "$title" --arg g "$goal" --arg s "$start" --arg d "$due" \
-      --argjson hg "$has_goal" --argjson hs "$has_start" --argjson hd "$has_due" \
+    changes="$(story_jq -cn --arg t "$title" --arg g "$goal" --arg s "$start" --arg d "$due" \
+      --json hg "$has_goal" --json hs "$has_start" --json hd "$has_due" \
       '{title:$t} + (if $hg == 1 then {goal:$g} else {} end) + (if $hs == 1 then {start_date:$s} else {} end) + (if $hd == 1 then {due_date:$d} else {} end)')"
     local renamed; renamed="$(backend_epic_update "$dir" "$epic" "$id" "$changes")" || exit 1
     [ -z "$renamed" ] || id="$renamed"
@@ -2477,6 +2491,7 @@ _story_current_ref() {
     feature/story-[0-9]*|hotfix/story-[0-9]*)
       _cn="$(printf '%s' "$_cur" | sed -E 's#^[^/]+/story-0*([0-9]+).*#\1#')"
       if [ -n "$_cn" ]; then
+        # bounded: a story number; never free text of unbounded size
         _m="$(printf '%s\n' "$ids" | awk -v n="$_cn" '{ x=$0; gsub(/[^0-9]/, "", x); if (x != "" && x+0 == n+0) { print; exit } }')"
         [ -n "$_m" ] && { printf '%s' "$_m"; return 0; }
       fi ;;
@@ -2554,7 +2569,7 @@ sys.stdout.write(ET.tostring(root, encoding="unicode"))
 
 # _story_coverage_request <id> <report file> <tree> -> the coverage_receipt request body (JSON).
 _story_coverage_request() {
-  jq -cn --arg s "$1" --arg p "$STORY_GITLAB_PROJECT" --rawfile c "$2" --arg t "$3" \
+  story_jq -cn --arg s "$1" --arg p "$STORY_GITLAB_PROJECT" --rawfile c "$2" --arg t "$3" \
     '{story:$s, project:$p, cobertura:$c} + (if $t == "" then {} else {tree:$t} end)'
 }
 
@@ -2611,10 +2626,92 @@ cmd_attach_coverage() {
   esac
 }
 
+# The words that open a check line a suite prints: ok or PASS for a pass, not ok, FAIL or BAD for a failure (the bridge's
+# own reading, ContainerRunReport, reads the same words; a line that opens with none of them reports nothing).
+_STORY_CHECK_LINE='^[[:space:]]*(not[[:space:]]+ok|FAIL|BAD|ok|PASS)([^A-Za-z0-9_-]|$)'
+
+# The Pester run of a *.Tests.ps1 suite: one check line per test from the result object (its name, its own tags and the
+# tags of every enclosing Describe and Context, as the bridge's reading of the suite inherits them), and a failing exit
+# on any failed test or when no test passed, because Invoke-Pester alone exits 0 on failures.
+_STORY_PESTER_RUN='$r = Invoke-Pester -Path $env:KYKLOS_CONTAINER_SUITE -PassThru -Output None
+foreach ($t in $r.Tests) {
+  $all = @($t.Tag); $b = $t.Block
+  while ($b) { $all += @($b.Tag); $b = $b.Parent }
+  $tags = ($all | Where-Object { $_ }) -join " "
+  if ($t.Result -eq "Passed") { "ok $($t.ExpandedName) $tags" } elseif ($t.Result -eq "Failed") { "not ok $($t.ExpandedName) $tags" }
+}
+if ($r.FailedCount -gt 0 -or $r.PassedCount -eq 0) { exit 1 } else { exit 0 }'
+
+# _story_container_check - refuse to run outside a development container, naming where to run instead. Prints the
+# refusal and returns 1, or returns 0 inside a container that is no CI job. KYKLOS_CONTAINER_MARKERS (tests only) names
+# the marker files to look for.
+_story_container_check() {
+  local marker found=""
+  [ -z "${CI:-}" ] || { printf 'container-run: CI is set: a CI job is no development container; run it in a development container the launcher started\n'; return 1; }
+  for marker in ${KYKLOS_CONTAINER_MARKERS:-/.dockerenv /run/.containerenv}; do
+    [ -e "$marker" ] && { found=1; break; }
+  done
+  [ -n "$found" ] || { printf 'container-run: this shell is not inside a container (no /.dockerenv, no /run/.containerenv); run it in a development container the launcher started\n'; return 1; }
+  return 0
+}
+
+# cmd_container_run <id> <suite> - run a check suite of the story's own change HERE, inside a development container, and
+# record the run with the bridge (container_run_record) for the items the story marks (real environment: container ...).
+# The suite runs from the repository's top (bash, or Pester for a *.Tests.ps1 file); the form sends the bytes of the file
+# it ran (base64; the bridge hashes them as the draft hashes the delivered text), the commit and cleanliness of the checkout, the exit status, every check line
+# the run printed (see _STORY_CHECK_LINE), the container's host name and start time. The bridge reads the items from the
+# lines itself. Prints the bridge's answer; exits non-zero when the bridge refused, or when the suite failed (after
+# recording it, so the proof shows the failure).
+cmd_container_run() {
+  local id="${1:-}" suite="${2:-}" repo rel head clean status out cfile lfile started rc=0 args answer
+  [ -n "$id" ] && [ -n "$suite" ] && [ "$#" -eq 2 ] || die "container-run: usage: story container-run <id> <suite>"
+  [ "${STORY_BACKEND:-local}" = gitlab ] || die "container-run: container runs are recorded for a GitLab story (STORY_BACKEND=gitlab)"
+  [ -n "${STORY_GITLAB_PROJECT:-}" ] || die "container-run: STORY_GITLAB_PROJECT is unset - no story to record the run for"
+  answer="$(_story_container_check)" || die "$answer"
+  repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "container-run: not inside a git checkout; run it from the repository that holds the suite"
+  [ -f "$suite" ] || die "container-run: no suite at '$suite'"
+  rel="$(python3 -I -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])).replace(os.sep, "/"))' "$suite" "$repo")" \
+    || die "container-run: the suite's path could not be read"
+  case "$rel" in ../*|/*) die "container-run: '$suite' is outside the repository at $repo" ;; esac
+  head="$(git -C "$repo" rev-parse HEAD)" || die "container-run: the checkout's commit could not be read"
+  status="$(git -C "$repo" status --porcelain --untracked-files=no)" || die "container-run: whether the checkout is clean could not be read (git status failed)"
+  if [ -z "$status" ]; then clean=true; else clean=false; fi
+  # The suite's bytes and the run's check lines can be large: they reach jq from files, never on a command line, whose
+  # one argument Linux caps at 128 KiB. The bridge refuses a suite larger than the proof reads, naming both sizes.
+  out="$(mktemp)" && cfile="$(mktemp)" && lfile="$(mktemp)" || die "container-run: no temporary file"
+  base64 -w 0 "$repo/$rel" > "$cfile" || { rm -f "$out" "$cfile" "$lfile"; die "container-run: the suite's content could not be read"; }
+  case "$rel" in
+    *.Tests.ps1)
+      command -v pwsh >/dev/null 2>&1 || { rm -f "$out" "$cfile" "$lfile"; die "container-run: $rel is a Pester suite and pwsh is not installed here"; }
+      # bounded: a path in the repository; never free text of unbounded size
+      (cd "$repo" && KYKLOS_CONTAINER_SUITE="$rel" pwsh -NoProfile -NonInteractive -Command "$_STORY_PESTER_RUN") > "$out" 2>&1 || rc=$? ;;
+    *) (cd "$repo" && bash "$rel") > "$out" 2>&1 || rc=$? ;;
+  esac
+  cat "$out" >&2
+  { grep -E "$_STORY_CHECK_LINE" "$out" || true; } | head -n 5000 | jq -R . | jq -cs . > "$lfile" \
+    || { rm -f "$out" "$cfile" "$lfile"; die "container-run: the run's check lines could not be read"; }
+  started="$(ps -o lstart= -p 1 2>/dev/null || true)"
+  # An unknown start time is sent as none: an empty date would read as today's midnight.
+  if [ -n "${started// /}" ]; then started="$(date -u -d "$started" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"; else started=""; fi
+  args="$(story_jq -cn --arg s "$id" --arg p "$STORY_GITLAB_PROJECT" --arg path "$rel" --rawfile content "$cfile" --arg head "$head" \
+    --json clean "$clean" --json exit "$rc" --slurpfile lines "$lfile" --arg host "$(hostname)" --arg started "$started" \
+    '{story:$s, project:$p, path:$path, content:$content, head:$head, clean:$clean, exit_code:$exit, lines:$lines[0], container_host:$host}
+     + (if $started == "" then {} else {container_started:$started} end)')" || { rm -f "$out" "$cfile" "$lfile"; die "container-run: the request could not be built"; }
+  rm -f "$out" "$cfile" "$lfile"
+  require_lib "$HERE/../../hooks/lib/proof-tool-gate.sh" proof_receipt_call \
+    || die "container-run: cannot load hooks/lib/proof-tool-gate.sh completely" 1
+  answer="$(_PTG_CALL_WHOLE=1 proof_receipt_call container_run_record "$args")" || die "container-run: $answer"
+  case "$answer" in
+    "recorded: "*) printf '%s\n' "$answer" ;;
+    *) die "container-run: ${answer#refused: }" ;;
+  esac
+  [ "$rc" -eq 0 ] || die "container-run: the suite failed (exit status $rc); the failed run is recorded"
+}
+
 # cmd_audit — report every open story whose state contradicts itself: not exactly one status, a phase past Design on
 # a story nobody started, in progress with no phase or no branch, or still open after its branch merged. One
 # `#<iid><TAB><rule><TAB><detail>` line per finding. Exit 0 when clean, 1 when anything is found (so a sweep can
-# branch on it); it never changes a story — each finding names the story-tool command that repairs it.
+# branch on it), 3 when the tracker could not be read or judged; it never changes a story — each finding names the story-tool command that repairs it.
 cmd_audit() {
   local dir=""
   while [ "$#" -gt 0 ]; do
@@ -2625,7 +2722,7 @@ cmd_audit() {
   done
   [ -n "$dir" ] || dir="$(default_stories_dir)"
   command -v backend_story_audit >/dev/null 2>&1 || die "audit: the ${STORY_BACKEND:-local} backend has no audit seam (the audit reads GitLab issue labels; use STORY_BACKEND=gitlab)"
-  local out; out="$(backend_story_audit "$dir")"
+  local out; out="$(backend_story_audit "$dir")" || die "audit: the tracker could not be read or judged (see above); no story was judged consistent" 3
   if [ -z "$out" ]; then printf 'audit: every open story is consistent.\n'; return 0; fi
   printf '%s\n' "$out" | sed 's/^/#/'
   printf 'audit: %s finding(s). Repair with the story tool only: status -> %s set <id> status=<S> [--reason ...]; phase -> %s phase <id> <Phase>; branch -> %s set <id> branch=<name>; merged-open -> prove and close.\n' \
@@ -2877,6 +2974,7 @@ Usage:
   $PROG file delete <id> <file> [--note <n> | --place description]
                                                           (<file>: the name, the upload path or the link; any file type)
   $PROG attach-coverage <id> <bashcov report or folder> [--tree <host tree>]
+  $PROG container-run <id> <suite>   (inside a development container: run a check suite of the story and record the run)
                                                         (attach a SHELL coverage receipt through the bridge: one comment on
                                                          the story with the summary, the changed scripts' coverage lines and
                                                          the compressed report; the bridge reads the change from its own tree;
@@ -2975,6 +3073,7 @@ main() {
     attach)    cmd_attach "$@" ;;   # attach a proof report and print its markdown link
     file)      cmd_file "$@" ;;     # list, get, attach, replace or delete an issue's files through the bridge
     attach-coverage) cmd_attach_coverage "$@" ;;   # attach a shell (bashcov) coverage receipt through the bridge
+    container-run) cmd_container_run "$@" ;;   # run a check suite here, in a development container, and record the run through the bridge
     audit)     cmd_audit "$@" ;;
     kind)     ssdlc_route kind "$@" ;;   # print a story's kind (development|analysis|documentation|ops)
     requirements) ssdlc_route requirements "$@" ;;

@@ -120,6 +120,7 @@ _refs_footer_key() { printf '%s' "${1-}" | grep -oE '[0-9]+' | head -1 | sed -E 
 refs_footer_cited() {
     local anywhere=""
     [ "${3:-}" = command ] && anywhere=1
+    # bounded: a story key (a number or a project path and a number) and a 0/1 flag
     printf '%s\n' "${1-}" | awk -v own="${2-}" -v anywhere="$anywhere" "$REFS_FOOTER_AWK"'
         { delete items; n = refs_footer_line_items($0, own, anywhere, items)
           for (i = 1; i <= n; i++) if (!(items[i] in seen)) { seen[items[i]] = 1; print items[i] } }'
@@ -131,6 +132,7 @@ refs_footer_cited() {
 refs_footer_lead_plain() {
     local anywhere=""
     [ "${2:-}" = command ] && anywhere=1
+    # bounded: a 0/1 flag
     printf '%s\n' "${1-}" | awk -v anywhere="$anywhere" "$REFS_FOOTER_AWK"'
         { delete leads; n = refs_footer_lead($0, anywhere, leads)
           for (i = 1; i <= n; i++) if (!(leads[i] in seen)) { seen[leads[i]] = 1; print leads[i] } }'

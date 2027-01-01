@@ -3,9 +3,10 @@
 # reads a body as the bridge's
 # StorySpecMarkdown.Read does: a fence line and every line inside a fence are dropped (a fence never opens inside an HTML
 # comment), and HTML comments are removed, also across lines, so a heading or a path written only inside a comment is not
-# read; an unclosed comment hides the rest of the text. Inline code keeps its words, but its angle brackets are blanked,
-# so it can neither open nor close a comment. Kept in a file: an inline multi-line awk is mis-counted by kcov as 0-hit
-# bash phantom lines.
+# read; an unclosed comment hides the rest of the text. Inline code can neither open nor close a comment: its angle
+# brackets are blanked only to find the comments, and the visible text keeps them as written, so a placeholder such as
+# `<n>` in code reads the same here as in the request. Kept in a file: an inline multi-line awk is mis-counted by kcov
+# as 0-hit bash phantom lines.
 
 # rendered(line) -> 1 when the line is visible, with its visible text (comments removed) in the global `visible`; 0 for a
 # fence line or a line inside a fence. Carries the open fence in `fence` and the open comment in `in_comment`.
@@ -16,19 +17,21 @@ function rendered(line) {
     return 1
 }
 
-# without_comments(line) -> the line without its HTML comments, carrying an open comment over in `in_comment`.
+# without_comments(line) -> the line without its HTML comments, carrying an open comment over in `in_comment`. The
+# comments are found in the text whose code brackets are blanked (same length, so its offsets are the line's), and the
+# kept parts are cut from the line as written.
 function without_comments(line,    text, out, at) {
     text = code_brackets_blanked(line); out = ""
     while (text != "") {
         if (in_comment) {
             at = index(text, "-->")
             if (at == 0) return out
-            text = substr(text, at + 3); in_comment = 0
+            text = substr(text, at + 3); line = substr(line, at + 3); in_comment = 0
             continue
         }
         at = index(text, "<!--")
-        if (at == 0) { out = out text; break }
-        out = out substr(text, 1, at - 1); text = substr(text, at + 4); in_comment = 1
+        if (at == 0) { out = out line; break }
+        out = out substr(line, 1, at - 1); text = substr(text, at + 4); line = substr(line, at + 4); in_comment = 1
     }
     return out
 }

@@ -16,6 +16,9 @@
 # answers for a download) is taken from the workspace root, wherever the command runs. rc 0 done; 1 refused or failed (the
 # reason on stderr); 2 a usage error.
 
+# shellcheck source=story-jq.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/story-jq.sh"   # story_jq: the one way a value of variable size reaches jq
+
 # The largest chunk one call carries (the bridge refuses more), in bytes.
 STORY_FILE_CHUNK_BYTES=$((1024 * 1024))
 
@@ -77,7 +80,7 @@ _story_file_stage() {
     while [ "$offset" -lt "$size" ]; do
         # The chunk reaches jq from a file, never as a command-line argument (one argument is capped at 128 KiB).
         tail -c +"$((offset + 1))" -- "$file" | head -c "$STORY_FILE_CHUNK_BYTES" | base64 -w0 > "$chunk"
-        args="$(jq -cn --arg p "$(_story_file_project)" --arg s "$staged" --rawfile c "$chunk" \
+        args="$(story_jq -cn --arg p "$(_story_file_project)" --arg s "$staged" --rawfile c "$chunk" \
             '{project:$p, content:$c} + (if $s == "" then {} else {staged:$s} end)')"
         answer="$(_story_file_call item_file_stage "$args")" || { rm -f -- "$chunk"; return 1; }
         staged="$(printf '%s' "$answer" | jq -r '.staged // empty')"
@@ -98,12 +101,12 @@ _story_file_options() {
             --note|--text|--place|--name|--out) [ "$#" -ge 2 ] || { _story_file_die "$1 needs a value" 2; return 2; } ;;
         esac
         case "$1" in
-            --note) [ -n "${2:-}" ] || { _story_file_die "--note needs a note id" 2; return 2; }; json="$(jq -c --arg v "$2" '. + {note:$v}' <<<"$json")"; shift 2 ;;
+            --note) [ -n "${2:-}" ] || { _story_file_die "--note needs a note id" 2; return 2; }; json="$(story_jq -c --arg v "$2" '. + {note:$v}' <<<"$json")"; shift 2 ;;
             --new-note) json="$(jq -c '. + {new_note:"true"}' <<<"$json")"; shift ;;
-            --text) json="$(jq -c --arg v "${2:-}" '. + {text:$v}' <<<"$json")"; shift 2 ;;
-            --place) json="$(jq -c --arg v "${2:-}" '. + {place:$v}' <<<"$json")"; shift 2 ;;
-            --name) json="$(jq -c --arg v "${2:-}" '. + {name:$v}' <<<"$json")"; shift 2 ;;
-            --out) json="$(jq -c --arg v "${2:-}" '. + {out:$v}' <<<"$json")"; shift 2 ;;
+            --text) json="$(story_jq -c --arg v "${2:-}" '. + {text:$v}' <<<"$json")"; shift 2 ;;
+            --place) json="$(story_jq -c --arg v "${2:-}" '. + {place:$v}' <<<"$json")"; shift 2 ;;
+            --name) json="$(story_jq -c --arg v "${2:-}" '. + {name:$v}' <<<"$json")"; shift 2 ;;
+            --out) json="$(story_jq -c --arg v "${2:-}" '. + {out:$v}' <<<"$json")"; shift 2 ;;
             --force) json="$(jq -c '. + {force:"true"}' <<<"$json")"; shift ;;
             *) _story_file_die "unknown option '$1'" 2; return 2 ;;
         esac
@@ -114,7 +117,7 @@ _story_file_options() {
 _story_file_list() {
     local id="${1:-}"
     [ -n "$id" ] && [ "$#" -eq 1 ] || { _story_file_die "usage: story file list <id>" 2; return 2; }
-    _story_file_show item_file_list "$(jq -cn --arg p "$(_story_file_project)" --arg i "$id" '{project:$p, id:$i}')"
+    _story_file_show item_file_list "$(story_jq -cn --arg p "$(_story_file_project)" --arg i "$id" '{project:$p, id:$i}')"
 }
 
 _story_file_get() {
@@ -128,7 +131,7 @@ _story_file_get() {
         _story_file_inside "$out" >/dev/null || return 1
     fi
     while [ "$done" != "true" ]; do
-        args="$(jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg f "$file" --arg o "$offset" --argjson x "$options" \
+        args="$(story_jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg f "$file" --arg o "$offset" --json x "$options" \
             '{project:$p, id:$i, file:$f, offset:$o} + ($x | with_entries(select(.key == "note")))')"
         answer="$(_story_file_call item_file_get "$args")" || { [ -n "${part:-}" ] && rm -f -- "$part"; return 1; }
         if [ -z "${part:-}" ]; then
@@ -171,8 +174,8 @@ _story_file_send() {
     [ -f "$source" ] && [ -r "$source" ] || { _story_file_die "no readable file: $path"; return 1; }
     read -r staged sha < <(_story_file_stage "$source") || return 1
     [ -n "$staged" ] || return 1
-    args="$(jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg s "$staged" --arg h "$sha" --arg f "$file" \
-        --arg n "$(basename -- "$source")" --argjson x "$options" \
+    args="$(story_jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg s "$staged" --arg h "$sha" --arg f "$file" \
+        --arg n "$(basename -- "$source")" --json x "$options" \
         '{project:$p, id:$i, staged:$s, sha256:$h, name:$n} + (if $f == "" then {} else {file:$f} end)
          + ($x | with_entries(select(.key != "out" and .key != "force")))')"
     _story_file_show "$verb" "$args"
@@ -203,7 +206,7 @@ _story_file_delete() {
     [ -n "$id" ] && [ -n "$file" ] || { _story_file_die "usage: story file delete <id> <file> [--note <n> | --place description]" 2; return 2; }
     shift 2
     options="$(_story_file_options "$@")" || return $?
-    _story_file_show item_file_delete "$(jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg f "$file" --argjson x "$options" \
+    _story_file_show item_file_delete "$(story_jq -cn --arg p "$(_story_file_project)" --arg i "$id" --arg f "$file" --json x "$options" \
         '{project:$p, id:$i, file:$f} + $x')"
 }
 

@@ -32,6 +32,7 @@ STORY_MIRROR_SCAN_AWK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sm-generate
 # _story_generated_files <file>... -> print each given file that carries the generated-copy banner near its top.
 _story_generated_files() {
     [ "$#" -gt 0 ] || return 0
+    # bounded: the banner line count and pattern, constants; never free text of unbounded size
     awk -v lines="$STORY_MIRROR_BANNER_LINES" -v pat="$STORY_MIRROR_BANNER_PATTERN" -f "$STORY_MIRROR_SCAN_AWK" "$@" 2>/dev/null
 }
 

@@ -88,6 +88,7 @@ backend_fs_set_field_in_file() {
 
   if [ "$field" = "title" ]; then
     # Rewrite the H1's title text (after the first ": "). Keep the "# STORY-...: " prefix.
+    # bounded: a header field value given on the story command line; never free text of unbounded size
     AWKARG_val="$value" awk -f "$BACKEND_FS_HERE/fs-set-title-field.awk" "$file" > "$tmp"
     mv -f "$tmp" "$file"
     return 0
@@ -95,6 +96,7 @@ backend_fs_set_field_in_file() {
 
   # If the field bullet already exists, replace its line in place.
   if grep -qiE "^[[:space:]]*[-*][[:space:]]+\*\*${field}:\*\*" "$file"; then
+    # bounded: a field name and a header field value given on the story command line; never free text of unbounded size
     AWKARG_f="$field" AWKARG_val="$value" awk -f "$BACKEND_FS_HERE/fs-set-field-bullet.awk" "$file" > "$tmp"
     mv -f "$tmp" "$file"
     return 0
@@ -115,9 +117,11 @@ backend_fs_set_field_in_file() {
   fi
 
   if [ -n "$pos" ]; then
+    # bounded: a field name, an anchor and a header field value given on the story command line; never free text of unbounded size
     AWKARG_anchor="$pos" AWKARG_f="$field" AWKARG_val="$value" awk -f "$BACKEND_FS_HERE/fs-insert-after-anchor.awk" "$file" > "$tmp"
   else
     # Insert right after the first H1 line (or at top if no H1).
+    # bounded: a field name and a header field value given on the story command line; never free text of unbounded size
     AWKARG_f="$field" AWKARG_val="$value" awk -f "$BACKEND_FS_HERE/fs-insert-header-field.awk" "$file" > "$tmp"
   fi
   mv -f "$tmp" "$file"
@@ -194,10 +198,21 @@ backend_proof_write() {
   story_tmp_register "$tmp"
   if grep -qE '^##[[:space:]]+Proof([[:space:]]|$)' "$tasks"; then
     # Emit everything BEFORE the `## Proof` heading, then the fresh table, then everything from the NEXT `## `.
-    AWKARG_tbl="$table" awk -f "$BACKEND_FS_HERE/fs-replace-proof.awk" "$tasks" > "$tmp"
+    # The table reaches awk from a file, never the environment: a table may pass the 128 KiB one string may hold.
+    local tblfile
+    tblfile="$(mktemp "$sdir/.story.XXXXXX")" || { printf 'story: proof: cannot create temp file in %s\n' "$sdir" >&2; return 2; }
+    story_tmp_register "$tblfile"
+    # bounded: a temporary file path; never free text of unbounded size
+    printf '%s' "$table" > "$tblfile" \
+      && AWKARG_tbl_file="$tblfile" awk -f "$BACKEND_FS_HERE/fs-replace-proof.awk" "$tasks" > "$tmp" \
+      || { rm -f -- "$tmp" "$tblfile"; printf 'story: proof: the table could not be written into %s; tasks.md is unchanged\n' "$tasks" >&2; return 2; }
+    rm -f -- "$tblfile"
   else
-    { cat "$tasks"; printf '\n%s\n' "$table"; } > "$tmp"
+    { cat "$tasks" && printf '\n%s\n' "$table"; } > "$tmp" \
+      || { rm -f -- "$tmp"; printf 'story: proof: the table could not be written into %s; tasks.md is unchanged\n' "$tasks" >&2; return 2; }
   fi
+  # A step that failed or wrote nothing never replaces tasks.md.
+  [ -s "$tmp" ] || { rm -f -- "$tmp"; printf 'story: proof: the new %s came out empty; tasks.md is unchanged\n' "$tasks" >&2; return 2; }
   mv -f "$tmp" "$tasks"
 }
 
@@ -271,7 +286,7 @@ backend_epic_records() {
     [ -f "$f" ] || continue
     head="$(grep -m1 -E '^#[[:space:]]' "$f" | sed -E 's/^#[[:space:]]+//')"
     goal="$(story_epic_goal "$f")"
-    jq -cn --arg t "$head" --arg g "$goal" --arg id "$(basename "$f")" '{id:$id, title:$t, description:$g, state:"active"}'
+    story_jq -cn --text t "$head" --text g "$goal" --arg id "$(basename "$f")" '{id:$id, title:$t, description:$g, state:"active"}'
   done | jq -cs '.' | jq -c -f "$(dirname "${BASH_SOURCE[0]}")/epic-records.jq"
 }
 
@@ -305,7 +320,7 @@ backend_epic_issues() {
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     st="$(story_normalize_status "$(story_get_field "$d/requirements.md" Status)")"
-    jq -cn --arg i "$(basename "$d")" --arg t "$(story_title_from_file "$d/requirements.md")" --arg s "$st" \
+    story_jq -cn --arg i "$(basename "$d")" --text t "$(story_title_from_file "$d/requirements.md")" --arg s "$st" \
       '{iid:$i, title:$t, open:(($s|IN("Done","Archived","Wontfix","Duplicate","Invalid"))|not), story:true}'
   done < <(backend_epic_members "$dir" "$epic") | jq -cs '.'
 }
@@ -326,10 +341,10 @@ backend_epic_update() {
     || { printf 'story: epic %s: the requested changes are not a readable JSON object; nothing was changed.\n' "$epic" >&2; return 1; }
   printf '%s' "$changes" | json_test 'has("start_date") or has("due_date")' && { _fs_epic_no_state "start or due date"; return; }
   printf '%s' "$changes" | json_test 'has("active")' && { _fs_epic_no_state "open or closed state"; return; }
-  cur="$(backend_epic_records "$dir" | jq -c --arg id "$id" '.[] | select(.id == $id)')"
+  cur="$(backend_epic_records "$dir" | story_jq -c --arg id "$id" '.[] | select(.id == $id)')"
   [ -n "$cur" ] || { printf 'story: epic %s has no registry file %s; nothing was changed.\n' "$epic" "$id" >&2; return 1; }
-  title="$(jq -nr --argjson c "$changes" --argjson r "$cur" '$c.title // $r.title')"
-  goal="$(jq -nr --argjson c "$changes" --argjson r "$cur" '$c.goal // $r.goal')"
+  title="$(story_jq -nr --json c "$changes" --json r "$cur" '$c.title // $r.title')"
+  goal="$(story_jq -nr --json c "$changes" --json r "$cur" '$c.goal // $r.goal')"
   _fs_epic_write "$dir" "$epic" "$title" "$goal"
 }
 

@@ -341,7 +341,9 @@ _proof_tool_bind_project_for() {
     command -v item_story_project_of >/dev/null 2>&1 || return 0
     # One time budget for all the reads of this binding, set here: never one left in the environment, never one per read.
     deadline=$(( $(date +%s) + 30 ))
+    # bounded: a deadline in seconds, one number
     answer="$(ITEM_LOOKUP_DEADLINE="$deadline" item_story_project_of "$d" served)"; rc=$?
+    # bounded: a deadline in seconds, one number
     if [ "$rc" -eq 0 ]; then answer="$(ITEM_LOOKUP_DEADLINE="$deadline" item_story_home_of "$d" "$answer" "$story")"; rc=$?; fi
     if [ "$rc" -eq 0 ]; then _PTG_PROJECT="$answer"; return 0; fi
     printf '[kyklos] proof-tool: the token is kept without a project (%s); the bridge carries it to its home project when the token'"'"'s tree is that project'"'"'s\n' "$answer" >&2
@@ -374,6 +376,7 @@ _proof_tool_mint_on_bridge() {
     wait="${KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS:-600}"
     case "$wait" in ''|*[!0-9]*|?????*) wait=600 ;; esac
     { [ "$wait" -ge 1 ] && [ "$wait" -le "$PROOF_TOOL_WAIT_CEILING_SECONDS" ]; } || wait=600
+    # bounded: a dimension name (a constant), a story key and a project id or path (255 characters per part)
     args="$(jq -cn --arg d "$dim" --arg s "$story" --arg p "$project" '{dimension:$d, story:$s} + (if $p != "" then {project:$p} else {} end)')"
     reply="$(bridge_mcp_answer proof_tool_mint "$args" "$wait")" || rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -1957,6 +1960,7 @@ _proof_tool_result_cache_file() {
     mapfile -t tops < <(printf '%s\n' "$groups" | cut -d $'\037' -f1 | sed '/^$/d' | sort -u)
     [ "${#tops[@]}" -gt 0 ] || return 1
     dir="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}/proof-result-cache"
+    # bounded: a branch-name stem made from the story key (git caps a ref part at 255 bytes)
     key="$(
         set -o pipefail
         printf 'v1\n%s\n%s\n%s\n' "$dim" "$root" "$story"
@@ -2266,7 +2270,9 @@ _proof_tool_trunk_candidates() {
         refs="$(git -C "$repo" for-each-ref --format='%(refname) %(objectname)' "${trunk_refs[@]}" 2>/dev/null)"
         if [ "${_PTG_TRUNK_CACHE_KEY:-}" != "$repo|${names[*]}|$refs" ]; then
             for n in "${names[@]}"; do
+                # bounded: a branch name (git caps a ref part at 255 bytes)
                 loc="$(printf '%s\n' "$refs" | awk -v r="refs/heads/$n" '$1 == r { print $2 }')"
+                # bounded: a branch name (git caps a ref part at 255 bytes)
                 rem="$(printf '%s\n' "$refs" | awk -v r="refs/remotes/origin/$n" '$1 == r { print $2 }')"
                 if [ -n "$loc" ] && [ -n "$rem" ] && [ "$loc" != "$rem" ] \
                     && git -C "$repo" merge-base --is-ancestor "$rem" "$loc" 2>/dev/null; then
@@ -2518,6 +2524,7 @@ proof_tool_bridge_seal() {
     # shellcheck source=/dev/null
     command -v item_bound_story_project >/dev/null 2>&1 || { [ -f "$_PTG_LIB_DIR/item-project.sh" ] && . "$_PTG_LIB_DIR/item-project.sh"; }
     local seal_project; seal_project="$(item_bound_story_project)"
+    # bounded: a dimension name and a purpose word (constants), a story key and a project id or path (255 characters per part)
     reply="$(bridge_mcp_call verify_proof_token "$(jq -cn --arg d "$dim" --arg s "$story" --arg p "$purpose" --arg proj "$seal_project" \
         '{dimension:$d, story:$s, purpose:$p} + (if $proj != "" then {project:$proj} else {} end)')" "$wait")"; rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -2675,6 +2682,7 @@ _proof_tool_story_merge_subject() { printf "Merge branch '([^']*/)?story-0*%s(-[
 # project path), and its subject is not a merge named for another story (`Merge branch '.../story-<M>-...'`, M not KEY).
 # [CySec] CWE-345: a commit that cites another item only in a remark, or another project's item, never places the story.
 _proof_tool_own_mark() {
+    # bounded: a story key and a project id or path (255 characters per part)
     awk -v RS='\001' -v key="$1" -v ownproject="${2:-}" "${REFS_FOOTER_AWK:-}"'
         NF == 0 { next }
         {
@@ -2733,11 +2741,13 @@ _proof_tool_refs_merges() {
         # a merge named for another story is never this story's
         _proof_tool_named_for_other "$key" "$subj" && continue
         # every commit the merge brought in (merges aside) carries the story's Refs trailer
+        # bounded: a story key and a project id or path (255 characters per part)
         git -C "$repo" log --no-merges --format='%x01%B' "$p1..$m" 2>/dev/null | awk -v RS='\001' -v key="$key" -v ownproject="$proj" "${REFS_FOOTER_AWK:-}"'
             NF == 0 { next }
             { n++; k = split($0, L, "\n"); for (i = 1; i <= k; i++) if (refs_footer_cites_line(L[i], ownproject, key, 0)) { mine++; break } }
             END { exit !(n > 0 && n == mine) }' || continue
         printf '%s %s %s\n' "$m" "$p1" "$ref"
+    # bounded: a commit id, 40 or 64 hex characters
     done < <({ printf '%s\n' "$own"; echo; git -C "$repo" log --format='%H %P' "$ref" 2>/dev/null; } | awk -v head="$head" '
         NF == 0 && !s { s = 1; next }
         !s { want[$1] = ++nw; order[nw] = $1; next }
@@ -2791,6 +2801,7 @@ _proof_tool_bare_cs_below() {
         [ "$np" = 1 ] && [ "$refs" = 0 ] || return 1
         _proof_tool_window_files "$repo" "$c^" "$c" 2>/dev/null | _proof_tool_cs_names | grep -c . >/dev/null \
             && { printf '%s\n' "$c"; return 0; }
+    # bounded: a project id or path (255 characters per part)
     done < <(git -C "$repo" log --first-parent --format='%x01%H %P%n%B' "$2" 2>/dev/null | awk -v RS='\001' -v ownproject="$proj" "${REFS_FOOTER_AWK:-}"'
         NF == 0 { next }
         { k = split($0, L, "\n"); nh = split(L[1], h, " "); r = 0
@@ -2820,6 +2831,7 @@ _proof_tool_ff_window() {
     while read -r c np own; do
         [ "$np" = 1 ] || break
         [ "$own" = 1 ] && oldest="$c"
+    # bounded: a story key and a project id or path (255 characters per part)
     done < <(git -C "$repo" log --first-parent --format='%x01%H %P%n%B' "$tip" 2>/dev/null | awk -v RS='\001' -v key="$key" -v ownproject="$proj" "${REFS_FOOTER_AWK:-}"'
         NF == 0 { next }
         { k = split($0, L, "\n"); nh = split(L[1], h, " "); o = 0
@@ -3346,6 +3358,7 @@ proof_tool_story_own_files() {
     # the commits after the oldest own one with their files, read newest first, instead of one listing per file
     local later_log
     later_log="$(git -C "$repo" log --no-merges --no-renames --format='%x01%H' --name-only "$oldest..$ref" 2>/dev/null)" || later_log=""
+    # bounded: a story key (a number or a project path and a number) and one quote character
     awk -v key="$key" -v q="'" '
         FILENAME == ARGV[1] { if ($0 != "") own[$0] = 1; next }
         FILENAME == ARGV[2] { if ($0 != "") { n++; order[n] = $0 }; next }
@@ -3368,6 +3381,7 @@ _proof_tool_own_commits() {
     mapfile -t cands < <(_proof_tool_trunk_candidates "$repo")
     for ref in "${cands[@]}"; do
         git -C "$repo" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 || continue
+        # bounded: a git ref name (git caps a ref part at 255 bytes)
         own="$(git -C "$repo" log --no-merges -E --grep="$(_proof_tool_refs_grep "$key" "$repo")" --format='%x01%H %P%n%s%n%B' "$ref" 2>/dev/null \
             | _proof_tool_own_mark "$key" "$proj" | awk -v r="$ref" '$1 == 1 { print $2, r }')"
         [ -n "$own" ] && { printf '%s\n' "$own"; return 0; }
@@ -3566,6 +3580,7 @@ proof_tool_story_changed_lines() {
     for _cl_file in "$@"; do
         case "$_cl_file" in *$'\n'*|*$'\r'*) echo "changed-lines: the path '$_cl_file' holds a line break, so it cannot be passed as one path" >&2; return 1 ;; esac
     done
+    # bounded: a story key and a folder path (PATH_MAX, 4096 bytes); the file list comes on standard input
     args="$( { [ "$#" -eq 0 ] || printf '%s\n' "$@"; } | jq -Rsc --arg s "$key" --arg t "$proj" '{story:$s, tree:$t, files:(split("\n") | map(select(length > 0)))}')" || return 1
     wait="${KYKLOS_PROOF_VERIFY_TIMEOUT_SECONDS:-600}"
     case "$wait" in ''|*[!0-9]*|?????*) wait=600 ;; esac

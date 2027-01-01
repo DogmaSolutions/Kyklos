@@ -40,6 +40,7 @@ kyklos_secret() {
             tool=""
         fi
         if [ -n "$tool" ] && [ -x "$tool" ]; then
+            # bounded: a caller name (a constant of the calling hook) and a timeout in seconds
             KYKLOS_SECRET_CALLER="$KYKLOS_PLUGIN_SECRET_CALLER" \
                 KYKLOS_BRIDGE_SECRET_TIMEOUT_SECONDS="${KYKLOS_SECRET_TIMEOUT_SECONDS:-3}" "$tool" "$name" 2>/dev/null
             return 0

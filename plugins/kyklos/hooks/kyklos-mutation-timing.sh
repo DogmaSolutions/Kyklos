@@ -17,18 +17,27 @@
 # switch is KYKLOS_MUTATION_TIMING=off. Any parse error -> silent exit 0 (an advisory must never stop work).
 set +e -uo pipefail
 
-# shellcheck source=lib/control-switch.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/control-switch.sh" 2>/dev/null || true   # kyklos_control_off: the one control-switch reader
-kyklos_control_off "${KYKLOS_MUTATION_TIMING:-}" && exit 0
-command -v jq >/dev/null 2>&1 || exit 0
+_MT_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A broken install never turns this advice into a refusal: the prologue is armed in nudge mode, on the event of the
+# call (see lib/guard-prologue.sh). The inline trap covers the prologue itself being missing or ending the shell.
+_MT_EVENT='PreToolUse'; [ "${1:-}" = after ] && _MT_EVENT='PostToolUse'
+_MT_BROKEN='[kyklos] broken kyklos install: the mutation timing check cannot load lib/guard-prologue.sh, so it did not run its check. This command was let through UNCHECKED, because this check only advises; tell the owner. Repair: relaunch the container so the kyklos plugin is installed again.'
+trap 'printf "{\"systemMessage\":\"%s\",\"hookSpecificOutput\":{\"hookEventName\":\"%s\",\"additionalContext\":\"%s\"}}" "$_MT_BROKEN" "$_MT_EVENT" "$_MT_BROKEN"; exit 0' EXIT
+. "$_MT_HERE/lib/guard-prologue.sh" 2>/dev/null && declare -F guard_arm guard_load guard_refuse guard_done >/dev/null \
+  && guard_arm "the mutation timing check" "$_MT_EVENT" "" nudge || exit 0
+# The control switch is a checked load: without it the opt-out cannot be read, so the advice is not given and the answer
+# says the check did not run, instead of ignoring the opt-out in silence.
+guard_load "$_MT_HERE/lib/control-switch.sh" kyklos_control_off || guard_refuse   # kyklos_control_off: the one control-switch reader
+kyklos_control_off "${KYKLOS_MUTATION_TIMING:-}" 2>/dev/null && guard_done
+command -v jq >/dev/null 2>&1 || guard_done
 
 MODE="${1:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DUE="$HERE/../skills/measuring-test-coverage/mutation-due.sh"
-[ -f "$DUE" ] || exit 0
+[ -f "$DUE" ] || guard_done
 
 INPUT="$(cat 2>/dev/null || true)"
-[ -n "$INPUT" ] || exit 0
+[ -n "$INPUT" ] || guard_done
 
 tool="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)"
 cwd="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || true)"
@@ -43,7 +52,7 @@ case "$tool" in
     Bash)
         cmd="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
         # A Stryker invocation at a command position (start, or after ; & | ( ), not a word inside a longer text.
-        printf '%s' "$cmd" | grep -cE '(^|[;&|(]\s*)(dotnet\s+stryker|dotnet-stryker)(\s|$)' >/dev/null || exit 0
+        printf '%s' "$cmd" | grep -cE '(^|[;&|(]\s*)(dotnet\s+stryker|dotnet-stryker)(\s|$)' >/dev/null || guard_done
         run_dir="$cwd"
         _cd="$(printf '%s' "$cmd" | sed -nE 's/^\s*cd\s+([^;&| ]+)\s*(&&|;).*/\1/p' | head -1)"
         if [ -n "$_cd" ]; then
@@ -56,14 +65,14 @@ case "$tool" in
         run_dir="${_tree:-${CLAUDE_PROJECT_DIR:-$cwd}}"
         scope="$(printf '%s' "$INPUT" | jq -r '.tool_input.filter // empty | tostring' 2>/dev/null || true)"
         ;;
-    *) exit 0 ;;
+    *) guard_done ;;
 esac
-[ -d "$run_dir" ] || exit 0
+[ -d "$run_dir" ] || guard_done
 
 case "$MODE" in
     before)
         # get_job_result is a collection, not a new run: never advise on it.
-        [ "$tool" = "mcp__KyklosBridge__get_job_result" ] && exit 0
+        [ "$tool" = "mcp__KyklosBridge__get_job_result" ] && guard_done
         msg=""
         verdict="$(bash "$DUE" check "$run_dir" "$scope" 2>/dev/null)"; rc=$?
         if [ "$rc" -eq 1 ]; then          # DUE (0) or error (2): no timing advice, the run proceeds
@@ -79,10 +88,10 @@ case "$MODE" in
         if [ "$tool" = "Bash" ] && ! printf '%s' "$cmd" | grep -cE '(\s)(--mutation-level|-l)(\s|=)' >/dev/null; then
             msg="${msg:+$msg }[kyklos] This Stryker run names no --mutation-level, so Stryker would use Standard. Development runs use the lowest level: add --mutation-level Basic (a bridge get_mutation run uses the bridge's KYKLOS_BRIDGE_MUTATION_LEVEL instead)."
         fi
-        [ -n "$msg" ] || exit 0
+        [ -n "$msg" ] || guard_done
         msg="$msg KYKLOS_MUTATION_TIMING=off silences this advice."
         jq -cn --arg c "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
-        exit 0
+        guard_done
         ;;
     after)
         jobs_dir="${KYKLOS_STATE_DIR:-/tmp/kyklos-state}/mutation-ledger/jobs"
@@ -92,14 +101,14 @@ case "$MODE" in
             _job="$(printf '%s' "$INPUT" | grep -oE '\\?"jobId\\?"\s*:\s*\\?"[A-Za-z0-9]+' | grep -oE '[A-Za-z0-9]+$' | head -1)"
             if [ -n "$_job" ] && printf '%s' "$INPUT" | grep -cE '\\?"pending\\?"\s*:\s*true' >/dev/null; then
                 mkdir -p "$jobs_dir" && printf '%s\n%s\n' "$run_dir" "$scope" > "$jobs_dir/$_job"
-                exit 0
+                guard_done
             fi
         elif [ "$tool" = "mcp__KyklosBridge__get_job_result" ]; then
             _job="$(printf '%s' "$INPUT" | jq -r '.tool_input.jobId // empty | tostring' 2>/dev/null || true)"
-            case "$_job" in ''|*[!A-Za-z0-9]*) exit 0 ;; esac   # an unknown or odd id: the run cannot be attributed
-            [ -f "$jobs_dir/$_job" ] || exit 0                    # not a mutation run this hook saw start
+            case "$_job" in ''|*[!A-Za-z0-9]*) guard_done ;; esac   # an unknown or odd id: the run cannot be attributed
+            [ -f "$jobs_dir/$_job" ] || guard_done                    # not a mutation run this hook saw start
             run_dir="$(sed -n 1p "$jobs_dir/$_job")"; scope="$(sed -n 2p "$jobs_dir/$_job")"
-            printf '%s' "$INPUT" | grep -cE '\\?"pending\\?"\s*:\s*true' >/dev/null && exit 0   # still running: keep the note
+            printf '%s' "$INPUT" | grep -cE '\\?"pending\\?"\s*:\s*true' >/dev/null && guard_done   # still running: keep the note
             rm -f "$jobs_dir/$_job"
         fi
         ok=0
@@ -110,9 +119,9 @@ case "$MODE" in
                 printf '%s' "$INPUT" | grep -cE '\\?"kind\\?"\s*:\s*\\?"mutation\\?"' \
  >/dev/null                    && printf '%s' "$INPUT" | grep -cE '\\?"produced\\?"\s*:\s*true' >/dev/null && ok=1 ;;
         esac
-        [ "$ok" -eq 1 ] || exit 0
+        [ "$ok" -eq 1 ] || guard_done
         bash "$DUE" record "$run_dir" "$scope" >/dev/null 2>&1 || true
-        exit 0
+        guard_done
         ;;
-    *) exit 0 ;;
+    *) guard_done ;;
 esac

@@ -185,6 +185,7 @@ trunk_reach_refs_commits() {
     # git narrows the walk to messages holding "#" and the number (cheap); awk then demands an exact Refs token.
     # The awk judges each footer line by the one footer definition (hooks/lib/refs-footer.sh: a list of items, a remark
     # never read for numbers, `group/project#N` the story's own only when the path is <project-path>).
+    # bounded: a story number and a project path; never free text of unbounded size
     git -C "$repo" log "${revs[@]}" --extended-regexp --grep="#0*$id([^0-9]|$)" --format='%H%x1f%B%x1e' 2>/dev/null \
         | awk -v id="$id" -v proj="$proj" "${REFS_FOOTER_AWK:-}"'BEGIN { RS = "\x1e"; FS = "\x1f" }
             NF >= 2 {

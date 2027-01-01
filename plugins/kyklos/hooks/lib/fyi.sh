@@ -97,6 +97,9 @@ fyi_emit() {
     local project actor session
     project="$(fyi_project "$repo")"; actor="$(fyi_actor "$repo")"; session="${CLAUDE_CODE_SESSION_ID:-}"
     session="${session:0:8}"
+    # Every field is short: an event kind (a constant), a story ref, a status line of a few words with at most a phase
+    # or branch name (git caps a ref part at 255 bytes), a project path, an actor name and an 8-character session prefix.
+    # bounded: the short fields named above
     body="$(jq -cn --arg k "$kind" --arg s "$story" --arg d "$detail" --arg st "$status" \
         --arg p "$project" --arg a "$actor" --arg se "$session" \
         '{kind:$k, story:$s, detail:$d, status:$st, project:$p, actor:$a, session:$se, ts:(now|todateiso8601)}' 2>/dev/null)" || {
@@ -112,6 +115,7 @@ fyi_emit() {
     local auth curl_config="" rc=0
     auth="$(bridge_mcp_auth 2>/dev/null)"
     [ -n "$auth" ] && curl_config="$(printf 'header = "X-Bridge-Auth: %s"' "$auth")"
+    # bounded: the event body built above from those short fields, under a few KiB
     printf '%s\n' "$curl_config" | curl -sf -o /dev/null -D "$hdr" -K - --max-time 2 \
         -H "Content-Type: application/json" -d "$body" "$fyi_url" >/dev/null 2>&1 || rc="${PIPESTATUS[1]}"   # curl's code, not the writer's broken pipe
     auth=""; curl_config=""
