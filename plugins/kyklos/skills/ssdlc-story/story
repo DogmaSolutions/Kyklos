@@ -533,16 +533,6 @@ _story_type_checked() {
   printf '%s' "$type"
 }
 
-# _story_dir_checked <verb> <dir> -> refuses (exit 2), before any write, a --dir that names no existing folder on a
-# tracker: there the folder is only the story mirror, so a missing one is a mistyped argument (a mistyped --dir once
-# created two issues). An empty <dir> (the default folder) and the local backlog, which creates its folder, pass.
-_story_dir_checked() {
-  local verb="$1" dir="$2"
-  if [ -n "$dir" ] && [ "${STORY_BACKEND:-local}" = gitlab ] && [ ! -d "$dir" ]; then
-    die "$verb: --dir '$dir' names no existing folder; give the story mirror's folder (the workspace's Stories/ folder), or leave --dir out to use the default. Nothing was created." 2
-  fi
-}
-
 cmd_new() {
   local slug="" type="" epic="" title="" dir="" parent="" kind="" severity="" dry_run=0
   [ "$#" -ge 1 ] || die "new: missing <slug>"
@@ -618,7 +608,7 @@ cmd_new() {
   # explicit --epic <E0N> or --no-epic. An epic id is E<digits>; '-' means deliberately ungrouped.
   [ -n "$epic" ] || die "new: choose an epic with --epic <E0N> (e.g. --epic E<nn>), or --no-epic to DELIBERATELY leave it ungrouped. A story must never be silently orphaned from an epic."
   case "$epic" in E[0-9]*|-) : ;; *) die "new: --epic must be an epic id like E<nn> (or --no-epic); got: $epic" ;; esac
-  _story_dir_checked new "$dir"
+  ssdlc_dir_checked new "$dir"
   [ -n "$dir" ] || dir="$(default_stories_dir)"
 
   # Validate --parent BEFORE creating anything: it must be a well-formed issue number that resolves to an
@@ -893,7 +883,7 @@ cmd_adopt() {
   type="$(_story_type_checked adopt "$type")" || exit $?
   [ -n "$epic" ] || die "adopt: --epic <E0N> is required — a gitlab story must be milestone-backed."
   case "$epic" in E[0-9]*) : ;; *) die "adopt: --epic must be an epic id like E<nn>; got: $epic" ;; esac
-  _story_dir_checked adopt "$dir"
+  ssdlc_dir_checked adopt "$dir"
   [ -n "$dir" ] || dir="$(default_stories_dir)"
   local iid handle id
   iid="$(resolve_story adopt "$dir" "$ref" "adopt: no issue resolves from '$ref' in this project (check the number).")" || exit $?
@@ -995,14 +985,20 @@ _done_gate_exception() {
 
 # story_trunk_reach_route_gate <close or set arguments> -- Trunk Reach for a close the bridge performs (story-stack
 # mode 'on'): the bridge cannot see this container's branches, so the check runs here before the close is sent. The
-# owner's label waives it, as it waives the bash gates.
+# owner's label waives it, as it waives the bash gates. A story whose Closing in force is OnProofComputedLocally closes
+# before its merge by the bridge's own decision (story_trunk_reach_closes_before_merge): its commits that the pushed head
+# of an armed merge request of the story, asked of each judged repository's own project, holds count as reached
+# (story_trunk_reach_armed_heads), and every other commit naming the story (unpushed, or on another branch) is still
+# judged.
 story_trunk_reach_route_gate() {
-  local ref="$1" dir handle p
+  local ref="$1" dir handle p early=""
   dir="$(dir_from_args "$@")"; [ -n "$dir" ] || dir="$(default_stories_dir)"
   handle="$(backend_resolve "$dir" "$ref" 2>/dev/null)" || handle="$ref"
   if [ "${STORY_BACKEND:-local}" = gitlab ] && backend_owner_override "$dir" "$handle" 2>/dev/null; then return 0; fi
-  p="$(story_trunk_reach_problem "$(dirname "$dir")" "$handle")"
+  if story_trunk_reach_closes_before_merge "$handle"; then early=1; fi
+  p="$(if [ -n "$early" ]; then _TR_EARLY_ID="$(_tr_story_number "$handle")"; fi; story_trunk_reach_problem "$(dirname "$dir")" "$handle")"
   [ -z "$p" ] && return 0
+  [ -n "$early" ] && p="$p (closing before the merge: only the commits an armed merge request's pushed head holds count as reached; push them to that branch)"
   die "close: refusing — $p. $(_done_gate_exception)"
 }
 
@@ -3049,6 +3045,7 @@ main() {
   [ "$#" -ge 1 ] || { usage >&2; exit "$EXIT_USAGE"; }
   local sub="$1"; shift
   case "$sub" in -h|--help|help) ;; *) _story_refuse_mirror_in_source "$@" ;; esac
+  case "$sub" in -h|--help|help) ;; *) ssdlc_dir_args_checked "$sub" "$@" ;; esac
   story_own_lane_gate "$sub" "$@"
   case "$sub" in
     new)      ssdlc_route new "$@" ;;

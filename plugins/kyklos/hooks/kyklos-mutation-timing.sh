@@ -32,8 +32,7 @@ kyklos_control_off "${KYKLOS_MUTATION_TIMING:-}" 2>/dev/null && guard_done
 command -v jq >/dev/null 2>&1 || guard_done
 
 MODE="${1:-}"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DUE="$HERE/../skills/measuring-test-coverage/mutation-due.sh"
+DUE="$_MT_HERE/../skills/measuring-test-coverage/mutation-due.sh"
 [ -f "$DUE" ] || guard_done
 
 INPUT="$(cat 2>/dev/null || true)"

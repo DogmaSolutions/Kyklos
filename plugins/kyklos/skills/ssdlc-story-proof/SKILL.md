@@ -152,6 +152,20 @@ counts toward the required set.
       the close, and removes the review's cover from its items, only at or above that value
       (Hygiene < Minor < Major < Blocker); lower ones are listed under `Below the blocking severity`. An unreadable
       value refuses the close; only the owner's signed edit counts. Never ask to raise it: fix the finding.
+    - **Workflow** — the last item of the Proof Discipline, `* **Workflow**`, holds two lines the owner sets per story
+      (a new story gets the project's defaults, `KYKLOS_PROOF_WORKFLOW_CLOSING` and `KYKLOS_PROOF_WORKFLOW_REOPENING`):
+      `  * Closing (OnMergeCompletedInTrunk|OnProofComputedLocally): OnMergeCompletedInTrunk` and
+      `  * Reopening (OnRedCI|Never): OnRedCI`. With `OnMergeCompletedInTrunk` (the default) the close waits for the
+      merge, as always. With `OnProofComputedLocally` the story closes once the proof is complete and its merge request is
+      open, armed to merge when its pipeline succeeds, and its head pipeline ran on its head commit and is running,
+      pending or passed (a quiet push leaves a skipped one: start a pipeline first): push, arm, then `story_close` (or
+      `story close`) citing the merge request (or branch). The close posts a note naming the merge request and pipeline,
+      and the bridge follows the merge request's current head pipeline: if it fails or is canceled on the head commit, or the merge request is closed
+      unmerged, `OnRedCI` reopens the story (doing, Implementation) with a note naming the failed jobs, and `Never` only
+      posts the note; a pipeline a newer push canceled, or a skipped one, reopens nothing. After such a reopen, fix the
+      cause, record the root cause (`story_reopen_root_cause`) and close again. An unreadable value refuses the close;
+      only the owner's signed edit counts, and every read brings an older section to the full structure (each missing
+      line at its default, every value and tick kept).
 12. **Non-Duplication** — the story introduces no duplicated constants or logic, and resolves duplication its work
     exposes: a duplication detector as pre-filter, a **semantic** triage, centralizing per the architecture, as a
     **global** pass. (See *Deduplication discipline*.)

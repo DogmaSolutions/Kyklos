@@ -189,6 +189,50 @@ holds the close. The line carries its allowed values after its name:
 - Only the owner's change counts, as for every other line: an agent's edit is put back to the signed value, and the
   owner's change is shown on the Adversarial Review row with the original value, the new value, who decided and when.
   Raising the value (`Major`, `Blocker`) lets more findings through, so only the owner can make it.
+The last item of the section, **`Workflow`**, decides when the story may close and what a red pipeline after the close
+does. It has no tick box; its two lines carry their allowed values after their names:
+
+```markdown
+* **Workflow**
+  * Closing (OnMergeCompletedInTrunk|OnProofComputedLocally): OnMergeCompletedInTrunk
+  * Reopening (OnRedCI|Never): OnRedCI
+```
+
+- **`Closing`**:
+  - `OnMergeCompletedInTrunk` (the default): the story closes only once every merge request or branch it cites is merged
+    on the trunk, as always.
+  - `OnProofComputedLocally`: the story may close as soon as its proof is complete, before the merge. Every unmerged merge
+    request or branch it cites must then have an open merge request, armed to merge when its pipeline succeeds, whose
+    head pipeline ran on its head commit and is running, pending or passed. The close is refused, naming what is missing,
+    when a merge request is not open, not armed, has no pipeline yet, cannot be read, or its head pipeline failed, was
+    canceled or skipped (a quiet push leaves a skipped one: start a pipeline first) or ran on an older commit. The owner's
+    override never lets such a close through unwatched. A cited commit must still be on the trunk. The `story close`
+    command follows the same setting, so it closes such a story before its merge too; its Trunk Reach check then counts
+    the commits the armed merge request's pushed head holds as reached, and still refuses any other commit naming the
+    story (one never pushed, or on another branch).
+- **`Reopening`** (used only after a close before the merge):
+  - `OnRedCI` (the default): when the merge request's current head pipeline (whichever push started it) fails on its
+    head commit, or the merge request is closed without merging, the Bridge reopens the story (status doing, phase
+    Implementation) and posts a note naming the pipeline, its failed jobs and what to fix. A head pipeline canceled on the
+    head commit reopens it the same way, since nothing then proves that commit; a pipeline that a newer push canceled, or a
+    skipped one, never does, and the watch goes on until the merge.
+  - `Never`: the Bridge only posts that note; the story stays closed.
+- The close before the merge posts a note naming each merge request and pipeline it rests on. Each Bridge keeps the list
+  of watched merge requests in its own state folder, one file per Bridge and per project it serves, so a restart resumes
+  the watch and two Bridges on one account never follow each other's stories; it asks the remote every few minutes, never
+  acts on a read that failed, and a merge request it cannot follow never holds back the others. A merge ends the watch
+  quietly. A Bridge that cannot keep the list refuses the close before the merge.
+- A new story gets the project's defaults, the settings `KYKLOS_PROOF_WORKFLOW_CLOSING` and
+  `KYKLOS_PROOF_WORKFLOW_REOPENING` (see [Install and configure](INSTALL_AND_CONFIG.md)). The values are matched in any
+  letter case. A value that cannot be read refuses the close, naming the allowed values, until the owner writes one of them.
+- Only the owner's change counts, as for every other line. `OnProofComputedLocally` and `Never` are the lenient values, so
+  only the owner can choose them; an agent's edit is put back to the signed value.
+
+Every read of an open story brings its section to the current full structure: each dimension, line, kind or Workflow line
+it lacks is added with the value a new story of its kind starts with, and every value and tick it holds is kept. That
+write changes the section alone: never a label, an assignee or another part of the story. A section with a line that
+cannot be read is left as it is, so that line keeps refusing until the owner fixes it.
+
 Under Documentation the section lists one tick box per **documentation kind** the project knows:
 
 ```markdown

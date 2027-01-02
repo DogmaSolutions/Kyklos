@@ -672,6 +672,36 @@ ssdlc_phase_advance_on() {
     return 0
 }
 
+# ssdlc_dir_checked <verb> <dir> -> refuses (exit 2), before any write, a --dir that names no existing folder on a
+# tracker: there the folder is only the story mirror, so a missing one is a mistyped argument (a mistyped --dir once
+# created two issues). An empty <dir> (the default folder) and the local backlog, which creates its folder, pass.
+ssdlc_dir_checked() {
+    local verb="$1" dir="$2"
+    if [ -n "$dir" ] && [ "${STORY_BACKEND:-local}" = gitlab ] && [ ! -d "$dir" ]; then
+        die "$verb: --dir '$dir' names no existing folder; give the story mirror's folder (the workspace's Stories/ folder), or leave --dir out to use the default. Nothing was created." 2
+    fi
+}
+
+# ssdlc_dir_args_checked <command> <args...> -> refuses (exit 2), before the command does anything, every --dir among its
+# arguments that has no value (the last word, or followed by another option) or names no existing folder on a tracker
+# (except for the mirror commands, which create the mirror's folder).
+# The story tool's entry calls it for every command: a route that drops --dir (the bridge's) or a command that never
+# reaches the router (the epic commands) would otherwise act as if the folder were right.
+ssdlc_dir_args_checked() {
+    local verb="$1"; shift
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = --dir ]; then
+            case "${2-}" in
+                ''|--*) die "$verb: missing value after --dir; --dir needs a value: the story mirror's folder (the workspace's Stories/ folder), or leave --dir out to use the default. Nothing was created." 2 ;;
+            esac
+            # The mirror commands rebuild the derived mirror from the tracker and create its folder by design.
+            case "$verb" in sync|refresh|check|archive|materialize) ;; *) ssdlc_dir_checked "$verb" "$2" ;; esac
+            shift 2; continue
+        fi
+        shift
+    done
+}
+
 _ssdlc_route_run() {
     local op="$1"; shift
     local routed; routed="$(ssdlc_verb_for "$op" "$@")"

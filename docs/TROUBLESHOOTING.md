@@ -633,7 +633,13 @@ the organisation's rules.
 **What to do:** for a "no", edit the Corporate policy and replace every placeholder the finding names. A "cannot
 tell" means a policy could not be read: when the finding names the Corporate policy, fix the error it quotes in that
 file; when it names the Kyklos policy shipped with the Launcher, the installation is damaged: reinstall the Launcher.
-Then check again.
+Then check again. When the finding says the fetch did not finish within the check's time, the fetch is not stopped: it
+goes on in the background and keeps the policy it reads. Press Check again: the next check first asks the repository
+which commit its branch or tag is at (or looks at the local file), then waits for the same fetch if it is still running,
+or uses what it read if it has ended (the policy, or its refusal of it; once, within 15 minutes; a later check reads it
+again). When the policy changed since that fetch started (a new commit, an edited file), the next check reads it again
+instead. A repository that does not answer (for example off the company network) counts as unchanged while the last good
+copy is the same, so the next check uses the fetch that fell back on that copy, as the launch would.
 
 ## Doctor: projects.readable
 
@@ -775,6 +781,18 @@ finding also says when the line is no longer needed.
 opt-out line is empty means the next launch would keep the API-capable tokens on the host but cannot (the finding
 says why): keep the opt-out line until what the finding names is fixed, then check again. A "cannot tell" means
 GitLab has not answered yet: check that this computer reaches GitLab, then check again.
+
+The check asks GitLab about all the tokens at the same time and gives every step (the questions to GitLab, the read of
+the plugin's version, the search of the workspace, the question to Docker) one deadline a few seconds before its own
+limit. When a step has not finished by then, the check answers "cannot tell" naming that step, never a bare timeout, and
+the launch stays refused meanwhile. A read of the plugin's version or a workspace search that outlives the check is not
+stopped: it goes on in the background, so press Check again and the next check uses its answer: it waits for the same
+work if it is still running, or takes its answer if it has ended (a finished plugin read for about a minute, a finished
+search once, within 15 minutes). The next check first lists the searched files itself, and uses a search only when it
+read the same files, each with the same size and times: a file added, removed or rewritten since (a new script that reads
+a token, a branch pulled) is searched again. A workspace search result is also kept for up to 15 minutes while the
+searched files are unchanged. Neither is ever used when the workspace holds a linked file, whose target could change
+unseen.
 
 ## Doctor: tokens.scopes
 

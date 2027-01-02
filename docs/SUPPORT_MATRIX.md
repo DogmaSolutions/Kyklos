@@ -85,7 +85,8 @@ listed here.
   `Thread Safety`, `Configurability`, `Test Discipline`, `Non-Duplication`, `Documentation`, `Poka-Yoke`,
   `Performance`, `Risk Assessment`, `Contract`, `i18n` and `Adversarial Review`, and its metric lines
   `Max CRAP Score`, `Min Coverage`, `Min Changed-Line Coverage`, `Mutation Level`, `Min Mutation Score` and
-  `Blocking Severity`. The proof table uses the same dimension names.
+  `Blocking Severity`, and the item `Workflow` with its lines `Closing` (values `OnMergeCompletedInTrunk` and
+  `OnProofComputedLocally`) and `Reopening` (values `OnRedCI` and `Never`). The proof table uses the same dimension names.
 - **Proof table**: the section `## Proof`; its verdicts `PROVEN`, `UNPROVEN` and `NOT_PERTINENT`; in a Documentation row, the line `Kind <name>: not affected, <reason>` for a ticked documentation kind the change does not touch.
 - **Review reports**: the headings `### Summary`, `### Mechanisms considered`, `### Findings`, `### Hygiene`,
   `### New adversarial tests`, `### Noted for later`, `### Checked, no finding` and the optional last section

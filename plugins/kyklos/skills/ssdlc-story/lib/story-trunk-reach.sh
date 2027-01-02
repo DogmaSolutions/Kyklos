@@ -182,6 +182,14 @@ trunk_reach_refs_commits() {
     local -a revs=(--branches --remotes); local t sha path
     while read -r sha path; do [ -n "$sha" ] && revs+=("$sha"); done < <(_tr_worktree_heads "$repo")
     for t in "$@"; do revs+=("^$t"); done
+    # A close before the merge (story_trunk_reach_route_gate) counts the commits of the armed merge requests' pushed heads
+    # as reached, asked of THIS repository's own project (a companion's source lives in another project); a head this
+    # clone cannot resolve exempts nothing (the stricter answer).
+    local heads="${_TR_REACHED_HEADS:-}"
+    [ -n "${_TR_EARLY_ID:-}" ] && heads="$heads $(story_trunk_reach_armed_heads "$_TR_EARLY_ID" "$repo")"
+    for t in $heads; do
+        sha="$(git -C "$repo" rev-parse --verify --quiet "$t^{commit}" 2>/dev/null)" && revs+=("^$sha")
+    done
     # git narrows the walk to messages holding "#" and the number (cheap); awk then demands an exact Refs token.
     # The awk judges each footer line by the one footer definition (hooks/lib/refs-footer.sh: a list of items, a remark
     # never read for numbers, `group/project#N` the story's own only when the path is <project-path>).
@@ -320,6 +328,89 @@ trunk_reach_repo_problem() {
         "$more" "$n" "$id" "${integ#refs/remotes/}" "$repo" "$stranded"
 }
 
+# _tr_story_number <story-handle-or-id> -> the story number: a tracker handle ends in the issue number; a local one is
+# STORY-<number>-<slug>. Leading zeros are dropped; anything else prints as it is, for the caller to refuse.
+_tr_story_number() {
+    local id
+    id="$(basename "$1")"; id="${id#STORY-}"; id="${id#\#}"; id="${id%%-*}"
+    printf '%s' "$id" | sed 's/^0*//'
+}
+
+# story_trunk_reach_closes_before_merge <story-handle-or-id> -> 0 when the bridge says the story's Closing in force is
+# OnProofComputedLocally: its close then rests on its open merge request, armed and with a live head pipeline of its head
+# commit, which the bridge judges and watches until the merge (the same decision as the bridge's story_close), so the
+# story's own commits are not on the trunk yet by design. Any other answer, a bridge that does not answer, or a story
+# number that cannot be read returns 1, and Trunk Reach is judged as before (the stricter answer).
+# [CySec] Prevents CWE-636 (not failing securely): only the bridge's explicit answer skips the check. [RiskMitigation RA-01]
+story_trunk_reach_closes_before_merge() {
+    local id resp args
+    id="$(_tr_story_number "$1")"
+    case "$id" in ''|*[!0-9]*) return 1 ;; esac
+    command -v bridge_mcp_call >/dev/null 2>&1 || return 1
+    # bounded: a story number and a project path; never free text of unbounded size
+    args="$(jq -cn --arg id "$id" --arg p "$(ssdlc_project 2>/dev/null || true)" '{id:$id} + (if $p == "" then {} else {project:$p} end)' 2>/dev/null)" || return 1
+    resp="$(bridge_mcp_call proof_discipline_get "$args" "${SSDLC_BRIDGE_CALL_SECONDS:-120}" 2>/dev/null)" || return 1
+    bridge_mcp_is_error "$resp" && return 1
+    local text
+    text="$(bridge_mcp_text "$resp")" || return 1
+    [[ $'\n'"$text" == *$'\nClosing: OnProofComputedLocally '* ]]
+}
+
+# _tr_origin_address <repo> -> the origin address of <repo> without credentials (scheme://host/path.git, or
+# user@host:path as it is), for the bridge to read which served project the repository belongs to; empty when the
+# repository has no remote origin address.
+_tr_origin_address() {
+    local url
+    url="$(git -C "$1" config --get remote.origin.url 2>/dev/null)" || return 0
+    case "$url" in
+        *://*) printf '%s://%s.git' "${url%%://*}" "$(_tr_url_location "$url")" ;;
+        *) printf '%s' "$url" ;;
+    esac
+}
+
+# story_trunk_reach_armed_heads <story-handle-or-id> [<repo>] -> the head commit of each open merge request the bridge
+# reports armed (auto-merge on) from a story branch of this story (feature/ or hotfix/story-<id>-...), one per line.
+# With <repo>, the merge requests are asked of the project that repository's origin belongs to (a companion's source
+# lives in another project than its stories), one call per story branch the clone knows on origin, so a long list of
+# open merge requests never hides one; without it, of the story's own project. A close before the merge rests on such a
+# merge request, so the commits its pushed head holds are on their way to the trunk; a commit only on a local branch,
+# or on another branch, is not. A bridge that does not answer prints nothing, so nothing is exempt (the stricter answer).
+# [CySec] Prevents CWE-636 (not failing securely): only an armed merge request's pushed head exempts a commit.
+# [RiskMitigation RA-01]
+story_trunk_reach_armed_heads() {
+    local id repo="${2:-}" resp args where branch
+    id="$(_tr_story_number "$1")"
+    case "$id" in ''|*[!0-9]*) return 0 ;; esac
+    command -v bridge_mcp_call >/dev/null 2>&1 || return 0
+    if [ -n "$repo" ]; then
+        where="$(_tr_origin_address "$repo")"; [ -n "$where" ] || return 0
+        # bounded: a repository's origin address; never free text of unbounded size
+        where="$(jq -cn --arg r "$where" '{repository:$r}')" || return 0
+    else
+        # bounded: a project path; never free text of unbounded size
+        where="$(jq -cn --arg p "$(ssdlc_project 2>/dev/null || true)" 'if $p == "" then {} else {project:$p} end')" || return 0
+    fi
+    while IFS= read -r branch; do
+        [ -n "$branch" ] || continue
+        # bounded: a branch name and the small repository or project object above; never free text of unbounded size
+        args="$(jq -cn --argjson w "$where" --arg b "$branch" '{state:"opened", source_branch:$b} + $w' 2>/dev/null)" || continue
+        resp="$(bridge_mcp_call mr_list "$args" "${SSDLC_BRIDGE_CALL_SECONDS:-120}" 2>/dev/null)" || continue
+        bridge_mcp_is_error "$resp" && continue
+        # bounded: a story number; never free text of unbounded size
+        bridge_mcp_text "$resp" | jq -r --arg id "$id" '
+            .merge_requests[]? | select(.auto_merge == true)
+            | select((.source_branch // "") | test("^(feature|hotfix)/story-0*" + $id + "-"))
+            | (.sha // empty) | select(test("^[0-9a-fA-F]{7,40}$"))' 2>/dev/null || true
+    done < <(_tr_story_branches "$id" "$repo")
+}
+
+# _tr_story_branches <id> [<repo>] -> the story branches of story <id> (feature/ or hotfix/story-<id>-...) that <repo>
+# (default: the current directory) knows on origin, one per line.
+_tr_story_branches() {
+    git -C "${2:-.}" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/feature refs/remotes/origin/hotfix 2>/dev/null \
+        | grep -E "^(feature|hotfix)/story-0*$1-" || true
+}
+
 # story_trunk_reach_problem <workspace-root> <story-handle-or-id> -> one refusal line, or nothing. Checks the workspace
 # repository and, in a companion, only its nested source repository (a companion holds no code to evaluate). Runs with
 # every environment variable that redirects git (an injected config, another repository or object store) removed, so
@@ -344,8 +435,7 @@ story_trunk_reach_problem() {
 _tr_story_problem() {
     local root="$1" ref="$2" id srcdir="" p out="" abandoned="" trunk="" src="" extra="" topology=""
     # A tracker handle ends in the issue number; a local one is STORY-<number>-<slug>.
-    id="$(basename "$ref")"; id="${id#STORY-}"; id="${id#\#}"; id="${id%%-*}"
-    id="$(printf '%s' "$id" | sed 's/^0*//')"
+    id="$(_tr_story_number "$ref")"
     case "$id" in ''|*[!0-9]*) printf 'Trunk Reach: cannot read a story number from %s' "$ref"; return 0 ;; esac
     if git -C "$root" rev-parse --git-dir >/dev/null 2>&1 && _tr_has_origin "$root"; then
         p="$(_tr_origin_problem "$root")"; [ -n "$p" ] && { printf 'Trunk Reach: %s' "$p"; return 0; }

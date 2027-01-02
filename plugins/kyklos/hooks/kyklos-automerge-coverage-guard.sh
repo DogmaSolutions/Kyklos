@@ -923,23 +923,42 @@ _ac_quoted_judged() { case "$1" in \"*.cs\"|\"*.CS\"|\"*.sh\"|\"*.bash\") return
 
 # _ac_dirty_judged REPO -> print each uncommitted (or untracked) path of REPO's work tree that the content ledger judges
 # (proof_tool_is_judged_code, the first line read from the work tree), one per line: a C# file, or a shell script by its
-# name or its shebang. A renamed entry is judged by its new name; a deleted file by its name alone.
+# name or its shebang. Names are read as git stores them (`git status -z`: a space or a non-ASCII letter is never quoted),
+# a name with a line break printed in git's quoted form. A renamed or copied entry is judged by its new name; a deleted
+# file by its name alone. rc 1 when git status fails: the work tree's state is then unknown, never read as clean.
+# [CySec] Prevents CWE-636 "Not Failing Securely": a failed git status never reads as "no uncommitted change", and a
+# name git would quote is never read as a file that does not exist. [RiskMitigation RA-05]
 _ac_dirty_judged() {
-    local line path
-    while IFS= read -r line; do
-        path="${line:3}"; path="${path##* -> }"
-        [ -n "$path" ] || continue
-        if _ac_quoted_judged "$path" || proof_tool_is_judged_code "$path" "$(proof_tool_first_line "$1/$path")"; then printf '%s\n' "$path"; fi
-    done < <(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null)
+    local entry path skip=0 listing rc=0
+    listing="$(mktemp 2>/dev/null)" && [ -n "$listing" ] || return 1
+    git -C "$1" status --porcelain=v1 -z --untracked-files=all > "$listing" 2>/dev/null || rc=1
+    if [ "$rc" = 0 ]; then
+        while IFS= read -r -d '' entry; do
+            # a rename or copy entry is followed by its source name, which names no file of the work tree
+            if [ "$skip" = 1 ]; then skip=0; continue; fi
+            [ "${#entry}" -gt 3 ] || continue
+            case "${entry:0:2}" in R?|C?|?R|?C) skip=1 ;; esac
+            path="${entry:3}"
+            proof_tool_is_judged_code "$path" "$(proof_tool_first_line "$1/$path")" || continue
+            case "$path" in *$'\n'*) path="\"${path//$'\n'/\\n}\"" ;; esac
+            printf '%s\n' "$path"
+        done < "$listing"
+    fi
+    rm -f "${listing:?}"
+    return "$rc"
 }
 
-# _ac_holds_judged REPO -> rc 0 when REPO's tracked files hold anything the content ledger judges: a C# file, or a shell
-# script by its name or its shebang (a file without an extension is judged by its first line in the work tree). A listing
-# that fails answers rc 0 too: what the repository holds is then unknown, so the arm is judged, never skipped.
-# [CySec] Prevents CWE-636 "Not Failing Securely": a git failure never reads as "nothing to judge".
+# _ac_holds_judged REPO [COMMIT] -> rc 0 when the files of COMMIT (the commit being armed; REPO's HEAD when none is named)
+# hold anything the content ledger judges: a C# file, or a shell script by its name or its shebang (a file without an
+# extension is judged by its first line as the commit holds it). The commit is asked, never the index or the work tree, so
+# a file removed from the index only still counts. Names are read unquoted (-z). A commit or listing that cannot be read
+# answers rc 0 too: what the repository holds is then unknown, so the arm is judged, never skipped.
+# [CySec] Prevents CWE-636 "Not Failing Securely": a git failure never reads as "nothing to judge", and the checkout
+# never answers for a commit it is not (the armed head may add the repository's first code). [RiskMitigation RA-05]
 _ac_holds_judged() {
-    local listing path
-    listing="$(git -C "$1" ls-files 2>/dev/null)" || return 0
+    local repo="$1" commit="${2:-}" listing path
+    [ -n "$commit" ] || commit="$(git -C "$repo" rev-parse -q --verify HEAD 2>/dev/null)" || return 0
+    listing="$(git -C "$repo" ls-tree -r -z --name-only "$commit" 2>/dev/null | _proof_tool_raw_names; exit "${PIPESTATUS[0]}")" || return 0
     while IFS= read -r path; do
         case "$path" in *.cs|*.CS|*.sh|*.bash) return 0 ;; esac
         _ac_quoted_judged "$path" && return 0
@@ -947,7 +966,7 @@ _ac_holds_judged() {
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         case "${path##*/}" in *.*) continue ;; esac
-        proof_tool_is_shell_script "$path" "$(proof_tool_first_line "$1/$path")" && return 0
+        proof_tool_is_shell_script "$path" "$(proof_tool_first_line_at "$repo" "$commit" "$path")" && return 0
     done <<< "$listing"
     return 1
 }
@@ -967,8 +986,8 @@ ledger_answers_story() {
     here="$(git -C "$repo" rev-parse HEAD 2>/dev/null)"; [ -n "$judged" ] || judged="$here"
     # The verdict reads committed content only: an uncommitted C# or shell edit of the checkout is refused first.
     if [ "$judged" = "$here" ]; then
-        git -C "$repo" status --porcelain --untracked-files=all >/dev/null 2>&1 || { LEDGER_REASON="the work tree's state cannot be read (git status failed)"; return 1; }
-        dirty="$(_ac_dirty_judged "$repo" | head -3 | tr '\n' ' ')"
+        dirty="$(_ac_dirty_judged "$repo")" || { LEDGER_REASON="the work tree's state cannot be read (git status failed)"; return 1; }
+        dirty="$(printf '%s\n' "$dirty" | sed '/^$/d' | head -3 | tr '\n' ' ')"
         if [ -n "$dirty" ]; then LEDGER_REASON="the work tree holds uncommitted C# or shell changes (${dirty% }), which the verdict cannot answer for: commit them"; return 1; fi
     fi
     # The story's project, as the bridge's one repository resolver names it for this repository (a bridge serving several
@@ -1009,9 +1028,23 @@ _seen=""
 for _r in "${_repos[@]}"; do
     case " $_seen " in *" $_r "*) continue ;; esac; _seen="$_seen $_r"
     git -C "$_r" rev-parse --is-inside-work-tree >/dev/null 2>&1 || block "Auto-merge arming BLOCKED: '$_r' is not a git work tree, so its changed C# and shell files cannot be judged by the Test Discipline verdict."
-    # Fail closed when the branch's change set cannot be known, but only where it matters: a repository holding code the
-    # ledger judges (C#, or a shell script by its name or its shebang).
-    if _ac_holds_judged "$_r" && ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
+    # The head judged (784-arm-mr): the armed merge request's head commit, or the pushed branch's tip; the checkout only
+    # when it is that commit (or nothing names one). Another head is judged from git alone: its own change since its trunk.
+    _here="$(git -C "$_r" rev-parse HEAD 2>/dev/null || true)"; _judged="$_here"
+    if [ -n "$_arm_sha" ]; then
+        if ! _judged="$(git -C "$_r" rev-parse --verify -q "${_arm_sha}^{commit}" 2>/dev/null)"; then
+            [ "$_arm_holders" -gt 0 ] && continue   # another candidate repository holds the armed head: the change is judged there
+            # No repository holds it, so what it holds is unknown: refused, never skipped as "no code".
+            block_state "Auto-merge arming BLOCKED: the head ${_arm_sha} of the merge request being armed (branch ${_arm_branch:-?}) is not in '$_r', so its change cannot be checked. Fetch it (git -C $_r fetch origin ${_arm_branch:-<its branch>}), then arm again."
+        fi
+    elif [ -n "$_arm_branch" ] && _t="$(git -C "$_r" rev-parse --verify -q "refs/heads/${_arm_branch}^{commit}" 2>/dev/null)"; then
+        _judged="$_t"
+    fi
+    # Only where it matters: a repository whose judged commit holds no code the ledger judges has nothing this guard judges.
+    # The commit is asked, never the checkout (R11): the armed head may add the repository's first code.
+    _ac_holds_judged "$_r" "$_judged" || continue
+    # Fail closed when the branch's change set cannot be known.
+    if ! proof_tool_change_base "$_r" >/dev/null 2>&1; then
         if [ "$(git -C "$_r" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
             block_state "Auto-merge arming BLOCKED: '$_r' is a shallow clone whose history does not reach the point where this branch forked from its trunk, so the branch's changed C# files cannot be determined. Run 'git fetch --unshallow' (or deepen the fetch), then arm auto-merge again."
         fi
@@ -1019,29 +1052,20 @@ for _r in "${_repos[@]}"; do
     fi
     # A backstop: step 1d has already refused an api or bridge arm whose request names no head or branch, in every
     # repository; this refuses it again where the repository holds code the ledger judges.
-    if [ -n "$_arm_unreadable" ] && _ac_holds_judged "$_r"; then
+    if [ -n "$_arm_unreadable" ]; then
         block_state "$_arm_unreadable"
     fi
-    # The head judged (784-arm-mr): the armed merge request's head commit, or the pushed branch's tip; the checkout only
-    # when it is that commit (or nothing names one). Another head is judged from git alone: its own change since its trunk.
-    _here="$(git -C "$_r" rev-parse HEAD 2>/dev/null || true)"; _judged="$_here"
-    if [ -n "$_arm_sha" ]; then
-        # Only where it matters: a repository that holds no code the ledger judges has nothing this guard judges.
-        _ac_holds_judged "$_r" || continue
-        if ! _judged="$(git -C "$_r" rev-parse --verify -q "${_arm_sha}^{commit}" 2>/dev/null)" && [ "$_arm_holders" -gt 0 ]; then
-            continue   # another candidate repository holds the armed head: the change is judged there
-        fi
-        [ -n "$_judged" ] \
-            || block_state "Auto-merge arming BLOCKED: the head ${_arm_sha} of the merge request being armed (branch ${_arm_branch:-?}) is not in '$_r', so its change cannot be checked. Fetch it (git -C $_r fetch origin ${_arm_branch:-<its branch>}), then arm again."
-    elif [ -n "$_arm_branch" ] && _t="$(git -C "$_r" rev-parse --verify -q "refs/heads/${_arm_branch}^{commit}" 2>/dev/null)"; then
-        _judged="$_t"
-    fi
+    # The change set: a git diff that fails is refused, never read as "nothing changed" (R11).
+    # [CySec] Prevents CWE-636 "Not Failing Securely": every read of the change set reports its exit status.
+    # [RiskMitigation RA-05]
     if [ "$_judged" = "$_here" ]; then
-        _changed="$(proof_tool_changed_files "$_r" || true)"
+        _changed="$(proof_tool_changed_files "$_r")" \
+            || block_state "Auto-merge arming BLOCKED: the change set of '$_r' cannot be read (a git diff of the working tree or of the branch since its trunk failed), so its changed C# and shell files cannot be judged. Check the repository ('git -C $_r status', 'git -C $_r diff HEAD'), then arm again."
     else
         _jbase="$(proof_tool_change_base_ref "$_r" "$_judged" 2>/dev/null)" \
             || block_state "Auto-merge arming BLOCKED: the trunk the armed branch ${_arm_branch:-?} forked from cannot be resolved in '$_r', so its changed C# files cannot be determined. Fetch the trunk ('git fetch origin'), then arm again."
-        _changed="$(git -C "$_r" diff --name-only "${_jbase#* }" "$_judged" 2>/dev/null || true)"
+        _changed="$(git -C "$_r" diff -z --name-only "${_jbase#* }" "$_judged" 2>/dev/null | _proof_tool_raw_names; exit "${PIPESTATUS[0]}")" \
+            || block_state "Auto-merge arming BLOCKED: the change set of the armed head ${_judged:0:12} cannot be read in '$_r' (git diff failed), so its changed C# and shell files cannot be judged. Check the repository ('git -C $_r diff ${_jbase#* } ${_judged:0:12}'), then arm again."
     fi
     # The files the content ledger judges (C#, and a shell script by its name or its shebang, as the bridge's rule decides:
     # proof_tool_is_judged_code); which of them is production code is the bridge's call. The first line is read where the

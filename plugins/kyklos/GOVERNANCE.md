@@ -70,7 +70,9 @@ single owner means one canonical rule, one escape path, and one state directory 
 - **Closed on a broken install.** A guard that cannot load one of its own libraries never exits 1 (Claude Code would
   read that as a non-blocking error and run the command unchecked). Under `lib/guard-prologue.sh` its answer depends
   on the hook event: on a tool call it refuses, naming the missing file and the repair (relaunch the container, or
-  reinstall the plugin); on Stop, SubagentStop, UserPromptSubmit or SessionStart it lets the turn through with the same
+  reinstall the plugin), unless the guard only advises (armed with `guard_arm ... nudge`, such as the shard check and
+  the mutation timing check), which lets the command through with the same text, so an advice never turns into a
+  refusal of every command; on Stop, SubagentStop, UserPromptSubmit or SessionStart it lets the turn through with the same
   text, so a broken install never traps the session. A guard on several events reads the event of each call
   (`guard_event_from_input`). The prologue's text needs no other library. `hooks/tests/test-broken-install.sh` removes
   each library of each guard in turn and checks the answer. A sibling library load must be checked (`guard_load`, or

@@ -651,6 +651,21 @@ What happens when something is wrong:
 `KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK` switches the per-kind check; it is on by default, and `false` is the opt-out.
 With `false` the tick boxes are still shown, and the Documentation row is judged as it was before the kinds existed.
 
+#### Closing before the merge
+
+Two project settings give a new story the values of its Proof Discipline's **Workflow** item (see
+[the Workflow item](PROOF.md)); the owner can change both on each story:
+
+- `KYKLOS_PROOF_WORKFLOW_CLOSING`: `OnMergeCompletedInTrunk` (the default) closes a story only once its work is merged on
+  the trunk; `OnProofComputedLocally` lets it close as soon as its proof is complete and its merge request is open, armed
+  to merge when its pipeline succeeds, and has a head pipeline on its head commit that is running, pending or passed.
+- `KYKLOS_PROOF_WORKFLOW_REOPENING`: what the Bridge does when the merge request's head pipeline then fails: `OnRedCI`
+  (the default) reopens the story with a note naming what to fix; `Never` only posts the note.
+
+Each Bridge keeps its watch lists in its state folder, one file per Bridge and per project it serves.
+
+The Bridge reads both when it starts; a value it does not know keeps the default.
+
 ---
 
 ## Part 7: Build and test
@@ -1057,7 +1072,7 @@ To give the agent a credential it lacks, store it under a name of your choice, t
 | `KYKLOS_BRIDGE_CAP_ADVISORY` | Add one advisory line to run_tests, build and get_coverage answers when the project sets no build-node cap of its own (RunConfiguration.MaxCpuCount in its .runsettings, -maxcpucount in a Directory.Build.rsp). Never changes a run; 0, false or off mutes it, and the default cap stays. | `1` |
 | `KYKLOS_BRIDGE_LOW_DISK_WARNING` | Warn when a drive the bridge builds on has less free space than KYKLOS_BRIDGE_LOW_DISK_MB: one information line in every verb answer, a state in the status endpoint and the launcher's bridge panel, and a doctor warning. Never blocks or refuses anything; off turns the warning off. | `on` |
 | `KYKLOS_BRIDGE_LOW_DISK_MB` | The free space, in MB, under which the bridge warns that a drive it builds on is low (the drive of the solution root and of each tree root). A whole number from 1 up; the default 2048 is 2 GB. | `2048` |
-| `KYKLOS_BRIDGE_LOW_DISK_INTERVAL_SECONDS` | How often, in seconds, the bridge measures the free space of the drives it builds on, in the background (at least 10). A verb reads the last measure and never waits on the disk. | `300` |
+| `KYKLOS_BRIDGE_LOW_DISK_INTERVAL_SECONDS` | How often, in seconds, the bridge measures the free space of the drives it builds on, in the background (at least 10, at most 4294967, about 49.7 days; a value outside that range keeps the default). A verb reads the last measure and never waits on the disk. | `300` |
 | `KYKLOS_BRIDGE_RUN_PRIORITY` | Process priority of the bridge's build and test runs and everything they start (Windows job priority; a lowered priority elsewhere). below-normal keeps the host usable while a run is going; normal turns it off. | `below-normal` |
 | `KYKLOS_BRIDGE_GUI_AUTOLAUNCH` | Auto-open the bridge GUI in a browser when the listener binds; turn off on a headless host. | `1` |
 | `KYKLOS_BRIDGE_DOCTOR` | Switches the bridge's doctor: the checks of its Health page and of its doctor verb (the projects it serves, its tokens and their scopes, the agent's identity, the test runner, CI access and its tool families). On by default; off is the one opt-out, and a check then reports that nothing was checked. | `on` |
@@ -1065,6 +1080,8 @@ To give the agent a credential it lacks, store it under a name of your choice, t
 | `KYKLOS_PROOF_MUTATION_LEVEL` | The Mutation Level a new story's Proof Discipline starts with, when mutation testing is on for this project. Write one of none, basic, standard, advanced, complete (any case). Examples: "none" (the default, also when empty): a story needs no mutation report unless the owner sets a level on that story. "basic": every new story needs one quick mutation run before it closes; a good start for a library with security checks. "standard": every new story needs a more thorough run; for code where a missed check costs a lot. The owner can still change the level on each story. |  |
 | `KYKLOS_PROOF_DOCUMENTATION_KINDS` | The kinds of documentation a story's Proof Discipline can ask for, one tickable line each under Documentation. Empty, the default, uses the built-in seven kinds: Developer onboarding and User web documentation ticked; User manual, Configuration reference, Changelog and release notes, API reference and Operations runbook unticked. For each ticked kind, a proven Documentation row must cite a changed file of that kind, or state "Kind &lt;name&gt;: not affected, &lt;reason&gt;". The owner can tick or untick each kind on each story. Written as a list, not JSON: items separated by `;`, each `Name\|on\|pattern,pattern` (see [Documentation kinds](#documentation-kinds)). |  |
 | `KYKLOS_PROOF_DOCUMENTATION_KINDS_CHECK` | The per-kind documentation check, on by default: a proven Documentation row must show every documentation kind the story ticks. false switches it off for this project; the kind lines are still shown and the row is judged as without them. | `true` |
+| `KYKLOS_PROOF_WORKFLOW_CLOSING` | When a new story may close: `OnMergeCompletedInTrunk` once its work is merged on the trunk; `OnProofComputedLocally` as soon as its proof is complete and its merge request is open, armed to merge when its pipeline succeeds, and has a head pipeline on its head commit that is running, pending or passed (see [Closing before the merge](#closing-before-the-merge)). The owner can change it on each story. | `OnMergeCompletedInTrunk` |
+| `KYKLOS_PROOF_WORKFLOW_REOPENING` | What the Bridge does when the pipeline of a story closed before its merge fails or is canceled, or its merge request is closed without merging: `OnRedCI` reopens the story with a note naming what to fix; `Never` only posts the note. The owner can change it on each story. | `OnRedCI` |
 | `KYKLOS_BRIDGE_RESOURCES` | Named host resources (e.g. a shared SQL database) each run, and each application started with `host_app_start` while it runs, holds through a host-wide lock. |  |
 | `KYKLOS_BRIDGE_COVERAGE_EXCLUDED_FIXTURES` | Test fixtures left out of coverage runs only (they run their code in another process, so no coverage can be captured from them); the normal test run still runs them. |  |
 | `KYKLOS_BRIDGE_NO_PARALLEL_LOCK` | A lock-file path that serialises bridge runs across sessions on one host. |  |

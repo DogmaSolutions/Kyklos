@@ -2320,24 +2320,26 @@ _proof_tool_change_base_among() {
 #   - the WHOLE branch since it forked from its trunk (proof_tool_change_base..HEAD), so C# changed in an earlier
 #     commit is still judged when the last commit is docs-only; or, when HEAD is the fork point itself (working on the
 #     trunk, or right after a merge) or no trunk base resolves, the last commit (HEAD~1..HEAD) as before.
-# Non-zero when there is no git / not a work tree ("cannot tell"). Diffs are captured FIRST: `git diff HEAD~1 HEAD`
-# fails on a single-commit history, and under `set -o pipefail` that failure must never poison the caller.
+# Non-zero when there is no git / not a work tree, or when a git diff of the window fails ("cannot tell"): a failed read
+# never prints a short list that reads as "nothing changed". A single-commit history has no last commit to compare, so
+# its window is the working tree alone (HEAD~1 is not asked).
+# [CySec] Prevents CWE-636 "Not Failing Securely": a caller that fails closed (the auto-merge guard) refuses on rc 1.
 proof_tool_changed_files() {
-    local proj="$1" base="" name
+    local proj="$1" base="" head worktree branch=""
     command -v git >/dev/null 2>&1 || return 1
     git -C "$proj" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+    head="$(git -C "$proj" rev-parse -q --verify HEAD 2>/dev/null)" || return 1
     base="$(proof_tool_change_base "$proj" 2>/dev/null || true)"
     # NUL-separated (-z), hence never quoted: a name with a quote, a backslash or a non-ASCII character is printed as it is
-    # on disk, so a caller's file test finds it (see _proof_tool_raw_names for a name holding a line break).
-    {
-        git -C "$proj" diff -z --name-only HEAD 2>/dev/null
-        if [ -n "$base" ] && [ "$base" != "$(git -C "$proj" rev-parse HEAD 2>/dev/null)" ]; then
-            git -C "$proj" diff -z --name-only "$base" HEAD 2>/dev/null
-        else
-            git -C "$proj" diff -z --name-only HEAD~1 HEAD 2>/dev/null
-        fi
-        true  # a single-commit history makes HEAD~1 fail; under pipefail that must not poison the listing
-    } | _proof_tool_raw_names | sort -u
+    # on disk, so a caller's file test finds it (see _proof_tool_raw_names for a name holding a line break). Each read
+    # reports git's own exit status, not the reader's.
+    worktree="$(git -C "$proj" diff -z --name-only HEAD 2>/dev/null | _proof_tool_raw_names; exit "${PIPESTATUS[0]}")" || return 1
+    if [ -n "$base" ] && [ "$base" != "$head" ]; then
+        branch="$(git -C "$proj" diff -z --name-only "$base" HEAD 2>/dev/null | _proof_tool_raw_names; exit "${PIPESTATUS[0]}")" || return 1
+    elif git -C "$proj" rev-parse -q --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
+        branch="$(git -C "$proj" diff -z --name-only HEAD~1 HEAD 2>/dev/null | _proof_tool_raw_names; exit "${PIPESTATUS[0]}")" || return 1
+    fi
+    printf '%s\n%s\n' "$worktree" "$branch" | sed '/^$/d' | sort -u
 }
 
 # _proof_tool_raw_names: read git's NUL-separated (-z) file names on stdin and print each as it is on disk, one per line.
@@ -2440,7 +2442,8 @@ _proof_tool_diff_attributable() {
     bnum="$(printf '%s' "$br" | sed -nE 's#^(feature|hotfix)/story-0*([0-9]+)(-.*)?$#\2#p')"
     if [ -n "$bnum" ] && [ "$bnum" != "$((10#$num))" ]; then return 1; fi
     # (a) uncommitted SOURCE changes in the working tree -> an active close in progress -> attributable.
-    git -C "$src" status --porcelain 2>/dev/null | grep -ciE '\.(cs|ps1|psm1|sh|py|ts|tsx|js|jsx|go|java|rb)$' >/dev/null && return 0
+    #     Names are read as git stores them (-z), so a name git would quote (a space, a non-ASCII letter) is still seen.
+    git -C "$src" status --porcelain -z 2>/dev/null | tr '\0' '\n' | grep -ciE '\.(cs|ps1|psm1|sh|py|ts|tsx|js|jsx|go|java|rb)$' >/dev/null && return 0
     # (b) the HEAD commit references THIS story (#<id> / STORY-<id>) -> attributable.
     msg="$(git -C "$src" log -1 --format='%B' 2>/dev/null)"
     # The `#<id>` reference is the commit's footer (refs_footer_*: a number in a remark is never read as a reference).
